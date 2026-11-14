@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "webui-msw",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "../yuhaiin-react", "run", "dev:msw"],
+      "port": 5175
+    }
+  ]
+}
