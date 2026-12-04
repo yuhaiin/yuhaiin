@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 
-	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"io"
 	"net"
 	"sync"

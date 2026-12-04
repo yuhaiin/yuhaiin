@@ -25,7 +25,7 @@ func runTLSHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) (tls.Connec
 	err := cli.Handshake()
 	if err != nil {
 		_ = cConn.Close()
-		<-serverErr
+		_ = <-serverErr
 		return tls.ConnectionState{}, err
 	}
 	if serr := <-serverErr; serr != nil {

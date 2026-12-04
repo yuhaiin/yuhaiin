@@ -5,8 +5,8 @@ import (
 	"context"
 	"crypto/tls"
 
-	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"fmt"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"io"
 	"net/http"
 

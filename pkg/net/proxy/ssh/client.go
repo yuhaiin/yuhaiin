@@ -86,7 +86,7 @@ func NewClient(config contractnode.SSH, upstream netapi.Proxy) (netapi.Proxy, er
 		HostKeyAlgorithms: algorithms,
 	}
 	if ytls.IsStrictPQ(config.PQMode) {
-		clientCfg.Config.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
+		clientCfg.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
 	}
 	return &Client{
 		upstream:  upstream,
