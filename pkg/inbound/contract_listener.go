@@ -134,7 +134,7 @@ func listenContractWith(config contract.Inbound, handler netapi.Handler, ranges 
 			IPv6:         p.IPv6, MaxSessions: p.MaxSessions,
 			AllowUnsafeShell: p.AllowUnsafeShell,
 			HostLoopback:     sshHostLoopbackMappings(p), HostLoopbackDialer: deps.hostLoopbackDialer,
-			PQMode:           p.PQMode,
+			PQMode: p.PQMode,
 		}, handler)
 	}
 	switch config.Protocol.Type {
