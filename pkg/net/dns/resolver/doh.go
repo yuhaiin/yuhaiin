@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -33,6 +35,7 @@ func NewDoH(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{
 		ServerName: config.serverName(u),
 	}
+	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
 
 	tr := &http.Transport{
 		TLSClientConfig:   tlsConfig,

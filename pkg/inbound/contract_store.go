@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
@@ -252,30 +253,90 @@ func fillContractReality(config *contract.RealityTransport) error {
 }
 
 func fillContractTLSAuto(config *contract.TLSAutoTransport) error {
+	if _, err := tls.NormalizePQMode(config.PQMode); err != nil {
+		return err
+	}
 	if config.ECH != nil && config.ECH.Enabled {
 		if config.ECH.OuterSNI == "" {
 			config.ECH.OuterSNI = rand.Text()
 		}
-		var id [1]byte
-		_, _ = rand.Read(id[:])
-		private, echConfig, err := tls.NewECHConfig(id[0], []byte(config.ECH.OuterSNI))
+		if len(config.ECH.ConfigBase64) == 0 || len(config.ECH.PrivateKeyBase64) == 0 {
+			var id [1]byte
+			_, _ = rand.Read(id[:])
+			privateBytes, echConfig, err := tls.NewECHConfigWithKEM(id[0], []byte(config.ECH.OuterSNI), config.ECH.PQ)
+			if err != nil {
+				return err
+			}
+			config.ECH.ConfigBase64 = echConfig
+			config.ECH.PrivateKeyBase64 = privateBytes
+		}
+	}
+
+	hasPrimary := len(config.CACertBase64) != 0 || len(config.CAKeyBase64) != 0
+	if hasPrimary {
+		parsed, err := cert.ParseCa(config.CACertBase64, config.CAKeyBase64)
+		if err != nil {
+			return fmt.Errorf("parse ca failed: %w", err)
+		}
+		if config.CAAlgorithm == "" {
+			config.CAAlgorithm = cert.DetectKeyAlgorithm(parsed.Cert.PublicKey)
+		}
+	}
+
+	for i := range config.CAs {
+		entry := &config.CAs[i]
+		if entry.ID == "" {
+			entry.ID = uuid.New().String()
+		}
+		if len(entry.CACertBase64) != 0 || len(entry.CAKeyBase64) != 0 {
+			parsed, err := cert.ParseCa(entry.CACertBase64, entry.CAKeyBase64)
+			if err != nil {
+				return fmt.Errorf("parse additional ca[%d] failed: %w", i, err)
+			}
+			if entry.Algorithm == "" {
+				entry.Algorithm = cert.DetectKeyAlgorithm(parsed.Cert.PublicKey)
+			}
+			continue
+		}
+		algo, err := cert.NormalizeKeyAlgorithm(entry.Algorithm)
+		if err != nil {
+			return fmt.Errorf("additional ca[%d]: %w", i, err)
+		}
+		if algo == "" {
+			algo = cert.KeyAlgorithmECDSA
+		}
+		log.Info("tls additional ca cert or key is empty, generating new ca", "algorithm", algo)
+		ca, err := cert.GenerateCaWithAlgorithm(algo)
 		if err != nil {
 			return err
 		}
-		config.ECH.ConfigBase64 = echConfig
-		config.ECH.PrivateKeyBase64 = private.Bytes()
+		certBytes, err := ca.CertBytes()
+		if err != nil {
+			return err
+		}
+		keyBytes, err := ca.PrivateKeyBytes()
+		if err != nil {
+			return err
+		}
+		entry.Algorithm = algo
+		entry.CACertBase64 = certBytes
+		entry.CAKeyBase64 = keyBytes
 	}
 
-	if len(config.CACertBase64) != 0 && len(config.CAKeyBase64) != 0 {
-		if _, err := cert.ParseCa(config.CACertBase64, config.CAKeyBase64); err != nil {
-			return fmt.Errorf("parse ca failed: %w", err)
-		}
+	if hasPrimary || len(config.CAs) > 0 {
 		return nil
 	}
 
-	log.Info("tls ca cert or key is empty, regenerate new ca")
+	algo, err := cert.NormalizeKeyAlgorithm(config.CAAlgorithm)
+	if err != nil {
+		return err
+	}
+	if algo == "" {
+		algo = cert.KeyAlgorithmECDSA
+	}
+	log.Info("tls ca cert or key is empty, regenerate new ca", "algorithm", algo)
 
-	ca, err := cert.GenerateCa()
+	ca, err := cert.GenerateCaWithAlgorithm(algo)
 	if err != nil {
 		return err
 	}
@@ -288,6 +349,7 @@ func fillContractTLSAuto(config *contract.TLSAutoTransport) error {
 		return err
 	}
 
+	config.CAAlgorithm = algo
 	config.CACertBase64 = certBytes
 	config.CAKeyBase64 = keyBytes
 	return nil

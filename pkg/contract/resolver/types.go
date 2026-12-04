@@ -17,6 +17,7 @@ type Resolver struct {
 	Host          string `json:"host" secret:"url"`
 	Subnet        string `json:"subnet,omitzero"`
 	TLSServerName string `json:"tlsServerName,omitzero"`
+	PQMode        string `json:"pqMode,omitzero"`
 	System        bool   `json:"system,omitzero"`
 }
 

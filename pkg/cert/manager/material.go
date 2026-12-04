@@ -5,6 +5,7 @@ package manager
 import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -60,6 +61,7 @@ func ValidateMaterial(c contract.Config, m certificates.Material, now time.Time)
 			return nil, errors.New("EC certificate key must be at least 256 bits")
 		}
 	case ed25519.PublicKey:
+	case *mldsa.PublicKey:
 	default:
 		return nil, errors.New("unsupported certificate public key")
 	}

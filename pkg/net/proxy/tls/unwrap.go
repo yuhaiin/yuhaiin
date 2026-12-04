@@ -30,6 +30,7 @@ func serverConfigFromContract(config contractnode.ServerTLS) ServerConfig {
 	out := ServerConfig{
 		Certificates:          certificatesFromContract(config.Certificates),
 		NextProtos:            config.NextProtos,
+		PQMode:                config.PQMode,
 		ServerNameCertificate: make(map[string]CertificateConfig, len(config.ServerNameCertificate)),
 	}
 	for name, cert := range config.ServerNameCertificate {
@@ -78,6 +79,7 @@ type ServerConfig struct {
 	Certificates          []CertificateConfig          `json:"certificates,omitzero"`
 	NextProtos            []string                     `json:"next_protos,omitzero"`
 	ServerNameCertificate map[string]CertificateConfig `json:"serverNameCertificate,omitzero"`
+	PQMode                string                       `json:"pq_mode,omitzero"`
 }
 
 type CertificateConfig struct {
@@ -90,10 +92,14 @@ type CertificateConfig struct {
 func ParseServerTLSConfig(config ServerConfig) (*ctls.Config, error) {
 	certificates := parseCertificates(config.Certificates)
 	searcher := parseServerNameCertificate(config.ServerNameCertificate)
+	if _, err := NormalizePQMode(config.PQMode); err != nil {
+		return nil, err
+	}
 	tlsConfig := &ctls.Config{
 		NextProtos:   config.NextProtos,
 		Certificates: certificates,
 	}
+	ApplyPQPolicy(tlsConfig, config.PQMode)
 	tlsConfig.GetCertificate = func(chi *ctls.ClientHelloInfo) (*ctls.Certificate, error) {
 		if searcher != nil {
 			addr, err := netapi.ParseAddressPort("tcp", chi.ServerName, 0)

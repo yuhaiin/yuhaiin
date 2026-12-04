@@ -15,6 +15,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	gossh "golang.org/x/crypto/ssh"
 )
@@ -77,12 +78,19 @@ func NewClient(config contractnode.SSH, upstream netapi.Proxy) (netapi.Proxy, er
 	if len(methods) == 0 {
 		return nil, errors.New("SSH password or private key is required")
 	}
+	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
+		return nil, fmt.Errorf("SSH pq_mode: %w", err)
+	}
+	clientCfg := gossh.ClientConfig{
+		User: strings.TrimSpace(config.User), Auth: methods, HostKeyCallback: callback,
+		HostKeyAlgorithms: algorithms,
+	}
+	if ytls.IsStrictPQ(config.PQMode) {
+		clientCfg.Config.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
+	}
 	return &Client{
-		upstream: upstream,
-		config: gossh.ClientConfig{
-			User: strings.TrimSpace(config.User), Auth: methods, HostKeyCallback: callback,
-			HostKeyAlgorithms: algorithms,
-		},
+		upstream:  upstream,
+		config:    clientCfg,
 		keepAlive: time.Duration(config.KeepAliveSeconds) * time.Second,
 	}, nil
 }

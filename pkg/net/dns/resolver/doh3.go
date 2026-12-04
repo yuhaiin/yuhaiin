@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,6 +32,7 @@ func NewDoH3(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{
 		ServerName: config.serverName(u),
 	}
+	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
 
 	tr := &http3.Transport{
 		Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
