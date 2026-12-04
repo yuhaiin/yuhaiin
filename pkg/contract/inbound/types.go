@@ -526,6 +526,7 @@ type SSHProtocol struct {
 	// HostLoopback forwards chosen loopback ports of every SSH session to
 	// loopback services of the host Yuhaiin runs on. Disabled by default.
 	HostLoopback *SSHHostLoopback `json:"hostLoopback,omitzero"`
+	PQMode       string           `json:"pqMode,omitzero"`
 }
 
 func (SSHProtocol) ProtocolType() string { return ProtocolSSH }
@@ -842,12 +843,22 @@ type RealityTransport struct {
 
 func (RealityTransport) TransportType() string { return TransportReality }
 
+type TLSAutoCA struct {
+	ID           string `json:"id,omitzero"`
+	Algorithm    string `json:"algorithm,omitzero"`
+	CACertBase64 []byte `json:"caCertBase64,omitzero"`
+	CAKeyBase64  []byte `json:"caKeyBase64,omitzero" secret:"true"`
+}
+
 type TLSAutoTransport struct {
-	ServerNames  []string   `json:"serverNames"`
-	NextProtos   []string   `json:"nextProtos"`
-	CACertBase64 []byte     `json:"caCertBase64"`
-	CAKeyBase64  []byte     `json:"caKeyBase64" secret:"true"`
-	ECH          *ECHConfig `json:"ech,omitzero"`
+	ServerNames  []string    `json:"serverNames"`
+	NextProtos   []string    `json:"nextProtos"`
+	CACertBase64 []byte      `json:"caCertBase64"`
+	CAKeyBase64  []byte      `json:"caKeyBase64" secret:"true"`
+	CAAlgorithm  string      `json:"caAlgorithm,omitzero"`
+	CAs          []TLSAutoCA `json:"cas,omitzero"`
+	PQMode       string      `json:"pqMode,omitzero"`
+	ECH          *ECHConfig  `json:"ech,omitzero"`
 }
 
 func (TLSAutoTransport) TransportType() string { return TransportTLSAuto }
@@ -857,6 +868,7 @@ type ECHConfig struct {
 	ConfigBase64     []byte `json:"configBase64"`
 	PrivateKeyBase64 []byte `json:"privateKeyBase64" secret:"true"`
 	OuterSNI         string `json:"outerSni"`
+	PQ               bool   `json:"pq,omitzero"`
 }
 
 type HTTPMockTransport struct {
@@ -939,6 +951,7 @@ type ServerTLSConfig struct {
 	Certificates          []Certificate          `json:"certificates"`
 	NextProtos            []string               `json:"nextProtos"`
 	ServerNameCertificate map[string]Certificate `json:"serverNameCertificate"`
+	PQMode                string                 `json:"pqMode,omitzero"`
 }
 
 type Certificate struct {

@@ -16,19 +16,19 @@ import (
 )
 
 // Deployment includes native identity files for protocol-inventory tests.
-func Deployment(t *testing.T) (string, *age.X25519Identity) {
+func Deployment(t *testing.T) (string, *age.HybridIdentity) {
 	t.Helper()
 	return deployment(t, true)
 }
 
 // BasicDeployment retains real configuration/identity SQLite, management TLS,
 // gateway CA and certificate dependencies without unrelated native VPN profiles.
-func BasicDeployment(t *testing.T) (string, *age.X25519Identity) {
+func BasicDeployment(t *testing.T) (string, *age.HybridIdentity) {
 	t.Helper()
 	return deployment(t, false)
 }
 
-func deployment(t *testing.T, native bool) (string, *age.X25519Identity) {
+func deployment(t *testing.T, native bool) (string, *age.HybridIdentity) {
 	t.Helper()
 	directory := t.TempDir()
 	db, err := OpenState(t.Context(), filepath.Join(directory, "state.db"))
@@ -96,7 +96,7 @@ func deployment(t *testing.T, native bool) (string, *age.X25519Identity) {
 	if err := identities.Close(); err != nil {
 		t.Fatal(err)
 	}
-	key, err := age.GenerateX25519Identity()
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

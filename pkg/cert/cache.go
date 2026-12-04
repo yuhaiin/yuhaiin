@@ -46,7 +46,18 @@ func (c *Cache) load(key string) *tls.Certificate {
 }
 func (c *Cache) Get(algorithm x509.PublicKeyAlgorithm, hosts ...string) (*tls.Certificate, error) {
 	if algorithm == x509.UnknownPublicKeyAlgorithm {
-		algorithm = x509.ECDSA
+		return c.GetForKeyAlgorithm(DetectKeyAlgorithm(c.ca.Cert.PublicKey), hosts...)
+	}
+	return c.GetForKeyAlgorithm(keyAlgorithmFromX509(algorithm, c.ca.Cert.PublicKey), hosts...)
+}
+
+func (c *Cache) GetForKeyAlgorithm(keyAlgorithm string, hosts ...string) (*tls.Certificate, error) {
+	normalized, err := NormalizeKeyAlgorithm(keyAlgorithm)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == "" {
+		normalized = DetectKeyAlgorithm(c.ca.Cert.PublicKey)
 	}
 	if len(hosts) == 0 {
 		return nil, fmt.Errorf("certificate host is required")
@@ -56,7 +67,7 @@ func (c *Cache) Get(algorithm x509.PublicKeyAlgorithm, hosts ...string) (*tls.Ce
 			return nil, fmt.Errorf("invalid certificate host")
 		}
 	}
-	key := fmt.Sprintf("%d:%s", algorithm, strings.Join(hosts, "\x00"))
+	key := fmt.Sprintf("%s:%s", normalized, strings.Join(hosts, "\x00"))
 	if certificate := c.load(key); certificate != nil {
 		return certificate, nil
 	}
@@ -67,7 +78,7 @@ func (c *Cache) Get(algorithm x509.PublicKeyAlgorithm, hosts ...string) (*tls.Ce
 		if time.Until(c.ca.Cert.NotAfter) < time.Hour {
 			return nil, fmt.Errorf("CA has expired or expires within one hour")
 		}
-		leaf, err := c.ca.GenerateServerCertWithAlgorithm(algorithm, hosts...)
+		leaf, err := c.ca.GenerateServerCertWithKeyAlgorithm(normalized, hosts...)
 		if err != nil {
 			return nil, err
 		}

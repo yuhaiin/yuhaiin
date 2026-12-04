@@ -27,7 +27,7 @@ import (
 
 // Import/admission tests need real encrypted databases, not native VPN state.
 // Inventory tests retain Deployment's Tailscale and ZeroTier profiles separately.
-func recoveryImportFixture(t *testing.T) (*Backup, []byte, *age.X25519Identity, *sqlite.Store) {
+func recoveryImportFixture(t *testing.T) (*Backup, []byte, *age.HybridIdentity, *sqlite.Store) {
 	t.Helper()
 	directory, key := testfixture.BasicDeployment(t)
 	archive := filepath.Join(t.TempDir(), "deployment.yhb")
@@ -68,7 +68,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 			if err != nil || info.Mode().Perm()&0o077 != 0 {
 				t.Fatal("upload is not private", err)
 			}
-			wrong, err := age.GenerateX25519Identity()
+			wrong, err := age.GenerateHybridIdentity()
 			if err != nil {
 				t.Fatal(err)
 			}

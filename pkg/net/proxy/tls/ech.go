@@ -2,6 +2,7 @@ package tls
 
 import (
 	"crypto/ecdh"
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
@@ -87,6 +88,59 @@ func NewECHConfig(id uint8, publicName []byte) (*ecdh.PrivateKey, ECHConfig, err
 		return nil, nil, err
 	}
 	return privKey, conf, nil
+}
+
+// NewECHConfigWithKEM generates an Encrypted Client Hello (ECH) Config and its
+// serialized HPKE private key. When postQuantum is true, it uses the hybrid
+// post-quantum MLKEM768-X25519 KEM (0x647a) supported by Go 1.27's crypto/tls;
+// otherwise it uses DHKEM(X25519, HKDF-SHA256) (0x0020).
+func NewECHConfigWithKEM(id uint8, publicName []byte, postQuantum bool) ([]byte, ECHConfig, error) {
+	if !postQuantum {
+		priv, cfg, err := NewECHConfig(id, publicName)
+		if err != nil {
+			return nil, nil, err
+		}
+		return priv.Bytes(), cfg, nil
+	}
+	if l := len(publicName); l == 0 || l > 255 {
+		return nil, nil, errors.New("invalid public name length")
+	}
+	kem := hpke.MLKEM768X25519()
+	privKey, err := kem.GenerateKey()
+	if err != nil {
+		return nil, nil, err
+	}
+	privBytes, err := privKey.Bytes()
+	if err != nil {
+		return nil, nil, err
+	}
+	c := ECHConfigSpec{
+		Version:   0xfe0d,
+		ID:        id,
+		KEM:       kem.ID(),
+		PublicKey: privKey.PublicKey().Bytes(),
+		CipherSuites: []CipherSuite{
+			{
+				KDF:  0x0001, // HKDF-SHA256
+				AEAD: 0x0003, // ChaCha20Poly1305
+			},
+			{
+				KDF:  0x0001, // HKDF-SHA256
+				AEAD: 0x0002, // AES-256-GCM
+			},
+			{
+				KDF:  0x0001, // HKDF-SHA256
+				AEAD: 0x0001, // AES-128-GCM
+			},
+		},
+		MaximumNameLength: uint8(min(len(publicName)+16, 255)),
+		PublicName:        publicName,
+	}
+	conf, err := c.Bytes()
+	if err != nil {
+		return nil, nil, err
+	}
+	return privBytes, conf, nil
 }
 
 // Spec returns the structured version of cfg.

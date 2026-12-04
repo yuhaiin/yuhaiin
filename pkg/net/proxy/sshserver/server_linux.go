@@ -24,6 +24,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/yuhaiin/sessionnet"
 	gossh "golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
@@ -190,6 +191,9 @@ func newServerWithManager(config Config, handler netapi.Handler, signer gossh.Si
 		return &gossh.Permissions{}, nil
 	}
 	server.ssh.MaxAuthTries = 3
+	if ytls.IsStrictPQ(config.PQMode) {
+		server.ssh.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
+	}
 	server.ssh.AddHostKey(signer)
 	server.wg.Add(1)
 	go server.acceptLoop()

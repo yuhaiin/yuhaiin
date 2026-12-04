@@ -383,7 +383,7 @@ func TestLaunchdManagedCaptureRestartsService(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	key, err := age.GenerateX25519Identity()
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

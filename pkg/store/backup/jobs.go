@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 	"time"
 	"uuid"
 
-	"filippo.io/age"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 )
@@ -39,11 +39,11 @@ func NormalizeRecoveryPolicy(input contractrecovery.Policy) (contractrecovery.Po
 		return p, errors.New("full backup target must be local or s3")
 	}
 	if p.Recipient != "" {
-		if len(p.Recipient) > 128 {
+		if len(p.Recipient) > 4096 {
 			return p, errors.New("invalid public backup recipient")
 		}
-		if _, err := age.ParseX25519Recipient(p.Recipient); err != nil {
-			return p, errors.New("full backup requires a public age X25519 recipient")
+		if _, err := archive.ParseRecipient(p.Recipient); err != nil {
+			return p, errors.New("full backup requires a public age recipient")
 		}
 	}
 	if p.TimeoutMinutes == 0 {

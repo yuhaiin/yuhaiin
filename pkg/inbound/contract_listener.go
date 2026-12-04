@@ -134,6 +134,7 @@ func listenContractWith(config contract.Inbound, handler netapi.Handler, ranges 
 			IPv6:         p.IPv6, MaxSessions: p.MaxSessions,
 			AllowUnsafeShell: p.AllowUnsafeShell,
 			HostLoopback:     sshHostLoopbackMappings(p), HostLoopbackDialer: deps.hostLoopbackDialer,
+			PQMode: p.PQMode,
 		}, handler)
 	}
 	switch config.Protocol.Type {
@@ -337,11 +338,13 @@ func contractTransport(config contract.Transport, lis netapi.Listener) (netapi.L
 			}
 		}
 		return ytls.NewTlsAutoServer(ytls.TlsAutoServerConfig{
-			CACert:      tlsAuto.CACertBase64,
-			CAKey:       tlsAuto.CAKeyBase64,
-			NextProtos:  tlsAuto.NextProtos,
-			ServerNames: tlsAuto.ServerNames,
-			ECH:         ech,
+			CACert:        tlsAuto.CACertBase64,
+			CAKey:         tlsAuto.CAKeyBase64,
+			AdditionalCAs: tlsAutoAdditionalCAs(tlsAuto.CAs),
+			NextProtos:    tlsAuto.NextProtos,
+			ServerNames:   tlsAuto.ServerNames,
+			PQMode:        tlsAuto.PQMode,
+			ECH:           ech,
 		}, lis)
 	case contract.TransportHTTPMock:
 		return mock.NewServer(mock.ServerConfig{}, lis)
@@ -426,9 +429,21 @@ func contractProtocol(config contract.Protocol, lis netapi.Listener, handler net
 	}
 }
 
+func tlsAutoAdditionalCAs(cas []contract.TLSAutoCA) []ytls.TlsAutoCA {
+	if len(cas) == 0 {
+		return nil
+	}
+	out := make([]ytls.TlsAutoCA, 0, len(cas))
+	for _, ca := range cas {
+		out = append(out, ytls.TlsAutoCA{CACert: ca.CACertBase64, CAKey: ca.CAKeyBase64})
+	}
+	return out
+}
+
 func serverTLSConfig(config contract.ServerTLSConfig) ytls.ServerConfig {
 	out := ytls.ServerConfig{
 		NextProtos:            append([]string(nil), config.NextProtos...),
+		PQMode:                config.PQMode,
 		Certificates:          make([]ytls.CertificateConfig, 0, len(config.Certificates)),
 		ServerNameCertificate: make(map[string]ytls.CertificateConfig, len(config.ServerNameCertificate)),
 	}
@@ -524,7 +539,7 @@ func listenHysteria2(config contract.Inbound, handler netapi.Handler, verifiers 
 			if len(auto.ServerNames) == 0 {
 				return nil, errors.New("hysteria2 TLS-auto requires serverNames")
 			}
-			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, ServerNames: auto.ServerNames}
+			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, AdditionalCAs: tlsAutoAdditionalCAs(auto.CAs), ServerNames: auto.ServerNames, PQMode: auto.PQMode}
 			if auto.ECH != nil {
 				options.ECH = ytls.TlsAutoECH{Enable: auto.ECH.Enabled, Config: auto.ECH.ConfigBase64, PrivateKey: auto.ECH.PrivateKeyBase64}
 			}

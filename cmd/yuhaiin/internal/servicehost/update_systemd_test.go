@@ -133,7 +133,7 @@ func TestInstalledProtectedUpdate(t *testing.T) {
 				value, err := backupstore.LoadRecoveryRuntime(t.Context(), db)
 				return err == nil && value != nil
 			})
-			key, err := age.GenerateX25519Identity()
+			key, err := age.GenerateHybridIdentity()
 			if err != nil {
 				t.Fatal(err)
 			}

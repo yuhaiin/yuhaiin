@@ -241,7 +241,7 @@ func TestManagedRecoveryVerificationDoesNotPersistDecryptionMaterial(t *testing.
 	if !manifest.CompleteInventory {
 		t.Fatal("verification did not check deployment inventory")
 	}
-	wrong, err := age.GenerateX25519Identity()
+	wrong, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
