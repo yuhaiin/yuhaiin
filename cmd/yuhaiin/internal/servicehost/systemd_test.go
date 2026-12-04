@@ -137,7 +137,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

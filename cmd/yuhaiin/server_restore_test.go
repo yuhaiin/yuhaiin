@@ -79,7 +79,7 @@ func TestRecoveryManagedStartupServiceDrill(t *testing.T) {
 	}
 	t.Setenv("EXTERNAL_WEB", "")
 	target := recoveryServiceDeployment(t, "original", "")
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

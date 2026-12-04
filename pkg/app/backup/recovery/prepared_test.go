@@ -37,7 +37,7 @@ func newPreparedImportSource(t *testing.T) *preparedImportSource {
 	return preparedImportSourceFrom(t, directory, key)
 }
 
-func preparedImportSourceFrom(t *testing.T, directory string, key *age.X25519Identity) *preparedImportSource {
+func preparedImportSourceFrom(t *testing.T, directory string, key *age.HybridIdentity) *preparedImportSource {
 	t.Helper()
 	archive := filepath.Join(t.TempDir(), "full.yhb")
 	if _, err := Create(t.Context(), directory, archive, backuparchive.Encryption{Recipient: key.Recipient().String()}, CreateOptions{ConfirmedMaintenance: true}); err != nil {

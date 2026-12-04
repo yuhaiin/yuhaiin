@@ -148,7 +148,7 @@ func copyExecutable(t testing.TB, source, destination string) {
 		t.Fatal(err, closeErr)
 	}
 }
-func deployment(t testing.TB, source, target string) (string, Record, *hostFixture, *age.X25519Identity) {
+func deployment(t testing.TB, source, target string) (string, Record, *hostFixture, *age.HybridIdentity) {
 	t.Helper()
 	directory := t.TempDir()
 	db, err := sqlite.Open(t.Context(), filepath.Join(directory, "state.db"))
@@ -168,7 +168,7 @@ func deployment(t testing.TB, source, target string) (string, Record, *hostFixtu
 	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value)VALUES('business_value','before')"); err != nil {
 		t.Fatal(err)
 	}
-	key, err := age.GenerateX25519Identity()
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

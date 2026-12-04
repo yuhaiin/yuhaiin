@@ -38,7 +38,7 @@ func TestRecoveryCLIKeyGenerationAndOfflineVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.ParseX25519Identity(strings.TrimSpace(string(secret)))
+	identity, err := age.ParseHybridIdentity(strings.TrimSpace(string(secret)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestRecoveryCLICreatesAndVerifiesCompleteDeploymentWithoutServer(t *testing
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

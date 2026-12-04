@@ -25,7 +25,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
-func recoveryFixture(t *testing.T) (string, contractrecovery.Manifest, *age.X25519Identity) {
+func recoveryFixture(t *testing.T) (string, contractrecovery.Manifest, *age.HybridIdentity) {
 	t.Helper()
 	directory := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(directory, "identity"), 0o700); err != nil {
@@ -46,7 +46,7 @@ func recoveryFixture(t *testing.T) (string, contractrecovery.Manifest, *age.X255
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func recoveryFixture(t *testing.T) (string, contractrecovery.Manifest, *age.X255
 	return directory, manifest, identity
 }
 
-func encryptedRecoveryFixture(t *testing.T) ([]byte, contractrecovery.Manifest, *age.X25519Identity) {
+func encryptedRecoveryFixture(t *testing.T) ([]byte, contractrecovery.Manifest, *age.HybridIdentity) {
 	t.Helper()
 	directory, manifest, key := recoveryFixture(t)
 	var encrypted bytes.Buffer
@@ -181,7 +181,7 @@ func TestRecoveryArchiveEncryptedRoundTripAndPrivateStaging(t *testing.T) {
 
 func TestRecoveryArchiveRejectsCorruptionWrongIdentityAndTruncation(t *testing.T) {
 	original, _, key := encryptedRecoveryFixture(t)
-	wrong, err := age.GenerateX25519Identity()
+	wrong, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestRecoveryArchiveRejectsCorruptionWrongIdentityAndTruncation(t *testing.T
 	}
 }
 
-func maliciousRecovery(t *testing.T, manifest contractrecovery.Manifest, payload []byte, key *age.X25519Identity) []byte {
+func maliciousRecovery(t *testing.T, manifest contractrecovery.Manifest, payload []byte, key *age.HybridIdentity) []byte {
 	t.Helper()
 	data, err := json.Marshal(manifest)
 	if err != nil {
@@ -466,5 +466,28 @@ func TestRecoveryRequirementVersionBoundary(t *testing.T) {
 		if err := ValidateManifest(manifest); err == nil {
 			t.Fatal("unsafe requirement admitted")
 		}
+	}
+}
+
+func TestLegacyX25519RecipientAndIdentityCompatibility(t *testing.T) {
+	const (
+		legacyIdentity  = "AGE-SECRET-KEY-10HKEGRQJYPMEPYAYV6WVTES6XCHCNUKCCR634N08Y6VPDWNNKC0S78NLAZ"
+		legacyRecipient = "age1nahxrjjry7zg4dw6ek3llfxvce25tvyshay306q56zskc42jygeshspnp8"
+	)
+	if err := (Encryption{Recipient: legacyRecipient}).Validate(); err != nil {
+		t.Fatalf("legacy X25519 recipient should remain valid: %v", err)
+	}
+	if _, err := ParseIdentity(legacyIdentity); err != nil {
+		t.Fatalf("legacy X25519 identity should remain parseable: %v", err)
+	}
+	hybrid, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (Encryption{Recipient: hybrid.Recipient().String()}).Validate(); err != nil {
+		t.Fatalf("post-quantum hybrid recipient should be valid: %v", err)
+	}
+	if _, err := ParseIdentity(hybrid.String()); err != nil {
+		t.Fatalf("post-quantum hybrid identity should be parseable: %v", err)
 	}
 }

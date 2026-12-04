@@ -29,7 +29,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
-func recoveryRestoreArchive(t *testing.T) ([]byte, contractrecovery.Manifest, *age.X25519Identity) {
+func recoveryRestoreArchive(t *testing.T) ([]byte, contractrecovery.Manifest, *age.HybridIdentity) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("offline activation needs directory synchronization")

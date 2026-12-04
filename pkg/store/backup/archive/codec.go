@@ -39,24 +39,43 @@ var ErrInvalid = errors.New("invalid, incomplete or unauthenticated recovery arc
 type Encryption struct{ Passphrase, Recipient string }
 type Decryption struct{ Passphrase, Identity string }
 
+// ParseRecipient parses a post-quantum hybrid age recipient (age1pq1...) or,
+// for backward compatibility with existing backup configurations, a legacy
+// X25519 recipient (age1...).
+func ParseRecipient(raw string) (age.Recipient, error) {
+	if r, err := age.ParseHybridRecipient(raw); err == nil {
+		return r, nil
+	}
+	return age.ParseX25519Recipient(raw) //nolint:staticcheck // backward compatibility for legacy X25519 backup recipients
+}
+
+// ParseIdentity parses a post-quantum hybrid age identity (AGE-SECRET-KEY-PQ-1...)
+// or a legacy X25519 identity (AGE-SECRET-KEY-1...) so older backups remain restorable.
+func ParseIdentity(raw string) (age.Identity, error) {
+	if id, err := age.ParseHybridIdentity(raw); err == nil {
+		return id, nil
+	}
+	return age.ParseX25519Identity(raw)
+}
+
 func (k Encryption) Validate() error { _, err := k.recipient(); return err }
 
 func (k Encryption) recipient() (age.Recipient, error) {
-	if (k.Passphrase == "") == (k.Recipient == "") || len(k.Passphrase) > 1024 || len(k.Recipient) > 1024 {
-		return nil, errors.New("specify one backup passphrase or X25519 recipient")
+	if (k.Passphrase == "") == (k.Recipient == "") || len(k.Passphrase) > 1024 || len(k.Recipient) > 4096 {
+		return nil, errors.New("specify one backup passphrase or age recipient")
 	}
 	if k.Passphrase != "" {
 		return age.NewScryptRecipient(k.Passphrase)
 	}
-	recipient, err := age.ParseX25519Recipient(k.Recipient)
+	recipient, err := ParseRecipient(k.Recipient)
 	if err != nil {
 		return nil, errors.New("invalid external backup recipient")
 	}
 	return recipient, nil
 }
 func (k Decryption) identity() (age.Identity, error) {
-	if (k.Passphrase == "") == (k.Identity == "") || len(k.Passphrase) > 1024 || len(k.Identity) > 1024 {
-		return nil, errors.New("specify one backup passphrase or X25519 identity")
+	if (k.Passphrase == "") == (k.Identity == "") || len(k.Passphrase) > 1024 || len(k.Identity) > 4096 {
+		return nil, errors.New("specify one backup passphrase or age identity")
 	}
 	if k.Passphrase != "" {
 		identity, err := age.NewScryptIdentity(k.Passphrase)
@@ -67,7 +86,7 @@ func (k Decryption) identity() (age.Identity, error) {
 		identity.SetMaxWorkFactor(18)
 		return identity, nil
 	}
-	identity, err := age.ParseX25519Identity(k.Identity)
+	identity, err := ParseIdentity(k.Identity)
 	if err != nil {
 		return nil, errors.New("invalid external backup identity")
 	}
@@ -247,7 +266,7 @@ func GenerateIdentityFile(ctx context.Context, destination string) (string, erro
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return "", err
 	}
