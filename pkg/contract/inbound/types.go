@@ -526,7 +526,7 @@ type SSHProtocol struct {
 	// HostLoopback forwards chosen loopback ports of every SSH session to
 	// loopback services of the host Yuhaiin runs on. Disabled by default.
 	HostLoopback *SSHHostLoopback `json:"hostLoopback,omitzero"`
-	PQMode             string            `json:"pqMode,omitzero"`
+	PQMode       string           `json:"pqMode,omitzero"`
 }
 
 func (SSHProtocol) ProtocolType() string { return ProtocolSSH }
