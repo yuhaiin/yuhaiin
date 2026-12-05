@@ -40,7 +40,7 @@ require (
 	github.com/yuhaiin/purego-sqlite v0.0.0-20261105112659-37f07d7891db
 	github.com/yuhaiin/purego-sqlite-embed v0.0.0-20261104135523-4121a04c61b8
 	github.com/yuhaiin/sessionnet v0.0.0-20261124092242-a783553e1bda
-	github.com/yuhaiin/yuhaiin.github.io v0.0.0-20261204181102-6b4e989c6512
+	github.com/yuhaiin/yuhaiin.github.io v0.0.0-20261205131104-969441c4c44d
 	github.com/yuhaiin/zerotier-go v0.0.0-20261105080316-75c7046fe4cc
 	go.uber.org/goleak v1.3.0
 	go.yaml.in/yaml/v4 v4.0.0
