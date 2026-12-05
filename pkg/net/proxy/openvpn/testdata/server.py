@@ -41,6 +41,7 @@ server-ipv6 fd88::/64
 topology subnet
 data-ciphers {cipher}
 keepalive 1 5
+hand-window 2
 reneg-sec {reneg}
 script-security 2
 auth-user-pass-verify /state/auth.py via-file
