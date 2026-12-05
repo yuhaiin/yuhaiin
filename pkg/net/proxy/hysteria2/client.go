@@ -2,11 +2,15 @@ package hysteria2
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
@@ -99,7 +103,8 @@ func (c *Client) getSession(ctx context.Context) (*nativeClientSession, error) {
 		return nil, err
 	}
 	cfg := c.config.TLS
-	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig})
+	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig, PQMode: cfg.PQMode})
+	chromeParrot := !shouldDisableChromeParrot(cfg)
 	if tlsConfig.ServerName == "" {
 		tlsConfig.ServerName = server.Hostname()
 	}
@@ -115,7 +120,7 @@ func (c *Client) getSession(ctx context.Context) (*nativeClientSession, error) {
 		var winner *net.UDPAddr
 		session, winner, err = raceHappyEyeballsv2(setup, answers, c.preferred, preferIPv4, func(attempt context.Context, remote *net.UDPAddr) (*nativeClientSession, error) {
 			factory := &connFactory{ctx: attempt, hopCtx: c.ctx, parent: c.parent, password: c.config.SalamanderPassword}
-			return dialNativeSession(attempt, factory, remote, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS)
+			return dialNativeSession(attempt, factory, remote, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS, chromeParrot)
 		})
 		if err != nil {
 			// Keep the last known-good endpoint: a transient outage that fails
@@ -148,7 +153,7 @@ func (c *Client) getSession(ctx context.Context) (*nativeClientSession, error) {
 			return nil, err
 		}
 		factory := &connFactory{ctx: setup, hopCtx: c.ctx, parent: c.parent, password: c.config.SalamanderPassword, hopInterval: interval}
-		session, err = dialNativeSession(setup, factory, serverAddr, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS)
+		session, err = dialNativeSession(setup, factory, serverAddr, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS, chromeParrot)
 		if err != nil {
 			return nil, fmt.Errorf("hysteria2 connect: %w", err)
 		}
@@ -263,4 +268,35 @@ func (f *connFactory) listenPacket(ctx context.Context, remote net.Addr) (net.Pa
 		return nil, err
 	}
 	return conn, nil
+}
+
+// shouldDisableChromeParrot returns true when the configured TLS options
+// require Go's native crypto/tls QUIC stack instead of quic-go's ChromeParrot
+// uTLS preset (which hardcodes classical Chrome SignatureSchemes without
+// ML-DSA, keeps classical X25519 key share fallback, and sends GREASE ECH).
+func shouldDisableChromeParrot(cfg contractnode.TLS) bool {
+	if strings.EqualFold(strings.TrimSpace(cfg.PQMode), ytls.PQModeRequire) || len(cfg.ECHConfig) > 0 {
+		return true
+	}
+	for _, raw := range cfg.CACert {
+		rest := raw
+		for len(rest) > 0 {
+			var block *pem.Block
+			block, rest = pem.Decode(rest)
+			if block == nil {
+				break
+			}
+			if block.Type != "CERTIFICATE" {
+				continue
+			}
+			parsed, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				continue
+			}
+			if strings.HasPrefix(cert.DetectKeyAlgorithm(parsed.PublicKey), "mldsa") {
+				return true
+			}
+		}
+	}
+	return false
 }

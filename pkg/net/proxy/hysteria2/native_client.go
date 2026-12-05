@@ -28,7 +28,7 @@ type nativeClientSession struct {
 	closeOnce sync.Once
 }
 
-func dialNativeSession(ctx context.Context, factory *connFactory, server net.Addr, password string, tlsConfig *tls.Config, upload, download uint64) (_ *nativeClientSession, err error) {
+func dialNativeSession(ctx context.Context, factory *connFactory, server net.Addr, password string, tlsConfig *tls.Config, upload, download uint64, chromeParrot bool) (_ *nativeClientSession, err error) {
 	socket, err := factory.New(server)
 	if err != nil {
 		return nil, err
@@ -45,7 +45,7 @@ func dialNativeSession(ctx context.Context, factory *connFactory, server net.Add
 		MaxDatagramFrameSize:           wire.MaxDatagram,
 		OmitMaxDatagramFrameSize:       true,
 		DisablePathManager:             true,
-		ChromeParrot:                   true,
+		ChromeParrot:                   chromeParrot,
 	}
 	var conn *quic.Conn
 	rt := &http3.Transport{
