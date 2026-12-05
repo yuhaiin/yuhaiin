@@ -272,7 +272,7 @@ func TestOfficialOpenVPNRekey(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	addr, err := netapi.ParseAddress("tcp", "10.88.0.1:19991")
 	if err != nil {
@@ -283,10 +283,13 @@ func TestOfficialOpenVPNRekey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(60 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	for range 9 {
+		// OpenVPN 2.7.10+ rejects client-initiated renegotiation until the
+		// active key passes auth_deferred_expire (derived from hand-window=2s).
+		time.Sleep(2200 * time.Millisecond)
 		if err := c.session.Rekey(ctx); err != nil {
 			t.Fatal(err)
 		}
