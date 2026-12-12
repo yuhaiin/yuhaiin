@@ -108,10 +108,14 @@ func PackDNSWire(msg *dns.Msg) ([]byte, error) {
 // UnpackDNSWire unpacks a raw DNS wire payload (without a leading TCP length
 // prefix) into msg.
 func UnpackDNSWire(msg *dns.Msg, wire []byte) error {
-	if cap(msg.Data) < dns.MsgPrefixSize+len(wire) {
-		msg.Data = make([]byte, dns.MsgPrefixSize+len(wire))
+	if len(wire) > dns.MaxMsgSize {
+		return fmt.Errorf("dns wire message too large: %d", len(wire))
+	}
+	size := dns.MsgPrefixSize + len(wire)
+	if cap(msg.Data) < size {
+		msg.Data = make([]byte, size)
 	} else {
-		msg.Data = msg.Data[:dns.MsgPrefixSize+len(wire)]
+		msg.Data = msg.Data[:size]
 		clear(msg.Data[:dns.MsgPrefixSize])
 	}
 	copy(msg.Data[dns.MsgPrefixSize:], wire)
