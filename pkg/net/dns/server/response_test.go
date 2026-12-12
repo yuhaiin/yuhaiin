@@ -29,19 +29,20 @@ func TestCustomResponsesRespectUDPSizeAndPreserveInput(t *testing.T) {
 	}{{0, false, true}, {4096, false, false}, {0, true, false}} {
 		q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: "example.com.", Qtype: dns.TypeTXT, Qclass: dns.ClassINET})
 		q.Response, q.ID, q.UDPSize = false, 1234, test.size
-		if err := q.Pack(); err != nil {
+		wire, err := netapi.PackDNSWire(q)
+		if err != nil {
 			t.Fatal(err)
 		}
-		input := slices.Clone(q.Data)
+		input := slices.Clone(wire)
 		var output []byte
 		if err := agent.do(t.Context(), &doData{Question: input, Stream: test.stream, WriteBack: func(data []byte) error { output = slices.Clone(data); return nil }}); err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(input, q.Data) {
+		if !bytes.Equal(input, wire) {
 			t.Fatal("query buffer was modified")
 		}
-		decoded := &dns.Msg{Data: output}
-		if err := decoded.Unpack(); err != nil {
+		decoded := &dns.Msg{}
+		if err := netapi.UnpackDNSWire(decoded, output); err != nil {
 			t.Fatal(err)
 		}
 		if decoded.ID != 1234 || decoded.Truncated != test.truncated {

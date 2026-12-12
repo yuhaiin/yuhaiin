@@ -358,8 +358,8 @@ func (t *DNSTrace) SetRequestWire(b []byte) {
 	if t == nil {
 		return
 	}
-	msg := &dns.Msg{Data: b}
-	if err := msg.Unpack(); err != nil {
+	msg := &dns.Msg{}
+	if err := UnpackDNSWire(msg, b); err != nil {
 		d, ok := t.lock()
 		if !ok {
 			return

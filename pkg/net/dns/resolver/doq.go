@@ -106,14 +106,12 @@ func (d *doq) Do(ctx context.Context, b *Request) (p *dns.Msg, err error) {
 		return p, fmt.Errorf("read dns response length failed: %w", err)
 	}
 
-	data := pool.GetBytes(int(length))
-
-	_, err = io.ReadFull(conn, data)
+	p.Data = make([]byte, dns.MsgPrefixSize+int(length))
+	_, err = io.ReadFull(conn, p.Data[dns.MsgPrefixSize:])
 	if err != nil {
 		return p, fmt.Errorf("read dns server response failed: %w", err)
 	}
 
-	p.Data = append([]byte(nil), data...)
 	err = p.Unpack()
 	return p, err
 }

@@ -120,16 +120,17 @@ func BenchmarkDNSDatagramUDPMiss(b *testing.B) {
 			if err != nil {
 				return
 			}
-			query := &dns.Msg{Data: buf[:n]}
-			if query.Unpack() != nil {
+			query := &dns.Msg{}
+			if netapi.UnpackDNSWire(query, buf[:n]) != nil {
 				return
 			}
 			msg := admissionAnswer(&resolver.Request{ID: query.ID, Question: netapi.DNSQuestionFromRR(query.Question[0])}, 0)
 			msg.Question = query.Question
-			if msg.Pack() != nil {
+			wire, err := netapi.PackDNSWire(msg)
+			if err != nil {
 				return
 			}
-			if _, err := listener.WriteTo(msg.Data, addr); err != nil {
+			if _, err := listener.WriteTo(wire, addr); err != nil {
 				return
 			}
 		}

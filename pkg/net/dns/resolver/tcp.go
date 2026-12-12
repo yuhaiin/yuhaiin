@@ -98,13 +98,12 @@ func tcpDo(ctx context.Context, addr netapi.Address, config Config, tlsConfig *t
 		return p, fmt.Errorf("read data length from server failed: %w", err)
 	}
 
-	all := pool.GetBytes(int(length))
-	_, err = io.ReadFull(conn, all)
+	p.Data = make([]byte, dns.MsgPrefixSize+int(length))
+	_, err = io.ReadFull(conn, p.Data[dns.MsgPrefixSize:])
 	if err != nil {
 		return p, fmt.Errorf("read data from server failed: %w", err)
 	}
 
-	p.Data = append([]byte(nil), all...)
 	err = p.Unpack()
 	return p, err
 }

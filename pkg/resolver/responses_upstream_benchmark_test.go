@@ -42,8 +42,8 @@ func BenchmarkDNSRoutedUDPPipeline(b *testing.B) {
 					if err != nil {
 						return
 					}
-					q := &dns.Msg{Data: buf[:n]}
-					if err := q.Unpack(); err != nil {
+					q := &dns.Msg{}
+					if err := netapi.UnpackDNSWire(q, buf[:n]); err != nil {
 						return
 					}
 					question := netapi.DNSQuestionFromRR(q.Question[0])
@@ -61,10 +61,11 @@ func BenchmarkDNSRoutedUDPPipeline(b *testing.B) {
 					case dns.TypeAAAA:
 						msg.Answer = []dns.RR{&dns.AAAA{Hdr: header, Addr: netip.MustParseAddr("2001:db8::1")}}
 					}
-					if err := msg.Pack(); err != nil {
+					wire, err := netapi.PackDNSWire(msg)
+					if err != nil {
 						return
 					}
-					if _, err := upstreamSocket.WriteTo(msg.Data, addr); err != nil {
+					if _, err := upstreamSocket.WriteTo(wire, addr); err != nil {
 						return
 					}
 				}
@@ -140,14 +141,15 @@ func BenchmarkDNSRoutedUDPPipeline(b *testing.B) {
 			_ = client.SetDeadline(time.Now().Add(5 * time.Minute))
 			query := netapi.NewDNSMsg(q)
 			query.Response = false
-			if err := query.Pack(); err != nil {
+			queryWire, err := netapi.PackDNSWire(query)
+			if err != nil {
 				b.Fatal(err)
 			}
 			buf := make([]byte, 4096)
 			b.ReportAllocs()
 			initialQueries := upstreamQueries.Load()
 			for b.Loop() {
-				if _, err := client.Write(query.Data); err != nil {
+				if _, err := client.Write(queryWire); err != nil {
 					b.Fatal(err)
 				}
 				if n, err := client.Read(buf); err != nil || n < 12 {

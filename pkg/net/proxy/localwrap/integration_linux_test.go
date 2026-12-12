@@ -100,8 +100,8 @@ func (h *integrationHandler) HandlePacket(p *netapi.Packet) {
 func (*integrationHandler) HandlePing(*netapi.PingMeta) {}
 
 func integrationDNS(wire []byte) ([]byte, error) {
-	req := &dns.Msg{Data: wire}
-	if err := req.Unpack(); err != nil {
+	req := &dns.Msg{}
+	if err := netapi.UnpackDNSWire(req, wire); err != nil {
 		return nil, err
 	}
 	response := dnsutil.SetReply(req)
@@ -118,10 +118,7 @@ func integrationDNS(wire []byte) ([]byte, error) {
 			response.Answer = append(response.Answer, &dns.AAAA{Hdr: hdr, Addr: netip.MustParseAddr("2001:db8::42")})
 		}
 	}
-	if err := response.Pack(); err != nil {
-		return nil, err
-	}
-	return response.Data, nil
+	return netapi.PackDNSWire(response)
 }
 
 func integrationServer(t testing.TB) (*Server, string, *integrationHandler) {

@@ -23,10 +23,11 @@ func (h *inboundHistory) BeginDNS(transport, source string) *netapi.DNSTrace {
 func hijackQuery(t *testing.T) []byte {
 	q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: "secret.example.", Qtype: dns.TypeA, Qclass: dns.ClassINET})
 	q.Response = false
-	if err := q.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(q)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return q.Data
+	return wire
 }
 
 // Requests rejected before the DNS agent still get one history record with

@@ -91,15 +91,12 @@ func NewDoH(config Config) (Transport, error) {
 			return p, fmt.Errorf("response content length is empty: %d", resp.ContentLength)
 		}
 
-		buf := pool.GetBytes(resp.ContentLength)
-		defer pool.PutBytes(buf)
-
-		_, err = io.ReadFull(resp.Body, buf)
+		p.Data = make([]byte, dns.MsgPrefixSize+resp.ContentLength)
+		_, err = io.ReadFull(resp.Body, p.Data[dns.MsgPrefixSize:])
 		if err != nil {
 			return nil, fmt.Errorf("read http body failed: %w", err)
 		}
 
-		p.Data = bytes.Clone(buf)
 		if err := p.Unpack(); err != nil {
 			return nil, fmt.Errorf("unpack dns response: %w", err)
 		}

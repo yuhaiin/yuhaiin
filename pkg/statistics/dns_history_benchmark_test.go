@@ -53,10 +53,11 @@ func benchAgent(b *testing.B, observer netapi.DNSObserver) (netapi.DNSAgent, []b
 	b.Cleanup(func() { _ = agent.Close(); _ = upstream.Close() })
 	q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: "bench.example.", Qtype: dns.TypeA, Qclass: dns.ClassINET})
 	q.Response = false
-	if err := q.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(q)
+	if err != nil {
 		b.Fatal(err)
 	}
-	return agent, q.Data
+	return agent, wire
 }
 
 // serve runs one cached request the way the local UDP listener does: the

@@ -330,10 +330,10 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 	if c.edns0 != nil {
 		reqMsg.Pseudo = []dns.RR{c.edns0.Clone()}
 	}
-	if err := reqMsg.Pack(); err != nil {
+	bytes, err := netapi.PackDNSWire(reqMsg)
+	if err != nil {
 		return nil, err
 	}
-	bytes := reqMsg.Data
 
 	request := &Request{
 		dnsRequestBytes: bytes,
@@ -341,10 +341,7 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 		ID:              reqMsg.ID,
 	}
 
-	var (
-		msg *dns.Msg
-		err error
-	)
+	var msg *dns.Msg
 
 	var started int64 // zero while untraced: no clock read
 	for _, v := range []bool{false, true} {
