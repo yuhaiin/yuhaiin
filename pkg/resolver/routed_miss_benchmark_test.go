@@ -93,10 +93,11 @@ func benchmarkRoutedDNS(b *testing.B, ruleCount int) netapi.Resolver {
 func packDNSQuery(b *testing.B, name string, qtype uint16) []byte {
 	query := netapi.NewDNSMsg(netapi.DNSQuestion{Name: name, Qtype: qtype, Qclass: dns.ClassINET})
 	query.Response, query.ID = false, 42
-	if err := query.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(query)
+	if err != nil {
 		b.Fatal(err)
 	}
-	return query.Data
+	return wire
 }
 
 // BenchmarkDNSRoutedMiss submits uncached questions through the DNS server and

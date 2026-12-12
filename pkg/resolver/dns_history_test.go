@@ -53,13 +53,14 @@ func (c *historyChain) query(t *testing.T, name string, qtype uint16, force bool
 	t.Helper()
 	q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: name, Qtype: qtype, Qclass: dns.ClassINET})
 	q.Response = false
-	if err := q.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(q)
+	if err != nil {
 		t.Fatal(err)
 	}
 	trace := c.sink.BeginDNS("udp", netapi.DNSSourceHijack)
-	packet := netapi.NewPacket(&net.UDPAddr{}, netapi.EmptyAddr, pool.Clone(q.Data), nil)
+	packet := netapi.NewPacket(&net.UDPAddr{}, netapi.EmptyAddr, pool.Clone(wire), nil)
 	defer packet.DecRef()
-	err := c.agent.DoDatagram(t.Context(), &netapi.DNSRawRequest{Question: packet, Trace: trace, ForceFakeIP: force,
+	err = c.agent.DoDatagram(t.Context(), &netapi.DNSRawRequest{Question: packet, Trace: trace, ForceFakeIP: force,
 		WriteBack: func(b []byte) error { trace.AddSent(len(b)); return nil }})
 	if err != nil {
 		t.Fatal(err)

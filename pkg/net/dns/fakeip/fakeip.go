@@ -500,7 +500,7 @@ func rewriteHTTPSHints(msg *dns.Msg, origin string, ipv4, ipv6 netip.Addr) {
 		write4, write6 := sameTarget && ipv4.Is4(), sameTarget && ipv6.Is6()
 		var requires4, requires6 bool
 		for _, value := range https.Value {
-			key := svcb.PairToKey(value)
+			key := svcbPairKey(value)
 			if mandatory, ok := value.(*svcb.MANDATORY); ok {
 				for _, required := range mandatory.Key {
 					requires4 = requires4 || required == svcb.KeyIPv4Hint
@@ -523,7 +523,7 @@ func rewriteHTTPSHints(msg *dns.Msg, origin string, ipv4, ipv6 netip.Addr) {
 			copyRR.Value = append(copyRR.Value, &svcb.IPV6HINT{Hint: []netip.Addr{ipv6}})
 		}
 		slices.SortFunc(copyRR.Value, func(a, b svcb.Pair) int {
-			return cmp.Compare(svcb.PairToKey(a), svcb.PairToKey(b))
+			return cmp.Compare(svcbPairKey(a), svcbPairKey(b))
 		})
 		answer = append(answer, &copyRR)
 		changed = true
@@ -535,6 +535,35 @@ func rewriteHTTPSHints(msg *dns.Msg, origin string, ipv4, ipv6 netip.Addr) {
 	msg.Answer = discardHTTPSSignatures(answer)
 	msg.Ns = discardHTTPSSignatures(msg.Ns)
 	msg.Extra = discardHTTPSSignatures(msg.Extra)
+}
+
+func svcbPairKey(p svcb.Pair) uint16 {
+	switch p := p.(type) {
+	case *svcb.MANDATORY:
+		return svcb.KeyMandatory
+	case *svcb.ALPN:
+		return svcb.KeyAlpn
+	case *svcb.NODEFAULTALPN:
+		return svcb.KeyNoDefaultALPN
+	case *svcb.PORT:
+		return svcb.KeyPort
+	case *svcb.IPV4HINT:
+		return svcb.KeyIPv4Hint
+	case *svcb.ECHCONFIG:
+		return svcb.KeyEchConfig
+	case *svcb.IPV6HINT:
+		return svcb.KeyIPv6Hint
+	case *svcb.DOHPATH:
+		return svcb.KeyDohPath
+	case *svcb.OHTTP:
+		return svcb.KeyOhttp
+	case *svcb.LOCAL:
+		return p.KeyCode
+	}
+	if x, ok := p.(svcb.Typer); ok {
+		return x.Type()
+	}
+	return svcb.KeyReserved
 }
 
 func discardHTTPSSignatures(rrs []dns.RR) []dns.RR {

@@ -41,7 +41,7 @@ func TestRewriteHTTPSHintsPreservesServiceParameters(t *testing.T) {
 	if out == service {
 		t.Fatal("mutated upstream cached HTTPS record in place")
 	}
-	if len(service.Value) != 1 || svcb.PairToKey(service.Value[0]) != svcb.KeyIPv4Hint {
+	if len(service.Value) != 1 || svcbPairKey(service.Value[0]) != svcb.KeyIPv4Hint {
 		t.Fatalf("original response changed: %v", service.Value)
 	}
 	count4, count6 := 0, 0
@@ -99,7 +99,7 @@ func TestRewriteHTTPSHintsAlternateTargetAndMandatory(t *testing.T) {
 		t.Fatalf("mandatory hint with alternate target must be suppressed: %v", msg.Answer)
 	}
 	got := msg.Answer[0].(*dns.HTTPS)
-	if got == alt || got.Target != alt.Target || len(got.Value) != 1 || svcb.PairToKey(got.Value[0]) != svcb.KeyAlpn {
+	if got == alt || got.Target != alt.Target || len(got.Value) != 1 || svcbPairKey(got.Value[0]) != svcb.KeyAlpn {
 		t.Fatalf("unexpected alternate-target rewrite: %v", got)
 	}
 	if len(alt.Value) != 2 {

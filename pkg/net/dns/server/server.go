@@ -294,8 +294,7 @@ func (d *dnsServer) doWithCache(ctx context.Context, req *doData, cachedOnly boo
 	qmsg := req.query
 	if qmsg == nil {
 		// A retained packet/stream buffer stays alive until do returns.
-		parsed.Data = req.Question
-		if err := parsed.Unpack(); err != nil {
+		if err := netapi.UnpackDNSWire(&parsed, req.Question); err != nil {
 			req.trace.SetQuery(nil, len(req.Question))
 			traceFail(req.trace, failParse, err)
 			return fmt.Errorf("dns server parse failed: %w", err)
@@ -365,14 +364,14 @@ func (d *dnsServer) respond(req *doData, id, udpSize uint16, msg *dns.Msg) error
 	req.trace.SetResponse(msg)
 	// Pack into a buffer owned by this request. Cached messages may share their
 	// previous wire bytes, and callback consumers finish before this returns.
-	wire := pool.GetBytes(msg.Len())
+	wire := pool.GetBytes(msg.Len() + dns.MsgPrefixSize)
 	defer pool.PutBytes(wire)
 	msg.Data = wire
-	if err := msg.Pack(); err != nil {
+	bytes, err := netapi.PackDNSWire(msg)
+	if err != nil {
 		traceFail(req.trace, failPack, err)
 		return err
 	}
-	bytes := msg.Data
 
 	if req.Stream || msg.Truncated {
 		req.trace.SetDelivery(len(bytes), false)
@@ -396,11 +395,11 @@ func (d *dnsServer) respond(req *doData, id, udpSize uint16, msg *dns.Msg) error
 		msg.Answer = nil
 		msg.Ns = nil
 		msg.Extra = nil
-		if err := msg.Pack(); err != nil {
+		bytes, err = netapi.PackDNSWire(msg)
+		if err != nil {
 			traceFail(req.trace, failPack, err)
 			return err
 		}
-		bytes = msg.Data
 		req.trace.SetDelivery(len(bytes), true)
 	} else {
 		req.trace.SetDelivery(len(bytes), false)
@@ -516,8 +515,8 @@ func (d *dnsServer) DoDatagram(ctx context.Context, req *netapi.DNSRawRequest) e
 	deadline := time.Now().Add(configuration.ResolverTimeout)
 	// The parsed query is read-only and its wire data is the packet payload,
 	// which the queued request retains (IncRef) until complete; no copy needed.
-	query := &dns.Msg{Data: req.Question.GetPayload()}
-	if err := query.Unpack(); err != nil {
+	query := &dns.Msg{}
+	if err := netapi.UnpackDNSWire(query, req.Question.GetPayload()); err != nil {
 		trace.SetQuery(nil, len(req.Question.GetPayload()))
 		traceFail(trace, failParse, err)
 		trace.Finish(err)

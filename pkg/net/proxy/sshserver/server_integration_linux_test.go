@@ -155,8 +155,8 @@ func (h *sshServerTestHandler) HandlePacket(packet *netapi.Packet) {
 func (*sshServerTestHandler) HandlePing(*netapi.PingMeta) {}
 
 func sshTestDNSResponse(wire []byte) ([]byte, error) {
-	request := &dns.Msg{Data: wire}
-	if err := request.Unpack(); err != nil {
+	request := &dns.Msg{}
+	if err := netapi.UnpackDNSWire(request, wire); err != nil {
 		return nil, fmt.Errorf("unpack DNS query: %w", err)
 	}
 	response := dnsutil.SetReply(request)
@@ -186,10 +186,7 @@ func sshTestDNSResponse(wire []byte) ([]byte, error) {
 			})
 		}
 	}
-	if err := response.Pack(); err != nil {
-		return nil, fmt.Errorf("pack DNS response: %w", err)
-	}
-	return response.Data, nil
+	return netapi.PackDNSWire(response)
 }
 
 func newSSHServerTestIdentity(tb testing.TB) (Config, gossh.Signer) {

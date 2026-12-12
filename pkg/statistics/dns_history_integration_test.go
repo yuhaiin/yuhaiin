@@ -59,7 +59,8 @@ func (l *liveDNS) exchange(t *testing.T, network, name string) {
 	t.Helper()
 	q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: name, Qtype: dns.TypeA, Qclass: dns.ClassINET})
 	q.Response = false
-	if err := q.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(q)
+	if err != nil {
 		t.Fatal(err)
 	}
 	conn, err := net.Dial(network, l.udp)
@@ -70,8 +71,8 @@ func (l *liveDNS) exchange(t *testing.T, network, name string) {
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	var reply []byte
 	if network == "tcp" {
-		_ = binary.Write(conn, binary.BigEndian, uint16(len(q.Data)))
-		_, _ = conn.Write(q.Data)
+		_ = binary.Write(conn, binary.BigEndian, uint16(len(wire)))
+		_, _ = conn.Write(wire)
 		var n uint16
 		if err := binary.Read(conn, binary.BigEndian, &n); err != nil {
 			t.Fatal(err)
@@ -81,7 +82,7 @@ func (l *liveDNS) exchange(t *testing.T, network, name string) {
 			t.Fatal(err)
 		}
 	} else {
-		_, _ = conn.Write(q.Data)
+		_, _ = conn.Write(wire)
 		buf := make([]byte, 1500)
 		n, err := conn.Read(buf)
 		if err != nil {
@@ -89,8 +90,8 @@ func (l *liveDNS) exchange(t *testing.T, network, name string) {
 		}
 		reply = buf[:n]
 	}
-	m := &dns.Msg{Data: reply}
-	if err := m.Unpack(); err != nil || len(m.Answer) != 1 {
+	m := &dns.Msg{}
+	if err := netapi.UnpackDNSWire(m, reply); err != nil || len(m.Answer) != 1 {
 		t.Fatalf("%s reply: %v %v", network, err, m)
 	}
 }

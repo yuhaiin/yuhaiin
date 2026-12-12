@@ -66,10 +66,11 @@ func query(t testing.TB, name string, qtype uint16, udpSize uint16) []byte {
 	t.Helper()
 	q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: name, Qtype: qtype, Qclass: dns.ClassINET})
 	q.Response, q.ID, q.UDPSize = false, 0x1234, udpSize
-	if err := q.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(q)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return q.Data
+	return wire
 }
 
 func answerFor(req *resolver.Request, rcode uint16, rrs ...dns.RR) *dns.Msg {
@@ -127,8 +128,8 @@ func TestHistoryLocalUDPServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reply := &dns.Msg{Data: buf[:n]}
-		if err := reply.Unpack(); err != nil || len(reply.Answer) != 1 {
+		reply := &dns.Msg{}
+		if err := netapi.UnpackDNSWire(reply, buf[:n]); err != nil || len(reply.Answer) != 1 {
 			t.Fatalf("reply %d: %v %v", i, err, reply)
 		}
 		d := rec.next(t)

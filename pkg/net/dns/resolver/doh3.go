@@ -1,7 +1,6 @@
 package resolver
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 
@@ -80,15 +79,12 @@ func NewDoH3(config Config) (Transport, error) {
 			return p, fmt.Errorf("response content length is too large: %d", resp.ContentLength)
 		}
 
-		buf := pool.GetBytes(resp.ContentLength)
-
-		_, err = io.ReadFull(resp.Body, buf)
+		p.Data = make([]byte, dns.MsgPrefixSize+resp.ContentLength)
+		_, err = io.ReadFull(resp.Body, p.Data[dns.MsgPrefixSize:])
 		if err != nil {
-			pool.PutBytes(buf)
 			return p, fmt.Errorf("doh3 post failed: %w", err)
 		}
 
-		p.Data = bytes.Clone(buf)
 		err = p.Unpack()
 		return p, err
 	}), nil

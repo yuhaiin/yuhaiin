@@ -96,6 +96,32 @@ func NewDNSMsg(q DNSQuestion) *dns.Msg {
 	return m
 }
 
+// PackDNSWire packs msg into its DNS wire payload without miekg/dns's leading
+// MsgPrefixSize TCP length prefix.
+func PackDNSWire(msg *dns.Msg) ([]byte, error) {
+	if err := msg.Pack(); err != nil {
+		return nil, err
+	}
+	return msg.Data[dns.MsgPrefixSize:], nil
+}
+
+// UnpackDNSWire unpacks a raw DNS wire payload (without a leading TCP length
+// prefix) into msg.
+func UnpackDNSWire(msg *dns.Msg, wire []byte) error {
+	if len(wire) > dns.MaxMsgSize {
+		return fmt.Errorf("dns wire message too large: %d", len(wire))
+	}
+	size := dns.MsgPrefixSize + len(wire)
+	if cap(msg.Data) < size {
+		msg.Data = make([]byte, size)
+	} else {
+		msg.Data = msg.Data[:size]
+		clear(msg.Data[:dns.MsgPrefixSize])
+	}
+	copy(msg.Data[dns.MsgPrefixSize:], wire)
+	return msg.Unpack()
+}
+
 func (i *IPs) WhoNotEmpty() []net.IP {
 	if len(i.AAAA) != 0 {
 		return i.AAAA
@@ -233,8 +259,7 @@ func (c *dnsConn) Read(p []byte) (n int, err error) {
 
 func (c *dnsConn) Write(packet []byte) (n int, err error) {
 	var rmsg dns.Msg
-	rmsg.Data = packet
-	if err = rmsg.Unpack(); err != nil {
+	if err = UnpackDNSWire(&rmsg, packet); err != nil {
 		return 0, err
 	}
 
@@ -251,10 +276,10 @@ func (c *dnsConn) Write(packet []byte) (n int, err error) {
 
 	msg.ID = rmsg.ID
 
-	if err := msg.Pack(); err != nil {
+	data, err := PackDNSWire(msg)
+	if err != nil {
 		return 0, err
 	}
-	data := msg.Data
 
 	c.rbuf.Reset()
 	c.rbuf.Write(data)

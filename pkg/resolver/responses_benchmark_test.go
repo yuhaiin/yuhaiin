@@ -70,10 +70,11 @@ func benchmarkDNSPipeline(b *testing.B, kind string, count int, wrap bool) (neta
 	}
 	query := netapi.NewDNSMsg(q)
 	query.Response, query.ID = false, 42
-	if err := query.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(query)
+	if err != nil {
 		b.Fatal(err)
 	}
-	return root, query.Data
+	return root, wire
 }
 
 func BenchmarkDNSDatagramPipeline(b *testing.B) {
