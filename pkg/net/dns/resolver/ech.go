@@ -10,8 +10,8 @@ import (
 
 func GetECHConfig(msg dns.SVCB) ([]tls.ECHConfigSpec, error) {
 	for _, v := range msg.Value {
-		if svcb.PairToKey(v) == svcb.KeyEchConfig {
-			return tls.ParseECHConfigList(v.(*svcb.ECHCONFIG).ECH)
+		if ech, ok := v.(*svcb.ECHCONFIG); ok {
+			return tls.ParseECHConfigList(ech.ECH)
 		}
 	}
 

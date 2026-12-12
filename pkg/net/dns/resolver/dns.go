@@ -416,8 +416,8 @@ func (c *client) cacheIpHint(req netapi.DNSQuestion, msg *dns.Msg) {
 			continue
 		}
 		for _, v := range https.Value {
-			key := svcb.PairToKey(v)
-			if key == svcb.KeyIPv4Hint || key == svcb.KeyIPv6Hint {
+			switch v.(type) {
+			case *svcb.IPV4HINT, *svcb.IPV6HINT:
 				c.iphintToCache(req.Name, rr.Header().TTL, v)
 			}
 		}
