@@ -59,6 +59,7 @@ type serverConn struct {
 	crypto            *encryptedHandshaker
 	handshakeComplete atomic.Bool
 	mu                sync.Mutex
+	handshakeErr      error
 }
 
 func (s *serverConn) handshake() error {
@@ -72,14 +73,19 @@ func (s *serverConn) handshake() error {
 	if s.handshakeComplete.Load() {
 		return nil
 	}
-
-	defer s.handshakeComplete.Store(true)
+	// A failed handshake is final: s.Conn is still the unauthenticated
+	// connection and must not carry data.
+	if s.handshakeErr != nil {
+		return s.handshakeErr
+	}
 
 	conn, err := s.crypto.Handshake(s.Conn)
 	if err != nil {
+		s.handshakeErr = err
 		return err
 	}
 	s.Conn = conn
+	s.handshakeComplete.Store(true)
 	return nil
 }
 

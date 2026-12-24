@@ -13,6 +13,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/system"
 	"golang.org/x/crypto/chacha20"
@@ -23,6 +24,10 @@ type CryptoMethod string
 const (
 	CryptoMethodChacha20Poly1305  CryptoMethod = "Chacha20Poly1305"
 	CryptoMethodXChacha20Poly1305 CryptoMethod = "XChacha20Poly1305"
+	// The hybrid methods add ML-KEM-768 to the key exchange. They do not
+	// interoperate with the methods above and never fall back to them.
+	CryptoMethodChacha20Poly1305MLKEM768  CryptoMethod = "Chacha20Poly1305-MLKEM768"
+	CryptoMethodXChacha20Poly1305MLKEM768 CryptoMethod = "XChacha20Poly1305-MLKEM768"
 )
 
 type encryptedHandshaker struct {
@@ -31,11 +36,19 @@ type encryptedHandshaker struct {
 	aead                   Aead
 	password, passwordHash []byte
 	server                 bool
+	hybrid                 bool
 }
 
 func (h *encryptedHandshaker) Handshake(conn net.Conn) (net.Conn, error) {
 	_ = conn.SetReadDeadline(time.Now().Add(time.Second * 30))
 	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
+
+	if h.hybrid {
+		if h.server {
+			return h.hybridServer(conn)
+		}
+		return h.hybridClient(conn)
+	}
 
 	if h.server {
 		return h.handshakeServer(conn)
@@ -271,12 +284,19 @@ func (h *encryptedHandshaker) encryptTime(password, salt, dst, src []byte) error
 }
 
 func NewHandshaker(server bool, password []byte, method CryptoMethod) *encryptedHandshaker {
-	var aead Aead
+	var aead Aead = Chacha20poly1305
+	hybrid := false
 	switch method {
 	case CryptoMethodXChacha20Poly1305:
 		aead = XChacha20poly1305
+	case CryptoMethodChacha20Poly1305MLKEM768:
+		hybrid = true
+	case CryptoMethodXChacha20Poly1305MLKEM768:
+		aead, hybrid = XChacha20poly1305, true
+	case "", CryptoMethodChacha20Poly1305, "AeadCryptoMethod_Chacha20Poly1305":
 	default:
-		aead = Chacha20poly1305
+		// Kept for old configurations, which have always resolved this way.
+		log.Warn("unknown AEAD crypto method, using "+string(CryptoMethodChacha20Poly1305), "method", string(method))
 	}
 
 	passwordHash := Salt(password)
@@ -289,5 +309,6 @@ func NewHandshaker(server bool, password []byte, method CryptoMethod) *encrypted
 		password:     password,
 		passwordHash: passwordHash,
 		server:       server,
+		hybrid:       hybrid,
 	}
 }
