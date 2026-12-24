@@ -467,6 +467,8 @@ type WireguardProtocol struct {
 	Addresses  []string        `json:"addresses"`
 	MTU        int             `json:"mtu,omitzero"`
 	Peers      []WireguardPeer `json:"peers"`
+	// RequirePreSharedKey rejects peers without a preshared key.
+	RequirePreSharedKey bool `json:"requirePreSharedKey,omitzero"`
 }
 
 type WireguardPeer struct {
@@ -838,7 +840,10 @@ type RealityTransport struct {
 	PrivateKey  string   `json:"privateKey" secret:"true"`
 	PublicKey   string   `json:"publicKey"`
 	MLDSA65Seed string   `json:"mldsa65Seed" secret:"true"`
-	Debug       bool     `json:"debug"`
+	// MLDSA65Verify is the public key of MLDSA65Seed, for the client's
+	// mldsa65_verify. It is derived on every save.
+	MLDSA65Verify string `json:"mldsa65Verify,omitzero"`
+	Debug         bool   `json:"debug"`
 }
 
 func (RealityTransport) TransportType() string { return TransportReality }
