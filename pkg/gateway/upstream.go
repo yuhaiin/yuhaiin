@@ -10,6 +10,7 @@ import (
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"golang.org/x/time/rate"
 )
 
@@ -39,6 +40,9 @@ func compileUpstream(config contract.Upstream) (*upstream, error) {
 	if config.ConnectTimeoutMS < 0 || config.IdleTimeoutMS < 0 || config.RequestTimeoutMS < 0 || config.StreamIdleMS < 0 || config.MaxConnections < 0 || config.MaxConcurrent < 0 || config.RequestsPerSecond < 0 || config.Burst < 0 || config.HealthIntervalMS < 0 || config.FailureThreshold < 0 || config.RecoveryMS < 0 || config.Retries < 0 || config.Retries > 3 {
 		return nil, errors.New("invalid upstream limit")
 	}
+	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
+		return nil, err
+	}
 	if config.HealthPath != "" && config.HealthPath[0] != '/' {
 		return nil, errors.New("health path must start with /")
 	}
@@ -59,6 +63,9 @@ func compileUpstream(config contract.Upstream) (*upstream, error) {
 		}
 		if b.Weight < 0 || b.Weight > 10000 {
 			return nil, errors.New("backend weight must be 0..10000")
+		}
+		if parsed.Scheme != "https" && ytls.IsStrictPQ(config.PQMode) {
+			return nil, fmt.Errorf("pqMode require needs an https backend, not %q", b.URL)
 		}
 		u.backends = append(u.backends, &backend{url: parsed, weight: uint64(max(b.Weight, 1))})
 	}

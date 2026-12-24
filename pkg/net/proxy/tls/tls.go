@@ -145,6 +145,9 @@ type TLSConfig struct {
 }
 
 func NewClient(c TLSConfig, p netapi.Proxy) (netapi.Proxy, error) {
+	if _, err := NormalizePQMode(c.PQMode); err != nil {
+		return nil, err
+	}
 	tls := ParseTLSConfig(c)
 	if tls == nil {
 		return p, nil

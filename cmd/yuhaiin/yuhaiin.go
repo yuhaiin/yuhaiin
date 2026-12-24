@@ -35,6 +35,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/localwrap"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	updatemaintenance "github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
@@ -84,6 +85,7 @@ func run(args []string) (resultErr error) {
 	httpsKey := flags.String("https-key", "", "TLS private key PEM file (use with -https-cert)")
 	httpsManaged := flags.String("https-certificate-id", "", "already issued managed HTTPS certificate ID (exclusive with -https-cert/-https-key/-https-names)")
 	httpsNames := flags.String("https-names", "", "comma-separated hostnames or IPs for the generated TLS certificate")
+	httpsPQMode := flags.String("https-pq-mode", "", "post-quantum key exchange for management HTTPS: prefer (default) or require, which refuses TLS 1.2 and clients without ML-KEM")
 	username := flags.String("u", "", "username")
 	password := flags.String("p", "", "password")
 	path := flags.String("path", configuration.DataDir.Load(), "save data path")
@@ -108,6 +110,9 @@ func run(args []string) (resultErr error) {
 	})
 	if *httpsManaged != "" && (!*https || *httpsCert != "" || *httpsKey != "" || *httpsNames != "") {
 		return errors.New("-https-certificate-id requires HTTPS and excludes certificate file/generated-name flags")
+	}
+	if _, err := ytls.NormalizePQMode(*httpsPQMode); err != nil {
+		return fmt.Errorf("-https-pq-mode: %w", err)
 	}
 	storagesqlite.SetNFSMode(*nfsMode)
 	absolutePath, err := filepath.Abs(*path)
@@ -215,6 +220,9 @@ func run(args []string) (resultErr error) {
 			_ = lis.Close()
 			return err
 		}
+	} else if !*https && ytls.IsStrictPQ(*httpsPQMode) {
+		_ = lis.Close()
+		return errors.New("-https-pq-mode=require needs HTTPS enabled")
 	} else if !*https && (*httpsCert != "" || *httpsKey != "" || *httpsNames != "" || *httpsManaged != "") {
 		_ = lis.Close()
 		return errors.New("-https-cert, -https-key, and -https-names require -https")
@@ -367,6 +375,7 @@ func run(args []string) (resultErr error) {
 		if server.TLSConfig == nil {
 			server.TLSConfig = managementtls.ServerConfig(tlsCertificate)
 		}
+		ytls.ApplyPQPolicy(server.TLSConfig, *httpsPQMode)
 		serverListener = managementtls.NewProtocolListener(lis, server.TLSConfig)
 		if generatedTLSCertificate {
 			fmt.Fprintf(os.Stderr, "Management HTTPS generated a self-signed certificate; its private key is stored in %s/management-tls.pem.\n", *path)

@@ -13,6 +13,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
@@ -38,6 +39,7 @@ type transportKey struct {
 	trafficScope                                     string
 	trafficGeneration                                *proxyauth.Identity
 	connectMS, idleMS, requestMS, maxConns           int
+	pqMode                                           string
 }
 type transportEntry struct {
 	transport *http.Transport
@@ -64,7 +66,7 @@ func (p *TransportPool) borrow(s Selection, origin string, u contract.Upstream) 
 	if s.Proxy == nil || s.Destination == nil || s.Identity == "" {
 		return nil, nil, errors.New("outbound selection is incomplete")
 	}
-	key := transportKey{identity: s.Identity, destination: s.Destination.String(), origin: origin, serverName: u.ServerName, trust: u.TrustPEM, trafficScope: s.TrafficScope, trafficGeneration: s.TrafficGeneration, connectMS: u.ConnectTimeoutMS, idleMS: u.IdleTimeoutMS, requestMS: u.RequestTimeoutMS, maxConns: u.MaxConnections}
+	key := transportKey{identity: s.Identity, destination: s.Destination.String(), origin: origin, serverName: u.ServerName, trust: u.TrustPEM, trafficScope: s.TrafficScope, trafficGeneration: s.TrafficGeneration, connectMS: u.ConnectTimeoutMS, idleMS: u.IdleTimeoutMS, requestMS: u.RequestTimeoutMS, maxConns: u.MaxConnections, pqMode: u.PQMode}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.clock++
@@ -81,6 +83,7 @@ func (p *TransportPool) borrow(s Selection, origin string, u contract.Upstream) 
 			}
 			config.RootCAs = roots
 		}
+		ytls.ApplyPQPolicy(config, u.PQMode)
 		tr := &http.Transport{
 			Proxy: nil, ForceAttemptHTTP2: true, TLSClientConfig: config,
 			MaxIdleConns: 64, MaxIdleConnsPerHost: 16, MaxConnsPerHost: u.MaxConnections,

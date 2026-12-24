@@ -36,6 +36,7 @@ type Client struct {
 	gate      chan struct{}
 	session   *nativeClientSession
 	preferred *net.UDPAddr
+	fallback  ytls.PQFallbackLog
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -67,6 +68,9 @@ func NewClient(config contractnode.Hysteria2, parent netapi.Proxy) (netapi.Proxy
 	}
 	if _, err := hopIntervalConfig(config); err != nil {
 		return nil, err
+	}
+	if _, err := ytls.NormalizePQMode(config.TLS.PQMode); err != nil {
+		return nil, fmt.Errorf("hysteria2: %w", err)
 	}
 	if register.IsZero(parent) {
 		parent = nil
@@ -104,6 +108,10 @@ func (c *Client) getSession(ctx context.Context) (*nativeClientSession, error) {
 	}
 	cfg := c.config.TLS
 	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig, PQMode: cfg.PQMode})
+	// Chrome's ClientHello does not support VerifyConnection, which
+	// ParseTLSConfig sets only to log a classical fallback. Log it below instead,
+	// where the native TLS stack reports the group; Chrome's does not.
+	tlsConfig.VerifyConnection = nil
 	chromeParrot := !shouldDisableChromeParrot(cfg)
 	if tlsConfig.ServerName == "" {
 		tlsConfig.ServerName = server.Hostname()
@@ -162,6 +170,7 @@ func (c *Client) getSession(ctx context.Context) (*nativeClientSession, error) {
 		_ = session.Close()
 		return nil, net.ErrClosed
 	}
+	c.fallback.LogTLS("hysteria2", session.conn.ConnectionState().TLS)
 	c.session = session
 	return c.session, nil
 }

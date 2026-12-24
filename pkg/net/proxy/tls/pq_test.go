@@ -1,19 +1,41 @@
 package tls
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"log/slog"
 	"net"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 )
 
 func runTLSHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) (tls.ConnectionState, error) {
 	t.Helper()
-	cConn, sConn := net.Pipe()
+	// Both sides can write at once during a HelloRetryRequest, which deadlocks
+	// on an unbuffered net.Pipe.
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lis.Close()
+	cConn, err := net.Dial("tcp", lis.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cConn.Close()
+	sConn, err := lis.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer sConn.Close()
+	deadline := time.Now().Add(10 * time.Second)
+	_, _ = cConn.SetDeadline(deadline), sConn.SetDeadline(deadline)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -22,8 +44,7 @@ func runTLSHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) (tls.Connec
 	}()
 
 	cli := tls.Client(cConn, clientCfg)
-	err := cli.Handshake()
-	if err != nil {
+	if err := cli.Handshake(); err != nil {
 		_ = cConn.Close()
 		if er := <-serverErr; er != nil {
 			t.Log(err)
@@ -223,5 +244,102 @@ func TestNewECHConfigWithPQLandmark(t *testing.T) {
 	}
 	if !state.ECHAccepted {
 		t.Fatalf("expected ECHAccepted=true with MLKEM768-X25519 ECH")
+	}
+}
+
+func TestApplyPQPolicyModes(t *testing.T) {
+	ca, err := cert.GenerateCaWithAlgorithm(cert.KeyAlgorithmECDSA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, _ := ca.CertBytes()
+	caKey, _ := ca.PrivateKeyBytes()
+	classical := []tls.CurveID{tls.X25519, tls.CurveP256}
+	for _, tt := range []struct {
+		name     string
+		mode     string
+		version  uint16
+		curves   []tls.CurveID
+		fail     bool
+		fallback bool
+	}{
+		{name: "empty with PQ server", version: tls.VersionTLS13},
+		{name: "prefer with PQ server", mode: PQModePrefer, version: tls.VersionTLS13},
+		{name: "require with PQ server", mode: PQModeRequire, version: tls.VersionTLS13},
+		{name: "empty with classical TLS 1.3", version: tls.VersionTLS13, curves: classical, fallback: true},
+		{name: "prefer with TLS 1.2", mode: PQModePrefer, version: tls.VersionTLS12, fallback: true},
+		{name: "require with TLS 1.2", mode: PQModeRequire, version: tls.VersionTLS12, fail: true},
+		{name: "require with classical TLS 1.3", mode: PQModeRequire, version: tls.VersionTLS13, curves: classical, fail: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server, err := NewTLSAutoConfig(TlsAutoServerConfig{CACert: caPEM, CAKey: caKey, ServerNames: []string{"pq.example.com"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			server.MaxVersion, server.CurvePreferences = tt.version, tt.curves
+			var logs bytes.Buffer
+			previous := slog.Default().Handler()
+			log.SetDefault(slog.NewTextHandler(&logs, nil))
+			t.Cleanup(func() { log.SetDefault(previous) })
+			client := ParseTLSConfig(TLSConfig{Enable: true, ServerNames: []string{"pq.example.com"}, CACert: [][]byte{caPEM}, PQMode: tt.mode})
+			for range 2 {
+				state, err := runTLSHandshake(t, server, client)
+				if tt.fail {
+					if err == nil {
+						t.Fatalf("negotiated %v over %x", state.CurveID, state.Version)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if hybrid := state.CurveID == tls.X25519MLKEM768; hybrid == tt.fallback {
+					t.Fatalf("negotiated %v", state.CurveID)
+				}
+			}
+			// The server's config logs too; only the client's carries the name.
+			want := 0
+			if tt.fallback {
+				want = 1
+			}
+			if got := strings.Count(logs.String(), "server_name=pq.example.com"); got > 2 || (got > 0) != (want > 0) {
+				t.Fatalf("fallback logged %d times:\n%s", got, logs.String())
+			}
+		})
+	}
+}
+
+func TestApplyPQPolicyKeepsVerification(t *testing.T) {
+	want := errors.New("rejected")
+	cfg := &tls.Config{VerifyConnection: func(tls.ConnectionState) error { return want }}
+	ApplyPQPolicy(cfg, PQModePrefer)
+	if err := cfg.VerifyConnection(tls.ConnectionState{}); !errors.Is(err, want) {
+		t.Fatalf("VerifyConnection = %v", err)
+	}
+}
+
+func TestClientRejectsUnknownPQMode(t *testing.T) {
+	if _, err := NewClient(TLSConfig{Enable: true, PQMode: "requre"}, nil); err == nil {
+		t.Fatal("unknown pq_mode accepted")
+	}
+}
+
+func TestPQFallbackLog(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default().Handler()
+	log.SetDefault(slog.NewTextHandler(&logs, nil))
+	t.Cleanup(func() { log.SetDefault(previous) })
+	var hybrid, unreported, classical, rsa PQFallbackLog
+	hybrid.LogTLS("hybrid", tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.X25519MLKEM768})
+	unreported.LogTLS("unreported", tls.ConnectionState{Version: tls.VersionTLS13})
+	if logs.Len() != 0 {
+		t.Fatalf("unexpected report: %s", logs.String())
+	}
+	for range 3 {
+		classical.LogTLS("classical", tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.X25519})
+	}
+	rsa.LogTLS("rsa", tls.ConnectionState{Version: tls.VersionTLS12})
+	if got := strings.Count(logs.String(), "protocol="); got != 2 {
+		t.Fatalf("logged %d times: %s", got, logs.String())
 	}
 }

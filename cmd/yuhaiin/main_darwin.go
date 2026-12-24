@@ -187,6 +187,7 @@ func installSystemDaemonDarwin(args []string) (err error) {
 	httpsCert := flag.String("https-cert", "", "TLS certificate PEM file")
 	httpsKey := flag.String("https-key", "", "TLS private key PEM file")
 	httpsNames := flag.String("https-names", "", "comma-separated hostnames/IPs for the generated TLS certificate")
+	httpsPQMode := flag.String("https-pq-mode", "", "post-quantum key exchange for management HTTPS: prefer or require")
 	path := flag.String("path", "/Library/Application Support/yuhaiin", "save data path")
 	nfsMode := flag.Bool("nfs-mode", false, "use SQLite settings for NFS/network filesystems")
 	if err := flag.Parse(args); err != nil {
@@ -244,6 +245,9 @@ func installSystemDaemonDarwin(args []string) (err error) {
 	}
 	if *httpsNames != "" {
 		serviceArgs = append(serviceArgs, "-https-names", *httpsNames)
+	}
+	if *httpsPQMode != "" {
+		serviceArgs = append(serviceArgs, "-https-pq-mode", *httpsPQMode)
 	}
 	if *nfsMode {
 		serviceArgs = append(serviceArgs, "-nfs-mode")

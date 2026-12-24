@@ -36,6 +36,7 @@ type Client struct {
 	upstream  netapi.Proxy
 	config    gossh.ClientConfig
 	keepAlive time.Duration
+	fallback  ytls.PQFallbackLog
 
 	mu           sync.Mutex
 	client       *gossh.Client
@@ -218,6 +219,11 @@ func (c *Client) establish(ctx context.Context, target netapi.Address) (*gossh.C
 	if err != nil {
 		_ = raw.Close()
 		return nil, fmt.Errorf("SSH handshake: %w", err)
+	}
+	if m, ok := connection.(gossh.AlgorithmsConnMetadata); ok {
+		if kex := m.Algorithms().KeyExchange; kex != gossh.KeyExchangeMLKEM768X25519 {
+			c.fallback.Log("ssh", kex, "server", target.String())
+		}
 	}
 	return gossh.NewClient(connection, channels, requests), nil
 }
