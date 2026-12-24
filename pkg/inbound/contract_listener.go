@@ -149,7 +149,7 @@ func listenContractWith(config contract.Inbound, handler netapi.Handler, ranges 
 		return wireguard.NewServer(wireguard.ServerConfig{
 			PrivateKey: p.PrivateKey, ListenPort: p.ListenPort,
 			Addresses: p.Addresses, MTU: p.MTU,
-			Peers: toWireguardPeers(p.Peers),
+			Peers: toWireguardPeers(p.Peers), RequirePreSharedKey: p.RequirePreSharedKey,
 		}, handler)
 	}
 	if config.Protocol.Type == contract.ProtocolSSTP {

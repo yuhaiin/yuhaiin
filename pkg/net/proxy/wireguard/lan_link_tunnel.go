@@ -15,9 +15,11 @@ import (
 type tunnelConfig struct {
 	PrivateKey    string
 	PeerPublicKey string
-	LocalIPs      []netip.Addr
-	PeerIPs       []netip.Addr
-	Routes        []string
+	// PreSharedKey is empty when the peer predates its negotiation.
+	PreSharedKey string
+	LocalIPs     []netip.Addr
+	PeerIPs      []netip.Addr
+	Routes       []string
 }
 
 func (c tunnelConfig) validate() error {
