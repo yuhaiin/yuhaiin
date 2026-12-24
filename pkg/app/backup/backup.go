@@ -10,9 +10,11 @@ import (
 	"time"
 
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
+	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
+	"github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 )
 
 type Backup struct {
@@ -87,6 +89,9 @@ func (b *Backup) Save(ctx context.Context, opt contractbackup.Option) (contractb
 				return contractbackup.Option{}, errors.New(reason)
 			}
 		}
+		if policy.Enabled {
+			warnClassicalRecipient(policy)
+		}
 		opt.Recovery = &policy
 	}
 	opt.LastBackupHash = ""
@@ -97,6 +102,14 @@ func (b *Backup) Save(ctx context.Context, opt contractbackup.Option) (contractb
 	b.reschedule()
 
 	return b.store.Get(ctx)
+}
+
+// warnClassicalRecipient points out backups that a future quantum computer could
+// decrypt from a stolen copy.
+func warnClassicalRecipient(policy contractrecovery.Policy) {
+	if policy.Recipient != "" && !archive.IsPostQuantumRecipient(policy.Recipient) {
+		log.Warn("full backups are encrypted to a classical X25519 recipient; generate a post-quantum age1pq1 recipient with yuhaiin recovery keygen")
+	}
 }
 
 func (b *Backup) Get(ctx context.Context) (contractbackup.Option, error) {

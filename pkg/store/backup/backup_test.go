@@ -5,9 +5,11 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
+	"filippo.io/age"
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
@@ -94,5 +96,36 @@ func TestManagedBackupSettingsPreserveAndProtectSecrets(t *testing.T) {
 	got, err = store.Get(t.Context())
 	if err != nil || got.S3 != original.S3 {
 		t.Fatal("denied save changed persisted secrets", err)
+	}
+}
+
+func TestRecoveryPolicyRecipients(t *testing.T) {
+	const classical = "age1nahxrjjry7zg4dw6ek3llfxvce25tvyshay306q56zskc42jygeshspnp8"
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hybrid := identity.Recipient().String()
+	for _, tt := range []struct {
+		name      string
+		recipient string
+		require   bool
+		ok        bool
+	}{
+		{"classical", classical, false, true},
+		{"hybrid", hybrid, false, true},
+		{"hybrid required", hybrid, true, true},
+		{"classical with hybrid required", classical, true, false},
+		{"malformed hybrid", hybrid[:len(hybrid)-1], false, false},
+		{"malformed", "age1pq1", false, false},
+		{"oversized", hybrid + strings.Repeat("q", 4096), false, false},
+	} {
+		policy, err := NormalizeRecoveryPolicy(contractrecovery.Policy{Recipient: tt.recipient, RequirePostQuantum: tt.require})
+		if (err == nil) != tt.ok {
+			t.Errorf("%s: err = %v", tt.name, err)
+		}
+		if err == nil && policy.Recipient != tt.recipient {
+			t.Errorf("%s: recipient changed", tt.name)
+		}
 	}
 }
