@@ -222,7 +222,8 @@ addresses in the generated certificate. If the certificate already exists,
 remove `management-tls.pem` from the data directory before restarting to apply
 new names. To use an existing certificate, set both `-https-cert` and
 `-https-key`. Use `-https=false` to disable HTTPS when TLS is terminated by a
-local reverse proxy. The listener uses the address from `-host`, so a loopback
+local reverse proxy. Use `-https-pq-mode=require` to refuse browsers without a
+[post-quantum key exchange](post-quantum.md). The listener uses the address from `-host`, so a loopback
 bind remains loopback-only. When using a custom remote frontend, configure its
 exact trusted Origin. TLS forwarding headers are never trusted as evidence of
 encryption; direct remote plaintext management is refused even with valid

@@ -85,7 +85,9 @@ outer name and some clients may retry with ECH disabled. QUIC/HTTP3 is not
 intercepted.
 
 A listener's `tlsMode: "termination"` uses its regular site certificate and
-private-key file paths. It does not use the MITM CA. Non-loopback listeners
+private-key file paths. It does not use the MITM CA.
+`pqMode: "require"` on a listener, backend pool or interception refuses peers
+without a [post-quantum key exchange](../post-quantum.md). Non-loopback listeners
 require explicit source CIDRs. Without configured management authentication,
 Gateway RPCs are restricted to local peers/origins.
 

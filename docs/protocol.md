@@ -1,5 +1,7 @@
 # protocols
 
+See [post-quantum settings](post-quantum.md) for `pq_mode` and the AEAD methods.
+
 can generate protocols template at web page `GEOUP -> Add New Node`  
 protocol is stratification model, that will process data by protocols order  
 

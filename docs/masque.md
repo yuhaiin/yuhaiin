@@ -37,7 +37,9 @@ Example node protocol (the complete node also needs `id`, `name`,
 Cloudflare-specific values. Standard certificate validation is enabled by
 default. `ca_cert_pem` can add a private CA; `client_cert_pem` and
 `client_key_pem` enable mTLS. `insecure_skip_verify` is explicitly unsafe
-and should never be the normal default.
+and should never be the normal default. `pq_mode: "require"` refuses servers
+without a [post-quantum key exchange](post-quantum.md); the WARP node accepts
+the same field.
 
 ## Standard HTTP/3 CONNECT-IP inbound
 

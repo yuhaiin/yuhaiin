@@ -42,7 +42,9 @@ private keys between installations.
 Use `wg genkey | tee server.key | wg pubkey` to generate a key pair. Configure
 one unique host address (/32 or /128) per client in the **server** peer
 `allowedIps`. The server rejects broad, overlapping, out-of-subnet or gateway
-addresses. A peer PSK is optional and must match on both ends. WireGuard's
+addresses. A peer PSK is optional and must match on both ends;
+`"requirePreSharedKey": true` rejects peers without one (see
+[post-quantum settings](post-quantum.md#wireguard-and-amneziawg)). WireGuard's
 cryptokey routing also enforces source addresses after decryption.
 
 ## Client example
