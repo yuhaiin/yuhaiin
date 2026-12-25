@@ -204,6 +204,32 @@ func TestRACKPMTURepairNeedsFreshFlightEvidence(t *testing.T) {
 	}
 }
 
+// A tail probe can send new data while PMTU replacements still wait for pacing.
+// A late ACK of an original packet must not make the replacement prove that the
+// new data, sent earlier than the replacement, was lost.
+func TestRACKPMTUReplacementDoesNotOvertakeNewData(t *testing.T) {
+	start := time.Unix(100, 0)
+	r := &rack{multiplier: 1}
+	r.Delivered(packet(1, start), start.Add(time.Millisecond))
+	fresh := packet(3001, start.Add(10*time.Millisecond))
+	replacement := packet(1001, start.Add(12*time.Millisecond))
+	replacement.Transmissions, replacement.RetransmitEnd, replacement.PMTURepair = 2, 4001, true
+	acked := replacement
+	acked.SACKed = true
+	r.Delivered(acked, start.Add(20*time.Millisecond))
+	e := Event{Kind: ACK, Now: start.Add(40 * time.Millisecond), Una: 1, Next: 5001, MSS: 1000, SACK: true, HasSACK: true, SRTT: time.Millisecond}
+	if d := r.Evaluate(e, testFlight{acked, fresh}); d.Count != 0 {
+		t.Fatalf("ambiguous PMTU delivery marked new data lost: %v", d.Losses[:d.Count])
+	}
+	// Delivery of data first sent after it still proves the loss.
+	later := packet(4001, start.Add(13*time.Millisecond))
+	later.SACKed = true
+	r.Delivered(later, start.Add(21*time.Millisecond))
+	if d := r.Evaluate(e, testFlight{acked, fresh, later}); d.Count != 1 || d.Losses[0] != fresh.Range {
+		t.Fatal("unambiguous evidence did not detect the loss")
+	}
+}
+
 func TestPMTUReplacementCancelsPendingTailProbeEvidence(t *testing.T) {
 	start := time.Unix(100, 0)
 	r := &rack{multiplier: 1}

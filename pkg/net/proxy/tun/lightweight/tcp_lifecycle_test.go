@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 )
 
 type wireSegment struct {
@@ -350,4 +352,52 @@ func TestSmallReadsLimitWindowUpdates(t *testing.T) {
 			t.Fatal("drained buffer left the window closed")
 		}
 	})
+}
+
+type sendClock struct {
+	congestion.Controller
+	first time.Time
+}
+
+func (s *sendClock) OnPacketSent(p congestion.SentPacket) {
+	if s.first.IsZero() {
+		s.first = p.Now
+	}
+	s.Controller.OnPacketSent(p)
+}
+
+// A timer that waited for the connection lock must not record transmissions
+// with the time at which it started waiting.
+func TestTimerSendTimeFollowsLockWait(t *testing.T) {
+	_, client, _, _ := passiveWire(t, 100, 10000, "bbr")
+	client.mu.Lock()
+	clock := &sendClock{Controller: client.controller}
+	client.controller = clock
+	client.paceAt = time.Now().Add(50 * time.Millisecond)
+	client.mu.Unlock()
+	if _, err := client.Write([]byte("paced")); err != nil {
+		t.Fatal(err)
+	}
+	client.mu.Lock()
+	if !clock.first.IsZero() {
+		client.mu.Unlock()
+		t.Fatal("pacing did not delay the write")
+	}
+	time.Sleep(150 * time.Millisecond) // The timer expires and waits for the lock.
+	released := time.Now()
+	client.mu.Unlock()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		client.mu.Lock()
+		sent := clock.first
+		client.mu.Unlock()
+		if !sent.IsZero() {
+			if sent.Before(released) {
+				t.Fatalf("transmission recorded %v before the lock was available", released.Sub(sent))
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("paced data was not sent")
+		}
+	}
 }
