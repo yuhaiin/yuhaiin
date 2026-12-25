@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"io"
-	"net/http"
 	"strings"
 	"time"
 
@@ -15,7 +14,6 @@ import (
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
-	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"
 	"github.com/Asutorufa/yuhaiin/pkg/frontend"
@@ -93,6 +91,8 @@ type ConnectionMonitor interface {
 	Total(context.Context) (contractconnection.TotalFlow, error)
 	Traffic(context.Context, string, time.Time, time.Time) (contractconnection.TrafficSeries, error)
 	Telemetry(context.Context, time.Time, time.Time, int) (contractconnection.TelemetrySummary, error)
+	Statistics(context.Context) (contractconnection.Statistics, error)
+	ResetStatistics(context.Context) error
 	List(context.Context) (contractconnection.Connections, error)
 	MatchTrace(context.Context, uint64, int) (contractconnection.MatchTraceResponse, error)
 	Close(context.Context, []uint64) error
@@ -130,7 +130,6 @@ type NodeController interface {
 }
 type SubscriptionController interface {
 	Update(context.Context, []string) error
-	ResolvePublish(context.Context, string, contractsubscription.ResolvePublishRequest) (contractsubscription.ResolvePublishResponse, error)
 }
 type RouteRuntimeController interface {
 	ScheduleApply()
@@ -174,6 +173,7 @@ type V2Services struct {
 	Resolvers        *plainstore.ResolverStore
 	Resolver         ResolverController
 	FakeIP           contractresolver.FakeIPEntries
+	DNSHistory       DNSHistoryController
 	ResolverCache    ResolverCacheController
 	ResolverConfig   ResolverConfigController
 	Connections      ConnectionMonitor
@@ -193,6 +193,9 @@ type V2Services struct {
 	Selectors        SelectorController
 	Subscribe        SubscriptionController
 	SystemNetwork    SystemNetworkController
+	// NetworkProtection is the kill switch; nil where it is unavailable.
+	NetworkProtection NetworkProtectionController
+	Profiler          ProfilerController
 }
 type pageV2 struct {
 	Page     int `json:"page"`
@@ -210,17 +213,7 @@ type inboundConfigV2 struct {
 }
 
 func RegisterV2(register RegisterFunc, services V2Services) {
-	handlers := newV2Handlers(services)
-	// Cross-origin JSON RPC clients send an OPTIONS preflight because they use
-	// Content-Type: application/json and may include Authorization. ServeMux
-	// otherwise answers 405 since the actual endpoints are POST-only.
-	register("OPTIONS /api/v2/rpc/", func(w http.ResponseWriter, _ *http.Request) error {
-		w.WriteHeader(http.StatusNoContent)
-		return nil
-	})
-	for _, route := range v2Routes {
-		register(v2RoutePattern(route), handlers.handler(route.endpoint))
-	}
+	RegisterOperations(register, NewOperations(services))
 }
 func defaultInboundConfigV2() inboundConfigV2 {
 	return inboundConfigV2{HijackDNS: true, HijackDNSFakeIP: true, Sniff: true}

@@ -138,7 +138,7 @@ func TestManagedRecoveryCaptureCoordinatesRealOwnersAndPrivateArchive(t *testing
 					}
 					defer auth.Close()
 					var users int
-					if err := auth.DB().QueryRowContext(ctx, "SELECT count(*) FROM management_users WHERE id='owner'").Scan(&users); err != nil {
+					if err := auth.DB().Read().QueryRowContext(ctx, "SELECT count(*) FROM management_users WHERE id='owner'").Scan(&users); err != nil {
 						return err
 					}
 					if users != 1 {
@@ -241,7 +241,7 @@ func TestManagedRecoveryVerificationDoesNotPersistDecryptionMaterial(t *testing.
 	if !manifest.CompleteInventory {
 		t.Fatal("verification did not check deployment inventory")
 	}
-	wrong, err := age.GenerateX25519Identity()
+	wrong, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestManagedRecoveryVerificationDoesNotPersistDecryptionMaterial(t *testing.
 		t.Fatal("wrong key accepted or exposed in error")
 	}
 	var persisted string
-	if err := db.DB().QueryRowContext(t.Context(), "SELECT data_json FROM backup_recovery_history WHERE id=?", queued.ID).Scan(&persisted); err != nil {
+	if err := db.DB().Read().QueryRowContext(t.Context(), "SELECT data_json FROM backup_recovery_history WHERE id=?", queued.ID).Scan(&persisted); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(persisted, key.String()) || strings.Contains(persisted, wrong.String()) {

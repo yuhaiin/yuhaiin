@@ -93,8 +93,8 @@ func TestNetworkChangeReleasesDNSAdmissionAndPreservesOtherNetworkAndCache(t *te
 			if err != nil {
 				return
 			}
-			msg := &dns.Msg{Data: append([]byte(nil), buf[:n]...)}
-			if msg.Unpack() != nil {
+			msg := &dns.Msg{}
+			if netapi.UnpackDNSWire(msg, buf[:n]) != nil {
 				continue
 			}
 			select {
@@ -139,10 +139,11 @@ func TestNetworkChangeReleasesDNSAdmissionAndPreservesOtherNetworkAndCache(t *te
 		t.Helper()
 		q := p.msg.Question[0]
 		msg := &dns.Msg{ID: p.msg.ID, Response: true, Question: p.msg.Question, Answer: []dns.RR{&dns.A{Hdr: dns.Header{Name: q.Header().Name, Class: dns.ClassINET, TTL: 300}, Addr: netip.MustParseAddr("203.0.113.5")}}}
-		if err := msg.Pack(); err != nil {
+		wire, err := netapi.PackDNSWire(msg)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := server.WriteTo(msg.Data, p.from); err != nil {
+		if _, err := server.WriteTo(wire, p.from); err != nil {
 			t.Fatal(err)
 		}
 	}

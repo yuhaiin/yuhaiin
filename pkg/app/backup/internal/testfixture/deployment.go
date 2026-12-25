@@ -16,19 +16,19 @@ import (
 )
 
 // Deployment includes native identity files for protocol-inventory tests.
-func Deployment(t *testing.T) (string, *age.X25519Identity) {
+func Deployment(t *testing.T) (string, *age.HybridIdentity) {
 	t.Helper()
 	return deployment(t, true)
 }
 
 // BasicDeployment retains real configuration/identity SQLite, management TLS,
 // gateway CA and certificate dependencies without unrelated native VPN profiles.
-func BasicDeployment(t *testing.T) (string, *age.X25519Identity) {
+func BasicDeployment(t *testing.T) (string, *age.HybridIdentity) {
 	t.Helper()
 	return deployment(t, false)
 }
 
-func deployment(t *testing.T, native bool) (string, *age.X25519Identity) {
+func deployment(t *testing.T, native bool) (string, *age.HybridIdentity) {
 	t.Helper()
 	directory := t.TempDir()
 	db, err := OpenState(t.Context(), filepath.Join(directory, "state.db"))
@@ -80,23 +80,23 @@ func deployment(t *testing.T, native bool) (string, *age.X25519Identity) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO statistics_kv(key,value_int,updated_at) VALUES('total_upload',42,1)"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO statistics_kv(key,value_int,updated_at) VALUES('total_upload',42,1)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO traffic_hourly(bucket_start_utc,upload_bytes,download_bytes,updated_at) VALUES(1,100,200,1)"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO traffic_hourly(bucket_start_utc,upload_bytes,download_bytes,updated_at) VALUES(1,100,200,1)"); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := OpenManagement(t.Context(), filepath.Join(directory, "management.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.DB().ExecContext(t.Context(), "INSERT INTO management_users(id,login,role,client_salt,credential,created_at,updated_at) VALUES('owner','owner','admin',randomblob(16),randomblob(32),1,1)"); err != nil {
+	if _, err := identities.DB().Write().ExecContext(t.Context(), "INSERT INTO management_users(id,login,role,client_salt,credential,created_at,updated_at) VALUES('owner','owner','admin',randomblob(16),randomblob(32),1,1)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := identities.Close(); err != nil {
 		t.Fatal(err)
 	}
-	key, err := age.GenerateX25519Identity()
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

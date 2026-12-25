@@ -46,7 +46,7 @@ func BenchmarkFullRecoveryRestoreExternalRecipient(b *testing.B) {
 			if err := db.Close(); err != nil {
 				b.Fatal(err)
 			}
-			identity, err := age.GenerateX25519Identity()
+			identity, err := age.GenerateHybridIdentity()
 			if err != nil {
 				b.Fatal(err)
 			}

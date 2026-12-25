@@ -3,9 +3,11 @@ package migrate
 import (
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 )
@@ -69,9 +71,15 @@ func TestFreshSQLiteHasUsableDefaults(t *testing.T) {
 	if _, err := netip.ParsePrefix(fakedns.IPv6Range); err != nil {
 		t.Fatalf("invalid default IPv6 FakeDNS range: %v", err)
 	}
+	if !slices.Equal(fakedns.WhitelistListIDs, []string{"fakedns-whitelist"}) {
+		t.Fatalf("default FakeDNS whitelist lists = %v", fakedns.WhitelistListIDs)
+	}
 
 	lists, err := plainstore.NewRouteListStore(db).ListRouteListDetails(ctx)
-	if err != nil || len(lists) != 1 || lists[0].ID != "LAN" {
+	if err != nil || len(lists) != 2 || !slices.ContainsFunc(lists, func(l contractroute.RouteListDetail) bool { return l.ID == "LAN" }) ||
+		!slices.ContainsFunc(lists, func(l contractroute.RouteListDetail) bool {
+			return l.ID == "fakedns-whitelist" && l.Source.Local != nil && slices.Contains(l.Source.Local.Lists, "mask.icloud.com")
+		}) {
 		t.Fatalf("default route lists: %+v, %v", lists, err)
 	}
 	rules, err := plainstore.NewRouteRuleStore(db).ListRules(ctx)
@@ -91,7 +99,7 @@ func TestSQLiteDefaultsNeverReappearAfterUserDeletesInbound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM inbounds_v2 WHERE id = 'mixed'"); err != nil {
+	if _, err := db.Write().ExecContext(ctx, "DELETE FROM inbounds_v2 WHERE id = 'mixed'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := state.Close(); err != nil {
@@ -108,7 +116,7 @@ func TestSQLiteDefaultsNeverReappearAfterUserDeletesInbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2 WHERE id = 'mixed'").Scan(&count); err != nil {
+	if err := db.Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2 WHERE id = 'mixed'").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
@@ -123,7 +131,7 @@ func TestSQLiteDefaultsDoNotOverwriteMigratedEmptyDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx,
+	if _, err := store.DB().Write().ExecContext(ctx,
 		"INSERT INTO metadata(key, value) VALUES ('plain_model_migration_done','1')"); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +149,7 @@ func TestSQLiteDefaultsDoNotOverwriteMigratedEmptyDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2").Scan(&count); err != nil {
+	if err := db.Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {

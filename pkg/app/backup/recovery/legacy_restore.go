@@ -54,7 +54,7 @@ func RestoreConfiguration(ctx context.Context, directory string, data []byte) er
 	if err != nil {
 		return err
 	}
-	configuration, exportErr := sqlite.ExportConfigForLocalRestore(ctx, input.DB())
+	configuration, exportErr := sqlite.ExportConfigForLocalRestore(ctx, input.DB().Write())
 	if err := errors.Join(exportErr, input.Close()); err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func RestoreConfiguration(ctx context.Context, directory string, data []byte) er
 		_ = staged.Close()
 		return err
 	}
-	importErr := sqlite.RestoreConfig(ctx, staged.DB(), configuration)
+	importErr := sqlite.RestoreConfig(ctx, staged.DB().Write(), configuration)
 	if importErr == nil {
 		importErr = backupSettings.Save(ctx, localBackup)
 	}

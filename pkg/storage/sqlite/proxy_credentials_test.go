@@ -37,19 +37,19 @@ func TestProxyIdentityMigrationPreservesAccountsTokensAndSetup(t *testing.T) {
 	}
 	defer upgraded.Close()
 	db := upgraded.DB()
-	if queryInt(t, db, `SELECT count(*) FROM management_users`) != 2 || queryInt(t, db, `SELECT count(*) FROM management_credentials WHERE user_id='admin'`) != 1 || queryInt(t, db, `SELECT completed FROM management_initialization`) != 1 {
+	if queryInt(t, db.Write(), `SELECT count(*) FROM management_users`) != 2 || queryInt(t, db.Write(), `SELECT count(*) FROM management_credentials WHERE user_id='admin'`) != 1 || queryInt(t, db.Write(), `SELECT completed FROM management_initialization`) != 1 {
 		t.Fatal("migration lost identities, tokens, or setup latch")
 	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE management_users SET role='none' WHERE id='reader'`); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE management_users SET role='none' WHERE id='reader'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE management_users SET role='none' WHERE id='admin'`); err == nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE management_users SET role='none' WHERE id='admin'`); err == nil {
 		t.Fatal("migration lost last-admin guard")
 	}
-	if _, err := db.ExecContext(t.Context(), `DELETE FROM management_users WHERE id='admin'`); err == nil {
+	if _, err := db.Write().ExecContext(t.Context(), `DELETE FROM management_users WHERE id='admin'`); err == nil {
 		t.Fatal("migration lost last-admin delete guard")
 	}
-	if queryInt(t, db, `SELECT count(*) FROM pragma_foreign_key_check`) != 0 {
+	if queryInt(t, db.Write(), `SELECT count(*) FROM pragma_foreign_key_check`) != 0 {
 		t.Fatal("migration broke credential ownership")
 	}
 }

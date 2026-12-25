@@ -36,15 +36,15 @@ func TestManagedCertificatesUpgradeExisting23(t *testing.T) {
 	}
 	defer upgraded.Close()
 	for _, table := range []string{"managed_certificates", "managed_certificate_material", "certificate_dns_providers", "certificate_acme_accounts", "certificate_references", "certificate_dns_cleanup"} {
-		if !schemaObjectExists(t, upgraded.DB(), table) {
+		if !schemaObjectExists(t, upgraded.DB().Write(), table) {
 			t.Fatal("missing certificate table", table)
 		}
 	}
 	var oldKey string
-	if err := upgraded.DB().QueryRowContext(t.Context(), `SELECT private_key_pem FROM gateway_ca WHERE id=1`).Scan(&oldKey); err != nil || oldKey != "existing MITM key" {
+	if err := upgraded.DB().Read().QueryRowContext(t.Context(), `SELECT private_key_pem FROM gateway_ca WHERE id=1`).Scan(&oldKey); err != nil || oldKey != "existing MITM key" {
 		t.Fatal("site certificate migration modified MITM CA", err)
 	}
-	if version := queryString(t, upgraded.DB(), `SELECT value FROM metadata WHERE key='schema_version'`); version != "25" {
+	if version := queryString(t, upgraded.DB().Write(), `SELECT value FROM metadata WHERE key='schema_version'`); version != "28" {
 		t.Fatal(version)
 	}
 }

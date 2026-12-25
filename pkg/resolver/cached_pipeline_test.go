@@ -2,7 +2,6 @@ package resolver
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/netip"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
@@ -87,7 +87,7 @@ func TestCachedDNSFollowsRouteHostsAndFakeIP(t *testing.T) {
 }
 
 type cachedPipeline struct {
-	db              *sql.DB
+	db              *sqldb.DB
 	settings        *store.RouteSettingsStore
 	routingSettings store.RouteSettings
 	routing         *route.Rules
@@ -143,7 +143,8 @@ func newCachedPipeline(t *testing.T) *cachedPipeline {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fake.Close() })
-	if err := fake.Apply(contract.FakeDNS{SkipCheckList: []string{"synthetic.example"}, Whitelist: []string{"plain.example"}}); err != nil {
+	useTestLists(fake, map[string][]string{"skip": {"synthetic.example"}, "white": {"plain.example"}})
+	if err := fake.Apply(contract.FakeDNS{SkipCheckListIDs: []string{"skip"}, WhitelistListIDs: []string{"white"}}); err != nil {
 		t.Fatal(err)
 	}
 	root := response.New(fake)

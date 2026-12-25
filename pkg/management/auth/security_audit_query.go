@@ -29,7 +29,7 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 			return out, ErrInvalid
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
 	}
@@ -113,6 +113,6 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 
 func (s *Store) AuditStatus(ctx context.Context) (AuditStatus, error) {
 	out := AuditStatus{Running: s.auditForwarder.Load() != nil, LocalWriteFailures: strconv.FormatUint(s.auditFailures.Load(), 10)}
-	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM management_audit_outbox),(SELECT COALESCE(min(created_at),0) FROM management_audit_outbox),CAST(dropped AS TEXT),CAST(failures AS TEXT),CAST(delivered AS TEXT),last_success,last_failure,last_error FROM management_audit_delivery WHERE id=1`).Scan(&out.Backlog, &out.OldestQueuedAt, &out.Dropped, &out.DeliveryFailures, &out.Delivered, &out.LastSuccess, &out.LastFailure, &out.LastError)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM management_audit_outbox),(SELECT COALESCE(min(created_at),0) FROM management_audit_outbox),CAST(dropped AS TEXT),CAST(failures AS TEXT),CAST(delivered AS TEXT),last_success,last_failure,last_error FROM management_audit_delivery WHERE id=1`).Scan(&out.Backlog, &out.OldestQueuedAt, &out.Dropped, &out.DeliveryFailures, &out.Delivered, &out.LastSuccess, &out.LastFailure, &out.LastError)
 	return out, err
 }

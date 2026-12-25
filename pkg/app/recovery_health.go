@@ -19,11 +19,11 @@ func (a *AppInstance) RecoveryStartupHealth(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := db.PingContext(ctx); err != nil {
+	if err := db.Write().PingContext(ctx); err != nil {
 		return err
 	}
 	var version int
-	if err := db.QueryRowContext(ctx, "SELECT CAST(value AS INTEGER) FROM metadata WHERE key='schema_version'").Scan(&version); err != nil {
+	if err := db.Read().QueryRowContext(ctx, "SELECT CAST(value AS INTEGER) FROM metadata WHERE key='schema_version'").Scan(&version); err != nil {
 		return err
 	}
 	expected, err := sqlite.SupportedSchemaVersion("configuration")

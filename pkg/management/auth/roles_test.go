@@ -9,7 +9,7 @@ import (
 
 func roleTestSession(t *testing.T, s *Store, u User) IssuedCredential {
 	t.Helper()
-	tx, err := s.db.BeginTx(t.Context(), nil)
+	tx, err := s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestRoleReferencesConflictsAndAuditRollback(t *testing.T) {
 	if _, err := s.AssignRoles(t.Context(), a, user.ID, 1, []string{role.ID, role.ID}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("duplicate assignment accepted", err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_role_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_role_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	role.Name = "Uncommitted"
@@ -112,7 +112,7 @@ func TestRoleReferencesConflictsAndAuditRollback(t *testing.T) {
 	if _, err := s.AssignRoles(t.Context(), a, user.ID, 1, nil); err == nil {
 		t.Fatal("assignment persisted without its audit")
 	}
-	if _, err := s.db.ExecContext(t.Context(), `DROP TRIGGER fail_role_audit`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `DROP TRIGGER fail_role_audit`); err != nil {
 		t.Fatal(err)
 	}
 	roles, err := s.Roles(t.Context())

@@ -18,7 +18,7 @@ func TestSessionsOwnershipFilteringAndRevocation(t *testing.T) {
 	second := testSession(t, s, user)
 	expired := testSession(t, s, user)
 	other := testSession(t, s, admin)
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=? WHERE id=?`, time.Now().Unix()-1, expired.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=? WHERE id=?`, time.Now().Unix()-1, expired.ID); err != nil {
 		t.Fatal(err)
 	}
 	actor, err := s.Authenticate(t.Context(), current.Secret, "session")

@@ -76,7 +76,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 		}
 	}
 	const publicMonitoring = `{"probe":{"enabled":false,"latencyTarget":"https://example.org/probe"},"speed":{"enabled":false,"test":{"url":"https://example.org/download"}},"uploadSpeed":{"enabled":false,"test":{"url":"https://example.org/upload"}}}`
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO node_monitoring_settings(id,data_json) VALUES(1,?)`, publicMonitoring); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO node_monitoring_settings(id,data_json) VALUES(1,?)`, publicMonitoring); err != nil {
 		t.Fatal(err)
 	}
 	checkActiveResources := func(restored *storagesqlite.Store) {
@@ -94,7 +94,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 			}
 		}
 		var got string
-		if err := restored.DB().QueryRowContext(t.Context(), `SELECT data_json FROM node_monitoring_settings WHERE id=1`).Scan(&got); err != nil || got != publicMonitoring {
+		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM node_monitoring_settings WHERE id=1`).Scan(&got); err != nil || got != publicMonitoring {
 			t.Fatal("configuration migration changed public monitoring targets", err)
 		}
 	}
@@ -113,14 +113,14 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 		`INSERT INTO inbounds(name,enabled,inbound_type,listen_host,updated_at,data_json) VALUES('legacy-inbound',1,'http','127.0.0.1:1080',1,'{"name":"legacy-inbound","identityRecord":"legacy-inbound-opaque-marker","http":{"password":"legacy-password-marker"}}')`,
 		`INSERT INTO node_tags(tag_name,target_kind,target_id,updated_at) VALUES('legacy-tag-marker','node','legacy',1)`,
 		`INSERT INTO subscriptions(name,updated_at,data_json) VALUES('upstream',1,'{"name":"upstream","url":"https://example.com/subscription-path-marker","type":"reserve"}')`,
-		`INSERT INTO publishes(name,updated_at,data_json) VALUES('publication',1,'{"name":"publication","password":"publish-password-marker","path":"publish-path-marker","points":["wg"],"address":"example.com","insecure":false}')`,
+		`INSERT INTO share_feeds(id,updated_at,data_json) VALUES('publication',1,'{"name":"publication","enabled":true,"token":"share-token-marker","entries":[{"kind":"node","value":"wg"}]}')`,
 		`INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[{"id":"g1","name":"Protected","enabled":true,"revision":1,"policies":[{"id":"policy","name":"auth","enabled":true,"match":{"all":[{"field":"header","operator":"exact","key":"Authorization","values":["Bearer condition-secret-marker"]},{"not":{"field":"query","operator":"exact","key":"token","values":["query-secret-marker"]}}]},"action":{"type":"forward","rewrite":{"query":"token=rewrite-query-secret-marker","headers":{"Authorization":["Bearer rewrite-secret-marker"]}},"responseHeaders":{"Set-Cookie":["session=response-secret-marker"]}}}],"backendPools":[],"filters":[],"fallback":{"type":"block","rewrite":{}}},{"id":"g2","name":"Unchanged","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[],"fallback":{"type":"block","rewrite":{}}}]}')`,
 	} {
-		if _, err := db.DB().ExecContext(t.Context(), statement); err != nil {
+		if _, err := db.DB().Write().ExecContext(t.Context(), statement); err != nil {
 			t.Fatal(err)
 		}
 	}
-	jsonExport, err := storagesqlite.ExportConfig(t.Context(), db.DB())
+	jsonExport, err := storagesqlite.ExportConfig(t.Context(), db.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 		t.Fatal(err)
 	}
 	defer importTarget.Close()
-	if err := storagesqlite.RestoreConfig(t.Context(), importTarget.DB(), jsonExport); err != nil {
+	if err := storagesqlite.RestoreConfig(t.Context(), importTarget.DB().Write(), jsonExport); err != nil {
 		t.Fatal("cannot import redacted JSON configuration", err)
 	}
 	checkActiveResources(importTarget)
@@ -188,29 +188,29 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if err := b.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"legacy-root-private-marker", "legacy-root-credential-marker", "legacy-node-opaque-marker", "legacy-inbound-opaque-marker", "legacy-tag-marker", "site-private-key-marker", "acme-private-key-marker", "dns-provider-token-marker", "gateway-ca-private-key-marker", "private-runtime-marker", "s3-access-key-marker", "s3-secret-key-marker", "wire-private-marker", "wire-preshared-marker", "inbound-password-marker", "legacy-search-secret-marker", "legacy-wire-key-marker", "legacy-password-marker", "subscription-path-marker", "publish-password-marker", "publish-path-marker", "condition-secret-marker", "query-secret-marker", "rewrite-secret-marker", "response-secret-marker"} {
+	for _, marker := range []string{"legacy-root-private-marker", "legacy-root-credential-marker", "legacy-node-opaque-marker", "legacy-inbound-opaque-marker", "legacy-tag-marker", "site-private-key-marker", "acme-private-key-marker", "dns-provider-token-marker", "gateway-ca-private-key-marker", "private-runtime-marker", "s3-access-key-marker", "s3-secret-key-marker", "wire-private-marker", "wire-preshared-marker", "inbound-password-marker", "legacy-search-secret-marker", "legacy-wire-key-marker", "legacy-password-marker", "subscription-path-marker", "share-token-marker", "condition-secret-marker", "query-secret-marker", "rewrite-secret-marker", "response-secret-marker"} {
 		if bytes.Contains(object, []byte(marker)) {
 			t.Errorf("configuration S3 object contains %s", marker)
 		}
 	}
 	var count int
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM settings_json`).Scan(&count); err != nil || count != 1 {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM settings_json`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("sanitizing the export modified the live legacy document", count, err)
 	}
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM managed_certificate_material`).Scan(&count); err != nil || count != 1 {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM managed_certificate_material`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("sanitizing the export modified the live certificate", count, err)
 	}
 	var liveEnabled int
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT enabled FROM nodes_v2 WHERE id='wg'`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM nodes_v2 WHERE id='wg'`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
 		t.Fatal("sanitizing the export modified the live node", liveEnabled, err)
 	}
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT enabled FROM inbounds_v2 WHERE id='inbound'`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM inbounds_v2 WHERE id='inbound'`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
 		t.Fatal("sanitizing the export modified the live inbound", liveEnabled, err)
 	}
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT selected_tcp FROM nodes WHERE hash='legacy'`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT selected_tcp FROM nodes WHERE hash='legacy'`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
 		t.Fatal("sanitizing the export changed the live legacy selection", liveEnabled, err)
 	}
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT json_extract(data_json,'$.gateways[0].enabled') FROM gateway_configuration WHERE id=1`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT json_extract(data_json,'$.gateways[0].enabled') FROM gateway_configuration WHERE id=1`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
 		t.Fatal("sanitizing the export changed the live gateway", liveEnabled, err)
 	}
 	path := filepath.Join(t.TempDir(), "snapshot.db")
@@ -227,7 +227,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	defer snapshot.Close()
 	checkActiveResources(snapshot)
 	for _, table := range []string{"settings_json", "nodes", "inbounds", "node_tags", "nodes_fts"} {
-		if err := snapshot.DB().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 0 {
+		if err := snapshot.DB().Read().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 0 {
 			t.Fatal("S3 snapshot retained inactive historical data", table, count, err)
 		}
 	}
@@ -241,22 +241,21 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if _, err := gateway.CompilePolicy(configuration.Rules, configuration.Gateways[0].Default); err != nil {
 		t.Fatal("redacted gateway policy cannot be compiled", err)
 	}
-	if err := snapshot.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&count); err != nil || count != 0 {
+	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("S3 snapshot retained subscription URL", count, err)
 	}
 	var publication string
-	if err := snapshot.DB().QueryRowContext(t.Context(), `SELECT data_json FROM publishes WHERE name='publication'`).Scan(&publication); err != nil || bytes.Contains([]byte(publication), []byte(`"wg"`)) {
-		t.Fatal("S3 snapshot retained publish targets", publication, err)
+	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM share_feeds WHERE id='publication'`).Scan(&publication); err != nil || bytes.Contains([]byte(publication), []byte(`share-token-marker`)) {
+		t.Fatal("S3 snapshot retained the share feed token", publication, err)
 	}
-	resolved, err := plainstore.NewSubscriptionStore(snapshot.DB()).ResolvePublish(t.Context(), "publication", "", "")
-	if err != nil || len(resolved.Points) != 0 {
-		t.Fatal("redacted publication exposes nodes with an empty password", resolved, err)
+	if _, _, ok, err := plainstore.NewSubscriptionStore(snapshot.DB()).ResolveShareFeed(t.Context(), ""); err != nil || ok {
+		t.Fatal("redacted share feed exposes nodes with an empty token", ok, err)
 	}
 	var exportedEnabled int
-	if err := snapshot.DB().QueryRowContext(t.Context(), `SELECT enabled FROM nodes_v2 WHERE id='wg'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
+	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM nodes_v2 WHERE id='wg'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
 		t.Fatal("redacted node remained enabled in S3 snapshot", exportedEnabled, err)
 	}
-	if err := snapshot.DB().QueryRowContext(t.Context(), `SELECT enabled FROM inbounds_v2 WHERE id='inbound'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
+	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM inbounds_v2 WHERE id='inbound'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
 		t.Fatal("redacted inbound remained enabled in S3 snapshot", exportedEnabled, err)
 	}
 }
@@ -269,10 +268,10 @@ func TestConfigurationS3SnapshotRejectsUnknownVirtualTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().ExecContext(t.Context(), `CREATE VIRTUAL TABLE unknown_private_index USING fts5(value)`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `CREATE VIRTUAL TABLE unknown_private_index USING fts5(value)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO unknown_private_index(value) VALUES('private index content')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO unknown_private_index(value) VALUES('private index content')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Run(t.Context()); err == nil {
@@ -291,7 +290,7 @@ func TestConfigurationS3SnapshotRejectsUnknownTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().ExecContext(t.Context(), `CREATE TABLE future_private_state (value TEXT NOT NULL); INSERT INTO future_private_state VALUES('future-private-table-marker')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `CREATE TABLE future_private_state (value TEXT NOT NULL); INSERT INTO future_private_state VALUES('future-private-table-marker')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Run(t.Context()); err == nil {
@@ -310,7 +309,7 @@ func TestConfigurationS3SnapshotRejectsUnknownGatewayFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[],"futureCredentials":"sensitive-value"}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[],"futureCredentials":"sensitive-value"}')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Run(t.Context()); err == nil {
@@ -344,7 +343,7 @@ func TestConfigurationS3SnapshotDropsUnknownEndpointFields(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			if _, err := db.DB().ExecContext(t.Context(), tc.query, tc.document); err != nil {
+			if _, err := db.DB().Write().ExecContext(t.Context(), tc.query, tc.document); err != nil {
 				t.Fatal(err)
 			}
 			if err := b.Run(t.Context()); err != nil {
@@ -363,7 +362,7 @@ func TestConfigurationS3SnapshotDropsUnknownEndpointFields(t *testing.T) {
 			}
 			defer snapshot.Close()
 			var enabled int
-			if err := snapshot.DB().QueryRowContext(t.Context(), `SELECT enabled FROM `+tc.table+` WHERE id=?`, tc.id).Scan(&enabled); err != nil || enabled != 0 {
+			if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM `+tc.table+` WHERE id=?`, tc.id).Scan(&enabled); err != nil || enabled != 0 {
 				t.Fatal("endpoint with dropped members remained enabled", enabled, err)
 			}
 		})
@@ -394,11 +393,11 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 		`INSERT INTO settings_kv(section,key,value_json,updated_at) VALUES('route_extra','maxminddb_geoip','{"download_url":"https://public.example/geoip","error":"geoip-secret-marker"}',1)`,
 		`INSERT INTO settings_kv(section,key,value_json,updated_at) VALUES('other','settings','{"error":"keep-unrelated-value"}',1)`,
 	} {
-		if _, err := db.DB().ExecContext(t.Context(), statement); err != nil {
+		if _, err := db.DB().Write().ExecContext(t.Context(), statement); err != nil {
 			t.Fatal(err)
 		}
 	}
-	jsonExport, err := storagesqlite.ExportConfig(t.Context(), db.DB())
+	jsonExport, err := storagesqlite.ExportConfig(t.Context(), db.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +421,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer jsonTarget.Close()
-	if err := storagesqlite.RestoreConfig(t.Context(), jsonTarget.DB(), jsonExport); err != nil {
+	if err := storagesqlite.RestoreConfig(t.Context(), jsonTarget.DB().Write(), jsonExport); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "s3.db")
@@ -437,19 +436,19 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 	for i, restored := range []*storagesqlite.Store{jsonTarget, snapshot} {
 		var list, refresh, geo, unrelated, lastError string
 		var interval, lastRefresh int
-		if err := restored.DB().QueryRowContext(t.Context(), `SELECT data_json FROM route_lists_v2 WHERE id='list'`).Scan(&list); err != nil {
+		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM route_lists_v2 WHERE id='list'`).Scan(&list); err != nil {
 			t.Fatal(err)
 		}
-		if err := restored.DB().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='route_extra' AND key='refresh_config'`).Scan(&refresh); err != nil {
+		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='route_extra' AND key='refresh_config'`).Scan(&refresh); err != nil {
 			t.Fatal(err)
 		}
-		if err := restored.DB().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='route_extra' AND key='maxminddb_geoip'`).Scan(&geo); err != nil {
+		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='route_extra' AND key='maxminddb_geoip'`).Scan(&geo); err != nil {
 			t.Fatal(err)
 		}
-		if err := restored.DB().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='other' AND key='settings'`).Scan(&unrelated); err != nil {
+		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='other' AND key='settings'`).Scan(&unrelated); err != nil {
 			t.Fatal(err)
 		}
-		if err := restored.DB().QueryRowContext(t.Context(), `SELECT refresh_interval,last_refresh_time,last_error FROM route_list_refresh WHERE name='legacy'`).Scan(&interval, &lastRefresh, &lastError); err != nil {
+		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT refresh_interval,last_refresh_time,last_error FROM route_list_refresh WHERE name='legacy'`).Scan(&interval, &lastRefresh, &lastError); err != nil {
 			t.Fatal(err)
 		}
 		wantLastRefresh := 42
@@ -461,7 +460,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 		}
 	}
 	var live string
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT last_error FROM route_list_refresh WHERE name='legacy'`).Scan(&live); err != nil || live != "legacy-secret-marker" {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT last_error FROM route_list_refresh WHERE name='legacy'`).Scan(&live); err != nil || live != "legacy-secret-marker" {
 		t.Fatal("backup changed live route refresh status", err)
 	}
 	for _, query := range []string{
@@ -470,7 +469,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 		`SELECT instr(value_json,'geoip-secret-marker') FROM settings_kv WHERE section='route_extra' AND key='maxminddb_geoip'`,
 	} {
 		var position int
-		if err := db.DB().QueryRowContext(t.Context(), query).Scan(&position); err != nil || position == 0 {
+		if err := db.DB().Write().QueryRowContext(t.Context(), query).Scan(&position); err != nil || position == 0 {
 			t.Fatal("backup changed live route refresh status", err)
 		}
 	}
@@ -484,10 +483,10 @@ func TestConfigurationBackupsRejectAmbiguousRouteRefreshErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO route_lists_v2(id,name,list_type,source_type,updated_at,data_json) VALUES('list','List','host','remote',1,'{"errorMsgs":["first-secret"],"errorMsgs":["second-secret"]}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO route_lists_v2(id,name,list_type,source_type,updated_at,data_json) VALUES('list','List','host','remote',1,'{"errorMsgs":["first-secret"],"errorMsgs":["second-secret"]}')`); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := storagesqlite.ExportConfig(t.Context(), db.DB()); err == nil || len(data) != 0 {
+	if data, err := storagesqlite.ExportConfig(t.Context(), db.DB().Write()); err == nil || len(data) != 0 {
 		t.Fatal("ambiguous route errors were exported")
 	}
 	if err := b.Run(t.Context()); err == nil || calls.Load() != 0 {
@@ -529,10 +528,10 @@ func TestConfigurationBackupsRejectCredentialBearingSourceURLs(t *testing.T) {
 			if err := plainstore.NewNodeStore(db.DB()).Save(t.Context(), contractnode.Node{ID: "n", Name: "Node", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "direct", Direct: &contractnode.Direct{}}}}, 1); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.DB().ExecContext(t.Context(), tc.query, tc.document); err != nil {
+			if _, err := db.DB().Write().ExecContext(t.Context(), tc.query, tc.document); err != nil {
 				t.Fatal(err)
 			}
-			if data, err := storagesqlite.ExportConfig(t.Context(), db.DB()); err == nil || len(data) != 0 {
+			if data, err := storagesqlite.ExportConfig(t.Context(), db.DB().Write()); err == nil || len(data) != 0 {
 				t.Fatal("credential-bearing source URL was exported")
 			} else if strings.Contains(err.Error(), "private-source-marker") {
 				t.Fatal("backup refusal exposed a private source URL")
@@ -549,7 +548,7 @@ func TestConfigurationBackupsRejectCredentialBearingSourceURLs(t *testing.T) {
 			if calls.Load() != 0 {
 				t.Fatal("private source URL reached S3")
 			}
-			local, err := storagesqlite.ExportConfigForLocalRestore(t.Context(), db.DB())
+			local, err := storagesqlite.ExportConfigForLocalRestore(t.Context(), db.DB().Write())
 			if err != nil || !bytes.Contains(local, []byte("private-source-marker")) {
 				t.Fatal("refusing a public backup changed the live source or broke local restoration", err)
 			}
@@ -558,10 +557,10 @@ func TestConfigurationBackupsRejectCredentialBearingSourceURLs(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer target.Close()
-			if err := storagesqlite.RestoreConfig(t.Context(), target.DB(), local); err != nil {
+			if err := storagesqlite.RestoreConfig(t.Context(), target.DB().Write(), local); err != nil {
 				t.Fatal("historical private configuration could not be restored", err)
 			}
-			restored, err := storagesqlite.ExportConfigForLocalRestore(t.Context(), target.DB())
+			restored, err := storagesqlite.ExportConfigForLocalRestore(t.Context(), target.DB().Write())
 			if err != nil || !bytes.Contains(restored, []byte("private-source-marker")) {
 				t.Fatal("historical private configuration lost its source URL", err)
 			}
@@ -586,10 +585,10 @@ func TestConfigurationS3SnapshotRedactsHTTPMockPayloads(t *testing.T) {
 	defer db.Close()
 	node := `{"id":"mock-node","name":"Mock","enabled":true,"chain":[{"type":"http_mock","http_mock":{"data":"` + payload + `"}}]}`
 	inbound := `{"id":"mock-inbound","name":"Mock","enabled":true,"transports":[{"type":"http_mock","http_mock":{"dataBase64":"` + payload + `"}}]}`
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('mock-node','Mock','','manual',1,'[]',0,?)`, node); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('mock-node','Mock','','manual',1,'[]',0,?)`, node); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('mock-inbound','Mock',1,'tcp','http','[]',0,?)`, inbound); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('mock-inbound','Mock',1,'tcp','http','[]',0,?)`, inbound); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Run(t.Context()); err != nil {
@@ -610,13 +609,13 @@ func TestConfigurationS3SnapshotRedactsHTTPMockPayloads(t *testing.T) {
 	for _, table := range []string{"nodes_v2", "inbounds_v2"} {
 		var enabled int
 		var data string
-		if err := snapshot.DB().QueryRowContext(t.Context(), "SELECT enabled,data_json FROM "+table).Scan(&enabled, &data); err != nil || enabled != 0 || !strings.Contains(data, `"enabled":false`) {
+		if err := snapshot.DB().Read().QueryRowContext(t.Context(), "SELECT enabled,data_json FROM "+table).Scan(&enabled, &data); err != nil || enabled != 0 || !strings.Contains(data, `"enabled":false`) {
 			t.Fatal("redacted endpoint remained enabled", table, err)
 		}
 	}
 	for table, original := range map[string]string{"nodes_v2": node, "inbounds_v2": inbound} {
 		var live string
-		if err := db.DB().QueryRowContext(t.Context(), "SELECT data_json FROM "+table).Scan(&live); err != nil || live != original {
+		if err := db.DB().Read().QueryRowContext(t.Context(), "SELECT data_json FROM "+table).Scan(&live); err != nil || live != original {
 			t.Fatal("snapshot changed live configuration", table, err)
 		}
 	}
@@ -637,7 +636,7 @@ func TestConfigurationS3SnapshotRedactsShadowsocksRParameters(t *testing.T) {
 	}
 	defer db.Close()
 	doc := `{"id":"ssr","name":"SSR","origin":"manual","enabled":true,"chain":[{"type":"shadowsocksr","shadowsocksr":{"protocol":"auth_chain_a","protoparam":"42:ssr-protocol-secret-marker","obfs":"http_simple","obfsparam":"vpn.example#Authorization: ssr-header-secret-marker"}}]}`
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('ssr','SSR','','manual',1,'["shadowsocksr"]',0,?)`, doc); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('ssr','SSR','','manual',1,'["shadowsocksr"]',0,?)`, doc); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Run(t.Context()); err != nil {
@@ -659,11 +658,11 @@ func TestConfigurationS3SnapshotRedactsShadowsocksRParameters(t *testing.T) {
 	defer snapshot.Close()
 	var enabled int
 	var sanitized string
-	if err := snapshot.DB().QueryRowContext(t.Context(), `SELECT enabled,data_json FROM nodes_v2 WHERE id='ssr'`).Scan(&enabled, &sanitized); err != nil || enabled != 0 || !strings.Contains(sanitized, `"enabled":false`) {
+	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled,data_json FROM nodes_v2 WHERE id='ssr'`).Scan(&enabled, &sanitized); err != nil || enabled != 0 || !strings.Contains(sanitized, `"enabled":false`) {
 		t.Fatal("redacted ShadowsocksR node was not disabled", err)
 	}
 	var source string
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT data_json FROM nodes_v2 WHERE id='ssr'`).Scan(&source); err != nil || source != doc {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM nodes_v2 WHERE id='ssr'`).Scan(&source); err != nil || source != doc {
 		t.Fatal("snapshot changed the live ShadowsocksR node", err)
 	}
 }
@@ -685,7 +684,7 @@ func TestConfigurationS3SnapshotRedactsGatewayURLCredentials(t *testing.T) {
 	}
 	defer db.Close()
 	doc := `{"version":2,"revision":1,"gateways":[{"id":"g","name":"Gateway","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[{"id":"filter","gatewayId":"g","enabled":true,"url":"https://example.org/list?token=s3-filter-secret-marker","text":""}],"fallback":{"type":"redirect","status":302,"location":"?token=s3-redirect-secret-marker","rewrite":{}}}]}`
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,?)`, doc); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,?)`, doc); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -718,7 +717,7 @@ func TestConfigurationS3SnapshotRedactsGatewayURLCredentials(t *testing.T) {
 		t.Fatal("redacted fallback cannot be compiled", err)
 	}
 	var source string
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT data_json FROM gateway_configuration WHERE id=1`).Scan(&source); err != nil || source != doc {
+	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM gateway_configuration WHERE id=1`).Scan(&source); err != nil || source != doc {
 		t.Fatal("snapshot changed live Gateway configuration", err)
 	}
 }
@@ -766,10 +765,10 @@ func TestBackupDownloadVerificationAndSkipUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('node','Node','','manual',1,'["ssh"]',1,'{"id":"node","name":"Node","enabled":true,"origin":"manual","chain":[{"type":"simple","simple":{"host":"host.example"}},{"type":"ssh","ssh":{"user":"admin","password":"private","hostKey":"public"}}]}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('node','Node','','manual',1,'["ssh"]',1,'{"id":"node","name":"Node","enabled":true,"origin":"manual","chain":[{"type":"simple","simple":{"host":"host.example"}},{"type":"ssh","ssh":{"user":"admin","password":"private","hostKey":"public"}}]}')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO publishes(name,updated_at,data_json) VALUES('publication',1,'{"name":"publication","password":"private","path":"private-path","points":["node"],"address":"example.org","insecure":false}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO share_feeds(id,updated_at,data_json) VALUES('publication',1,'{"name":"publication","enabled":true,"token":"private","entries":[{"kind":"node","value":"node"}]}')`); err != nil {
 		t.Fatal(err)
 	}
 	corrupt.Store(true)
@@ -871,13 +870,14 @@ func TestBackupCloseCancelsManualTransfer(t *testing.T) {
 }
 
 func TestBackupRepeatedScheduleChangesDoNotLeak(t *testing.T) {
+	// Verify after the store closes: its open read pool owns a cleaner goroutine.
+	defer goleak.VerifyNone(t, goleak.IgnoreCurrent())
 	dir := t.TempDir()
 	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	defer goleak.VerifyNone(t, goleak.IgnoreCurrent())
 	store := backupstore.New(db.DB())
 	b := New(store, dir, nil, direct.Default)
 	for i := range 100 {

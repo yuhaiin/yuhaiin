@@ -17,7 +17,7 @@ import (
 func benchmarkFakeIPPool(b *testing.B, size, capacity int) (*SQLiteFakeIPPool, []string, []netip.Addr) {
 	b.Helper()
 	p, db := newTestSQLiteFakeIPPool(b, netip.MustParsePrefix("198.18.0.0/15"), capacity)
-	tx, err := db.BeginTx(b.Context(), nil)
+	tx, err := db.Write().BeginTx(b.Context(), nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func BenchmarkFakeIPExhausted(b *testing.B) {
 				if err := p.flushTouches(b.Context()); err != nil {
 					b.Fatal(err)
 				}
-				if _, err := p.db.ExecContext(b.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
+				if _, err := p.db.Write().ExecContext(b.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
 					b.Fatal(err)
 				}
 			}

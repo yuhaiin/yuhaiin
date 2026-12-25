@@ -97,7 +97,8 @@ func TestCustomResponseBeforeFakeIPAndHostsOverDNSStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fake.Close() })
-	if err := fake.Apply(contract.FakeDNS{Enabled: true, SkipCheckList: []string{"*.example.com"}}); err != nil {
+	useTestLists(fake, map[string][]string{"skip": {"*.example.com"}})
+	if err := fake.Apply(contract.FakeDNS{Enabled: true, SkipCheckListIDs: []string{"skip"}}); err != nil {
 		t.Fatal(err)
 	}
 	rules := response.New(fake)
@@ -120,17 +121,15 @@ func TestCustomResponseBeforeFakeIPAndHostsOverDNSStream(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() { done <- server.DoStream(t.Context(), &netapi.DNSStreamRequest{Conn: conn, ForceFakeIP: true}) }()
-		data := binary.BigEndian.AppendUint16(nil, uint16(len(request.Data)))
-		data = append(data, request.Data...)
-		if _, err := client.Write(data); err != nil {
+		if _, err := client.Write(request.Data); err != nil {
 			t.Fatal(err)
 		}
 		var length uint16
 		if err := binary.Read(client, binary.BigEndian, &length); err != nil {
 			t.Fatal(err)
 		}
-		msg := &dns.Msg{Data: make([]byte, length)}
-		if _, err := io.ReadFull(client, msg.Data); err != nil {
+		msg := &dns.Msg{Data: make([]byte, dns.MsgPrefixSize+int(length))}
+		if _, err := io.ReadFull(client, msg.Data[dns.MsgPrefixSize:]); err != nil {
 			t.Fatal(err)
 		}
 		_ = client.Close()

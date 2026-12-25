@@ -19,6 +19,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 const usagePendingAuditLimit = 8192
@@ -89,7 +90,7 @@ type usageReader interface {
 // read a clock, or execute SQL. Only lifecycle events and the background worker
 // touch its maps. SQLite I/O always happens after releasing mu.
 type UserUsage struct {
-	db              *sql.DB
+	db              *sqldb.DB
 	mu              sync.Mutex
 	flushMu         sync.Mutex
 	sessions        map[*usageSession]struct{}
@@ -138,12 +139,12 @@ func newUsageBatch() *usageBatch {
 
 // NewUserUsage is initialized before accepting traffic. An interrupted session
 // ends at its last persisted checkpoint rather than spanning a process outage.
-func NewUserUsage(db *sql.DB, options UsageOptions) (*UserUsage, error) {
+func NewUserUsage(db *sqldb.DB, options UsageOptions) (*UserUsage, error) {
 	if db == nil {
 		return nil, errors.New("user usage requires SQLite")
 	}
 	var saved string
-	if err := db.QueryRowContext(context.Background(), `SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&saved); err == nil {
+	if err := db.Read().QueryRowContext(context.Background(), `SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&saved); err == nil {
 		if err := json.Unmarshal([]byte(saved), &options); err != nil {
 			return nil, err
 		}

@@ -27,7 +27,7 @@ import (
 
 // Import/admission tests need real encrypted databases, not native VPN state.
 // Inventory tests retain Deployment's Tailscale and ZeroTier profiles separately.
-func recoveryImportFixture(t *testing.T) (*Backup, []byte, *age.X25519Identity, *sqlite.Store) {
+func recoveryImportFixture(t *testing.T) (*Backup, []byte, *age.HybridIdentity, *sqlite.Store) {
 	t.Helper()
 	directory, key := testfixture.BasicDeployment(t)
 	archive := filepath.Join(t.TempDir(), "deployment.yhb")
@@ -68,7 +68,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 			if err != nil || info.Mode().Perm()&0o077 != 0 {
 				t.Fatal("upload is not private", err)
 			}
-			wrong, err := age.GenerateX25519Identity()
+			wrong, err := age.GenerateHybridIdentity()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,7 +118,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 			// Read the live owner so committed WAL records are included. The
 			// immutable snapshot reader intentionally ignores a live WAL.
 			var metadata string
-			err = db.DB().QueryRowContext(ctx, "SELECT data_json FROM backup_recovery_imports WHERE id=?", item.ID).Scan(&metadata)
+			err = db.DB().Read().QueryRowContext(ctx, "SELECT data_json FROM backup_recovery_imports WHERE id=?", item.ID).Scan(&metadata)
 			if err != nil || strings.Contains(metadata, key.String()) || strings.Contains(metadata, wrong.String()) {
 				t.Fatal("private preview input reached persistent metadata", err)
 			}

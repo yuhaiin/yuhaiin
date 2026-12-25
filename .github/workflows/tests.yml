@@ -60,14 +60,14 @@ jobs:
               ./pkg/net/proxy/l2tp/... ./pkg/net/proxy/tailscale/...
               ./pkg/net/proxy/direct ./pkg/net/proxy/hysteria2/... ./pkg/net/peerrendezvous
               ./pkg/net/trafficcontrol/... ./pkg/net/relay/... ./pkg/net/nat/...
-              ./pkg/net/proxy/tun/... ./pkg/net/dns/resolver
+              ./pkg/net/proxy/tun/... ./pkg/net/dns/resolver ./pkg/net/dns/server
           - group: gateway
             packages: >-
               ./pkg/gateway ./pkg/cert ./pkg/cert/manager/...
               ./pkg/management/tls ./pkg/net/proxy/http ./pkg/net/proxy/tls
               ./pkg/net/proxy/sshserver ./pkg/inbound/... ./pkg/httpapi/...
               ./pkg/net/proxy/localwrap ./pkg/net/proxy/processnet
-              ./pkg/store/... ./pkg/storage/sqlite ./pkg/route
+              ./pkg/store/... ./pkg/storage/sqlite ./pkg/storage/sqldb ./pkg/route
               ./pkg/contract/connection ./pkg/contract/inbound
               ./pkg/contract/node ./pkg/contract/certificate ./pkg/register
               ./pkg/resolver ./pkg/statistics

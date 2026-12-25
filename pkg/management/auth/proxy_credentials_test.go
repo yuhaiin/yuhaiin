@@ -78,7 +78,7 @@ func TestSSTPLegacyCredentialRequiresRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Existing records contain only SHA-256 verifiers and have no NT hash.
-	if _, err := store.db.ExecContext(t.Context(), "UPDATE proxy_credentials SET sstp_nt_hash=NULL WHERE id=?", original.ID); err != nil {
+	if _, err := store.db.Write().ExecContext(t.Context(), "UPDATE proxy_credentials SET sstp_nt_hash=NULL WHERE id=?", original.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := credentials.Reload(); err != nil {
@@ -145,7 +145,7 @@ func TestDeleteProxyCredentialRemovesRecordAndCancelsSessions(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "expired":
-				if _, err := s.db.ExecContext(t.Context(), `UPDATE proxy_credentials SET expires_at=? WHERE id=?`, time.Now().Add(-time.Minute).Unix(), c.ID); err != nil {
+				if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE proxy_credentials SET expires_at=? WHERE id=?`, time.Now().Add(-time.Minute).Unix(), c.ID); err != nil {
 					t.Fatal(err)
 				}
 			}

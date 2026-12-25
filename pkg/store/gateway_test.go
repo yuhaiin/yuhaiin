@@ -33,7 +33,7 @@ func TestGatewaySQLiteRevisionAndTargetReferences(t *testing.T) {
 	}
 	var schemaVersion int
 	var flatRules any
-	if err := editor.db.QueryRowContext(ctx, `SELECT json_extract(data_json, '$.version'), json_type(data_json, '$.rules') FROM gateway_configuration WHERE id=1`).Scan(&schemaVersion, &flatRules); err != nil {
+	if err := editor.db.Read().QueryRowContext(ctx, `SELECT json_extract(data_json, '$.version'), json_type(data_json, '$.rules') FROM gateway_configuration WHERE id=1`).Scan(&schemaVersion, &flatRules); err != nil {
 		t.Fatal(err)
 	}
 	if schemaVersion != 2 || flatRules != nil {
@@ -108,7 +108,7 @@ func TestGatewayCAStoreCASAndConfigSeparation(t *testing.T) {
 		t.Fatal("CA material changed on reload")
 	}
 	var count int
-	if err := editor.db.QueryRowContext(ctx, `SELECT count(*) FROM gateway_configuration WHERE data_json LIKE '%private-key%'`).Scan(&count); err != nil || count != 0 {
+	if err := editor.db.Read().QueryRowContext(ctx, `SELECT count(*) FROM gateway_configuration WHERE data_json LIKE '%private-key%'`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("CA key entered normal configuration")
 	}
 }
@@ -116,7 +116,7 @@ func TestGatewayCAStoreCASAndConfigSeparation(t *testing.T) {
 func TestGatewayStoreRejectsLegacyFlatDocument(t *testing.T) {
 	editor, _, _ := editorStore(t)
 	ctx := t.Context()
-	if _, err := editor.db.ExecContext(ctx, `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"revision":1,"gateways":[]}')`); err != nil {
+	if _, err := editor.db.Write().ExecContext(ctx, `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"revision":1,"gateways":[]}')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewGatewayStore(editor.db).Load(ctx); err == nil {

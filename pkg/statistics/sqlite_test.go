@@ -10,6 +10,7 @@ import (
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lru"
 )
@@ -42,12 +43,12 @@ func TestSQLiteTelemetryPersistsTotalsAndHistory(t *testing.T) {
 	defer store.Close()
 
 	var download, upload uint64
-	if err := store.DB().QueryRowContext(t.Context(), `
+	if err := store.DB().Read().QueryRowContext(t.Context(), `
 		SELECT value_int FROM statistics_kv WHERE key = 'total_download'
 	`).Scan(&download); err != nil {
 		t.Fatalf("query total_download failed: %v", err)
 	}
-	if err := store.DB().QueryRowContext(t.Context(), `
+	if err := store.DB().Read().QueryRowContext(t.Context(), `
 		SELECT value_int FROM statistics_kv WHERE key = 'total_upload'
 	`).Scan(&upload); err != nil {
 		t.Fatalf("query total_upload failed: %v", err)
@@ -57,7 +58,7 @@ func TestSQLiteTelemetryPersistsTotalsAndHistory(t *testing.T) {
 	}
 
 	var hourlyDownload, hourlyUpload uint64
-	if err := store.DB().QueryRowContext(t.Context(), `
+	if err := store.DB().Read().QueryRowContext(t.Context(), `
 		SELECT download_bytes, upload_bytes FROM traffic_hourly LIMIT 1
 	`).Scan(&hourlyDownload, &hourlyUpload); err != nil {
 		t.Fatalf("query traffic_hourly failed: %v", err)
@@ -110,6 +111,8 @@ func TestTelemetryDimensionsAggregateTrafficAndFailures(t *testing.T) {
 		NodeName:     "edge-a",
 		Process:      "curl",
 		SelectorName: "streaming",
+		Geo:          "JP",
+		OutboundGeo:  "US",
 		Network:      contractconnection.NetworkType{ConnType: "tcp"},
 		MatchHistory: []contractconnection.MatchHistoryEntry{{
 			RuleName: "media-rule",
@@ -134,6 +137,7 @@ func TestTelemetryDimensionsAggregateTrafficAndFailures(t *testing.T) {
 	}
 	for dimension, value := range map[string]string{
 		"protocol": "tcp", "inbound": "socks5", "source": "127.0.0.1", "addr": "example.com:443", "outbound": "edge-a", "process": "curl", "rule": "media-rule", "selector": "streaming", "destination": "example.com",
+		"geo": "JP", "outboundGeo": "US",
 	} {
 		item, ok := groups[dimension]
 		if !ok || item.Value != value || item.Download != "123" || item.Upload != "456" || item.Failures != "1" {
@@ -159,7 +163,7 @@ func TestTelemetryDimensionReturnsSQLSortedTopValues(t *testing.T) {
 		{value: "tie-high-failures", download: 50},
 	} {
 		valueID := seedTelemetryValue(t, ctx, connections.sqliteDB, "protocol", entry.value)
-		if _, err := connections.sqliteDB.ExecContext(ctx, `
+		if _, err := connections.sqliteDB.Write().ExecContext(ctx, `
 			INSERT INTO traffic_dimension_hourly(bucket_start_utc, value_id, upload_bytes, download_bytes)
 			VALUES (?, ?, ?, ?)
 		`, bucket, valueID, entry.upload, entry.download); err != nil {
@@ -174,7 +178,7 @@ func TestTelemetryDimensionReturnsSQLSortedTopValues(t *testing.T) {
 		{value: "failure-only", failures: 9},
 	} {
 		valueID := seedTelemetryValue(t, ctx, connections.sqliteDB, "protocol", entry.value)
-		if _, err := connections.sqliteDB.ExecContext(ctx, `
+		if _, err := connections.sqliteDB.Write().ExecContext(ctx, `
 			INSERT INTO failure_dimension_hourly(bucket_start_utc, value_id, failed_count)
 			VALUES (?, ?, ?)
 		`, bucket, valueID, entry.failures); err != nil {
@@ -207,9 +211,9 @@ func TestTelemetryDimensionReturnsSQLSortedTopValues(t *testing.T) {
 	}
 }
 
-func seedTelemetryValue(t *testing.T, ctx context.Context, db *sql.DB, dimension, value string) int64 {
+func seedTelemetryValue(t *testing.T, ctx context.Context, db *sqldb.DB, dimension, value string) int64 {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, `
+	if _, err := db.Write().ExecContext(ctx, `
 		INSERT INTO telemetry_dimension_values(dimension, value)
 		VALUES (?, ?)
 		ON CONFLICT(dimension, value) DO NOTHING
@@ -217,7 +221,7 @@ func seedTelemetryValue(t *testing.T, ctx context.Context, db *sql.DB, dimension
 		t.Fatalf("seed telemetry value: %v", err)
 	}
 	var id int64
-	if err := db.QueryRowContext(ctx, `
+	if err := db.Read().QueryRowContext(ctx, `
 		SELECT id FROM telemetry_dimension_values WHERE dimension = ? AND value = ?
 	`, dimension, value).Scan(&id); err != nil {
 		t.Fatalf("load telemetry value id: %v", err)
@@ -270,14 +274,14 @@ func TestNormalizePersistedFakeIPDestinations(t *testing.T) {
 	}
 	defer store.Close()
 
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO fakeip_entries(family, prefix, domain, ip, created_at, last_used_at)
 		VALUES (4, '10.0.0.0/24', 'example.com', ?, 1, 2)
 	`, []byte{10, 0, 0, 1}); err != nil {
 		t.Fatal(err)
 	}
 	valueID := seedTelemetryValue(t, ctx, store.DB(), "destination", "10.0.0.1:443")
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO traffic_dimension_hourly(bucket_start_utc, value_id, download_bytes)
 		VALUES (1, ?, 7)
 	`, valueID); err != nil {
@@ -286,7 +290,7 @@ func TestNormalizePersistedFakeIPDestinations(t *testing.T) {
 
 	normalizePersistedFakeIPDestinations(store.DB())
 	var remaining int
-	if err := store.DB().QueryRowContext(ctx, `
+	if err := store.DB().Read().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM traffic_dimension_hourly h
 		JOIN telemetry_dimension_values v ON v.id = h.value_id
 		WHERE v.dimension = 'destination'
@@ -308,7 +312,7 @@ func TestTelemetryMaintenanceRollsHourlyIntoDaily(t *testing.T) {
 
 	valueID := seedTelemetryValue(t, ctx, store.DB(), "protocol", "tcp")
 	oldBucket := time.Now().UTC().Truncate(time.Hour).Add(-telemetryHourlyRetention - time.Hour).Unix()
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO traffic_dimension_hourly(bucket_start_utc, value_id, download_bytes)
 		VALUES (?, ?, 11)
 	`, oldBucket, valueID); err != nil {
@@ -319,7 +323,7 @@ func TestTelemetryMaintenanceRollsHourlyIntoDaily(t *testing.T) {
 	recorder.compactOldTelemetry(time.Now())
 
 	var daily int64
-	if err := store.DB().QueryRowContext(ctx, `
+	if err := store.DB().Read().QueryRowContext(ctx, `
 		SELECT download_bytes FROM traffic_dimension_daily WHERE value_id = ?
 	`, valueID).Scan(&daily); err != nil {
 		t.Fatal(err)
@@ -342,13 +346,13 @@ func TestTelemetryMaintenancePrunesExpiredDailyAndUnusedDimensions(t *testing.T)
 	liveDimension := telemetryDimension{kind: "destination", value: "live.example"}
 	expiredID := seedTelemetryValue(t, ctx, store.DB(), expiredDimension.kind, expiredDimension.value)
 	liveID := seedTelemetryValue(t, ctx, store.DB(), liveDimension.kind, liveDimension.value)
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO traffic_dimension_daily(bucket_start_utc, value_id, download_bytes)
 		VALUES (?, ?, 1)
 	`, now.Add(-telemetryDailyRetention-24*time.Hour).Unix(), expiredID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO failure_dimension_daily(bucket_start_utc, value_id, failed_count)
 		VALUES (?, ?, 1)
 	`, now.Add(-telemetryDailyRetention+24*time.Hour).Unix(), liveID); err != nil {
@@ -361,13 +365,13 @@ func TestTelemetryMaintenancePrunesExpiredDailyAndUnusedDimensions(t *testing.T)
 	recorder.compactOldTelemetry(now)
 
 	var count int
-	if err := store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM traffic_dimension_daily WHERE value_id = ?`, expiredID).Scan(&count); err != nil {
+	if err := store.DB().Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM traffic_dimension_daily WHERE value_id = ?`, expiredID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
 		t.Fatalf("expired daily telemetry rows = %d, want 0", count)
 	}
-	if err := store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM telemetry_dimension_values WHERE id = ?`, expiredID).Scan(&count); err != nil {
+	if err := store.DB().Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM telemetry_dimension_values WHERE id = ?`, expiredID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
@@ -376,7 +380,7 @@ func TestTelemetryMaintenancePrunesExpiredDailyAndUnusedDimensions(t *testing.T)
 	if _, ok := valueIDs.Load(expiredDimension); ok {
 		t.Fatal("pruned telemetry dimension remained in value ID cache")
 	}
-	if err := store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM failure_dimension_daily WHERE value_id = ?`, liveID).Scan(&count); err != nil {
+	if err := store.DB().Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM failure_dimension_daily WHERE value_id = ?`, liveID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {
@@ -401,9 +405,9 @@ func TestSQLiteConnectionSessionsAreRuntimeOnly(t *testing.T) {
 		},
 	})
 	infoStore.Delete(1)
-	assertConnectionSessionCount(t, ctx, store.DB(), 0)
+	assertConnectionSessionCount(t, ctx, store.DB().Read(), 0)
 
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO connection_sessions(id, opened_at, last_seen_at, state, protocol, summary_json)
 		VALUES (2, 1, 1, 'closed', 'tcp', '{}'), (3, 1, 1, 'open', 'tcp', '{}')
 	`); err != nil {
@@ -423,7 +427,7 @@ func TestSQLiteConnectionSessionsAreRuntimeOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer check.Close()
-	assertConnectionSessionCount(t, ctx, check.DB(), 0)
+	assertConnectionSessionCount(t, ctx, check.DB().Read(), 0)
 }
 
 func assertConnectionSessionCount(t *testing.T, ctx context.Context, db interface {
@@ -447,7 +451,7 @@ func TestSQLiteHistoryPruneKeepsNewestRows(t *testing.T) {
 	}
 	defer store.Close()
 
-	tx, err := store.DB().BeginTx(ctx, nil)
+	tx, err := store.DB().Write().BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,13 +489,13 @@ func TestSQLiteHistoryPruneKeepsNewestRows(t *testing.T) {
 		"failed_connection_history": "host",
 	} {
 		var count int
-		if err := store.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count); err != nil {
+		if err := store.DB().Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != 2 {
 			t.Fatalf("%s rows = %d, want 2", table, count)
 		}
-		if err := store.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE "+column+" = ?", "old.example:443").Scan(&count); err != nil {
+		if err := store.DB().Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE "+column+" = ?", "old.example:443").Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != 0 {
@@ -512,7 +516,7 @@ func TestConnectionPersistenceFoldsClosedSession(t *testing.T) {
 	}
 
 	var sessions int
-	if err := connections.sqliteDB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM connection_sessions`).Scan(&sessions); err != nil {
+	if err := connections.sqliteDB.Read().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM connection_sessions`).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
 	if sessions != 0 {
@@ -520,7 +524,7 @@ func TestConnectionPersistenceFoldsClosedSession(t *testing.T) {
 	}
 
 	var hits int
-	if err := connections.sqliteDB.QueryRowContext(t.Context(), `SELECT hit_count FROM connection_history WHERE protocol='tcp' AND addr='example.com:443' AND process_name='browser'`).Scan(&hits); err != nil {
+	if err := connections.sqliteDB.Read().QueryRowContext(t.Context(), `SELECT hit_count FROM connection_history WHERE protocol='tcp' AND addr='example.com:443' AND process_name='browser'`).Scan(&hits); err != nil {
 		t.Fatal(err)
 	}
 	if hits != 1 {

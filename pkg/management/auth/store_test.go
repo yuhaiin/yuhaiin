@@ -31,7 +31,7 @@ func testUser(t *testing.T, s *Store, login, role string) User {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_users SET credential='test-only-record' WHERE id=?`, u.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_users SET credential='test-only-record' WHERE id=?`, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	u.Enrolled = true
@@ -88,7 +88,7 @@ func TestTokenVerifierRotationRevocationExpiryAndDisable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var verifier []byte
-	if err := s.db.QueryRowContext(t.Context(), `SELECT verifier FROM management_credentials WHERE id=?`, token.ID).Scan(&verifier); err != nil {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_credentials WHERE id=?`, token.ID).Scan(&verifier); err != nil {
 		t.Fatal(err)
 	}
 	expected := sha256.Sum256([]byte(token.Secret))
@@ -120,7 +120,7 @@ func TestTokenVerifierRotationRevocationExpiryAndDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=? WHERE id=?`, time.Now().Add(-time.Second).Unix(), token.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=? WHERE id=?`, time.Now().Add(-time.Second).Unix(), token.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Authenticate(t.Context(), token.Secret, "token"); !errors.Is(err, ErrUnauthorized) {
@@ -176,7 +176,7 @@ func TestResetInvalidatesAllCredentialKindsAndBoundsAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, err := s.db.BeginTx(t.Context(), nil)
+	tx, err := s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestResetInvalidatesAllCredentialKindsAndBoundsAudit(t *testing.T) {
 	if err != nil || u.Enrolled {
 		t.Fatalf("old password record survived reset: %+v, %v", u, err)
 	}
-	tx, err = s.db.BeginTx(t.Context(), nil)
+	tx, err = s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

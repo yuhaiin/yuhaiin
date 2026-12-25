@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
-	"github.com/yuhaiin/sessionnet"
 	"net/netip"
 	"strings"
 	"testing"
 
+	"github.com/yuhaiin/sessionnet"
 	gossh "golang.org/x/crypto/ssh"
 )
 
@@ -34,7 +34,7 @@ func testConfig(t *testing.T) Config {
 	return Config{
 		Listen: "127.0.0.1:0", HostKey: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})),
 		Username: "alice", AuthorizedKey: string(gossh.MarshalAuthorizedKey(key)),
-		UID: 65534, GID: 65534, AllowUnsafeShell: true,
+		NamespaceMode: NamespaceModeRootful, UID: 65534, GID: 65534, AllowUnsafeShell: true,
 	}
 }
 
@@ -58,6 +58,7 @@ func TestValidate(t *testing.T) {
 		{"unsafe disabled", func(c *Config) { c.AllowUnsafeShell = false }, "allowUnsafeShell"},
 		{"root uid", func(c *Config) { c.UID = 0 }, "non-root"},
 		{"root gid", func(c *Config) { c.GID = 0 }, "non-root"},
+		{"unknown mode", func(c *Config) { c.NamespaceMode = "auto" }, "namespaceMode"},
 		{"relative shell", func(c *Config) { c.Shell = "sh" }, "absolute"},
 		{"invalid timezone", func(c *Config) { c.Timezone = "Mars/Olympus" }, "timezone"},
 		{"relative timezone path", func(c *Config) { c.Timezone = "../etc/passwd" }, "timezone"},
@@ -78,6 +79,29 @@ func TestValidate(t *testing.T) {
 				t.Fatalf("validation got %v, expected substring %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateNamespaceMode(t *testing.T) {
+	c := testConfig(t)
+	c.NamespaceMode, c.UID, c.GID = "", 0, 0
+	if _, _, err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if c.NamespaceMode != NamespaceModeRootless || c.sessionMode() != sessionnet.ModeRootless {
+		t.Fatalf("saved inbounds without a mode must be rootless: %q", c.NamespaceMode)
+	}
+	own, err := defaultIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.UID != own.UID || c.GID != own.GID {
+		t.Fatalf("rootless default IDs %d:%d, want the Yuhaiin user %d:%d", c.UID, c.GID, own.UID, own.GID)
+	}
+	c = testConfig(t)
+	c.NamespaceMode, c.UID = NamespaceModeRootful, 0
+	if _, _, err := c.validate(); err == nil {
+		t.Fatal("rootful mode must require an explicit non-root UID")
 	}
 }
 
@@ -103,5 +127,27 @@ func TestResolveAddresses(t *testing.T) {
 	c.FakeIPRanges[0] = netip.MustParsePrefix("198.18.0.0/16")
 	if _, err = c.resolveAddresses(); err == nil {
 		t.Fatal("expected legacy address collision to be rejected")
+	}
+}
+
+func TestValidateParentNamespaceOverride(t *testing.T) {
+	zero := uint32(0)
+	c := testConfig(t)
+	c.NamespaceMode, c.UID, c.GID, c.ParentUID, c.ParentGID = NamespaceModeRootless, 1009, 1009, &zero, &zero
+	if _, _, err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if cred := c.credential(); cred.UID != 1009 || cred.GID != 1009 || *cred.ParentUID != 0 || *cred.ParentGID != 0 {
+		t.Fatalf("the target identity and the parent IDs must stay separate: %+v", cred)
+	}
+	c = testConfig(t)
+	c.NamespaceMode, c.UID, c.GID, c.ParentUID = NamespaceModeRootless, 0, 1009, &zero
+	if _, _, err := c.validate(); err == nil || !strings.Contains(err.Error(), "explicitly") {
+		t.Fatalf("an override needs an explicit target UID: %v", err)
+	}
+	c = testConfig(t)
+	c.NamespaceMode, c.UID, c.GID, c.ParentGID = NamespaceModeRootful, 1009, 1009, &zero
+	if _, _, err := c.validate(); err == nil || !strings.Contains(err.Error(), "rootless") {
+		t.Fatalf("rootful mode must refuse parent overrides: %v", err)
 	}
 }

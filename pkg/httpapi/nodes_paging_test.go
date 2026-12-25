@@ -33,7 +33,7 @@ func TestV2NodePagingDoesNotReadOtherPagesOrGroups(t *testing.T) {
 		}
 	}
 	// Invalid contract data on an unrequested page makes an eager full read fail.
-	if _, err := db.DB().ExecContext(t.Context(), `UPDATE nodes_v2 SET data_json = '{"id":5}' WHERE id = 'node-100'`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `UPDATE nodes_v2 SET data_json = '{"id":5}' WHERE id = 'node-100'`); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

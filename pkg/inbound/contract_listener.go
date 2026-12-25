@@ -22,6 +22,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/mixed"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/mock"
 	ymux "github.com/Asutorufa/yuhaiin/pkg/net/proxy/mux"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
 	yproxy "github.com/Asutorufa/yuhaiin/pkg/net/proxy/proxy"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/quic"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/reality"
@@ -41,10 +42,34 @@ import (
 )
 
 func listenContract(config contract.Inbound, handler netapi.Handler, ranges [2]netip.Prefix, providers ...proxyauth.Provider) (result netapi.Accepter, resultErr error) {
-	var provider proxyauth.Provider
+	var deps listenDeps
 	if len(providers) > 0 {
-		provider = providers[0]
+		deps.provider = providers[0]
 	}
+	return listenContractWith(config, handler, ranges, deps)
+}
+
+// listenDeps carries the runtime services some listeners need.
+type listenDeps struct {
+	provider           proxyauth.Provider
+	hostLoopbackDialer processnet.HostLoopbackDialer
+}
+
+// sshHostLoopbackMappings returns the enabled, validated mappings of an SSH
+// inbound; disabled forwarding yields none.
+func sshHostLoopbackMappings(p *contract.SSHProtocol) []processnet.HostLoopbackMapping {
+	if p.HostLoopback == nil || !p.HostLoopback.Enabled {
+		return nil
+	}
+	out := make([]processnet.HostLoopbackMapping, len(p.HostLoopback.Mappings))
+	for i, m := range p.HostLoopback.Mappings {
+		out[i] = processnet.HostLoopbackMapping{Network: m.Protocol, Session: m.Session(), Host: m.Host()}
+	}
+	return out
+}
+
+func listenContractWith(config contract.Inbound, handler netapi.Handler, ranges [2]netip.Prefix, deps listenDeps) (result netapi.Accepter, resultErr error) {
+	provider := deps.provider
 	var verifier func(string) proxyauth.Verifier
 	var scope *proxyauth.Scope
 	if err := config.Validate(); err != nil {
@@ -98,15 +123,18 @@ func listenContract(config contract.Inbound, handler netapi.Handler, ranges [2]n
 		}
 		p := config.Protocol.SSH
 		return sshserver.NewServer(sshserver.Config{
-			Listen: config.Network.TCPUDP.Host, InboundID: config.ID, CgroupRoot: p.CgroupRoot, HostKey: p.HostKey,
+			Listen: config.Network.TCPUDP.Host, InboundID: config.ID, NamespaceMode: p.NamespaceMode,
+			CgroupRoot: p.CgroupRoot, HostKey: p.HostKey,
 			Username: p.Username, AuthorizedKey: p.AuthorizedKey,
-			UID: p.UID, GID: p.GID, Shell: p.Shell, Timezone: p.Timezone, MTU: p.MTU,
+			UID: p.UID, GID: p.GID, ParentUID: p.ParentNamespaceUID, ParentGID: p.ParentNamespaceGID, Shell: p.Shell, Timezone: p.Timezone, MTU: p.MTU,
 			SFTPReadOnlyPaths: p.SFTPReadOnlyPaths,
 			GatewayIPv4:       p.GatewayIPv4, SessionIPv4: p.SessionIPv4,
 			GatewayIPv6: p.GatewayIPv6, SessionIPv6: p.SessionIPv6,
 			FakeIPRanges: ranges,
 			IPv6:         p.IPv6, MaxSessions: p.MaxSessions,
 			AllowUnsafeShell: p.AllowUnsafeShell,
+			HostLoopback:     sshHostLoopbackMappings(p), HostLoopbackDialer: deps.hostLoopbackDialer,
+			PQMode: p.PQMode,
 		}, handler)
 	}
 	switch config.Protocol.Type {
@@ -310,11 +338,13 @@ func contractTransport(config contract.Transport, lis netapi.Listener) (netapi.L
 			}
 		}
 		return ytls.NewTlsAutoServer(ytls.TlsAutoServerConfig{
-			CACert:      tlsAuto.CACertBase64,
-			CAKey:       tlsAuto.CAKeyBase64,
-			NextProtos:  tlsAuto.NextProtos,
-			ServerNames: tlsAuto.ServerNames,
-			ECH:         ech,
+			CACert:        tlsAuto.CACertBase64,
+			CAKey:         tlsAuto.CAKeyBase64,
+			AdditionalCAs: tlsAutoAdditionalCAs(tlsAuto.CAs),
+			NextProtos:    tlsAuto.NextProtos,
+			ServerNames:   tlsAuto.ServerNames,
+			PQMode:        tlsAuto.PQMode,
+			ECH:           ech,
 		}, lis)
 	case contract.TransportHTTPMock:
 		return mock.NewServer(mock.ServerConfig{}, lis)
@@ -399,9 +429,21 @@ func contractProtocol(config contract.Protocol, lis netapi.Listener, handler net
 	}
 }
 
+func tlsAutoAdditionalCAs(cas []contract.TLSAutoCA) []ytls.TlsAutoCA {
+	if len(cas) == 0 {
+		return nil
+	}
+	out := make([]ytls.TlsAutoCA, 0, len(cas))
+	for _, ca := range cas {
+		out = append(out, ytls.TlsAutoCA{CACert: ca.CACertBase64, CAKey: ca.CAKeyBase64})
+	}
+	return out
+}
+
 func serverTLSConfig(config contract.ServerTLSConfig) ytls.ServerConfig {
 	out := ytls.ServerConfig{
 		NextProtos:            append([]string(nil), config.NextProtos...),
+		PQMode:                config.PQMode,
 		Certificates:          make([]ytls.CertificateConfig, 0, len(config.Certificates)),
 		ServerNameCertificate: make(map[string]ytls.CertificateConfig, len(config.ServerNameCertificate)),
 	}
@@ -497,7 +539,7 @@ func listenHysteria2(config contract.Inbound, handler netapi.Handler, verifiers 
 			if len(auto.ServerNames) == 0 {
 				return nil, errors.New("hysteria2 TLS-auto requires serverNames")
 			}
-			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, ServerNames: auto.ServerNames}
+			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, AdditionalCAs: tlsAutoAdditionalCAs(auto.CAs), ServerNames: auto.ServerNames, PQMode: auto.PQMode}
 			if auto.ECH != nil {
 				options.ECH = ytls.TlsAutoECH{Enable: auto.ECH.Enabled, Config: auto.ECH.ConfigBase64, PrivateKey: auto.ECH.PrivateKeyBase64}
 			}

@@ -61,7 +61,7 @@ func (r *NodeRuntime) Speed(ctx context.Context, id string, request contract.Spe
 	db := r.sqlite.DB()
 	r.mu.Unlock()
 	reservation := request.MaxBytes + contract.SpeedTransportAllowance
-	result, err := db.ExecContext(ctx, `INSERT INTO node_speed_budget(id,day,reserved_bytes,accounting_version) VALUES(1,?,?,2)
+	result, err := db.Write().ExecContext(ctx, `INSERT INTO node_speed_budget(id,day,reserved_bytes,accounting_version) VALUES(1,?,?,2)
 	 ON CONFLICT(id) DO UPDATE SET day=excluded.day,
 	 reserved_bytes=CASE WHEN day=excluded.day THEN reserved_bytes+excluded.reserved_bytes ELSE excluded.reserved_bytes END,accounting_version=2
 	 WHERE NOT (day=excluded.day AND accounting_version<2 AND reserved_bytes>0)

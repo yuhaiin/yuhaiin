@@ -2,7 +2,6 @@ package yuhaiin
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -10,10 +9,11 @@ import (
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/migrate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/platformvpn"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func testStateDB(t *testing.T) *sql.DB {
+func testStateDB(t *testing.T) *sqldb.DB {
 	t.Helper()
 	state := migrate.NewStateDB(filepath.Join(t.TempDir(), "state.db"))
 	t.Cleanup(func() { _ = state.Close() })
@@ -29,7 +29,7 @@ func testStateDB(t *testing.T) *sql.DB {
 
 // legacyV1ConfigureTUN reproduces what the v1 Android APK writes on every VPN
 // start, so the migration and rollback contract can be tested.
-func legacyV1ConfigureTUN(ctx context.Context, db *sql.DB, fd int, cc string) error {
+func legacyV1ConfigureTUN(ctx context.Context, db *sqldb.DB, fd int, cc string) error {
 	store := plainstore.NewInboundStore(db)
 	return store.Save(ctx, contractinbound.Inbound{ID: "tun", Name: "tun", Enabled: true,
 		Network: contractinbound.NewTypedNetwork(contractinbound.EmptyNetwork{}),
@@ -39,7 +39,7 @@ func legacyV1ConfigureTUN(ctx context.Context, db *sql.DB, fd int, cc string) er
 		})}, 0)
 }
 
-func androidTunOf(t *testing.T, db *sql.DB) contractinbound.Inbound {
+func androidTunOf(t *testing.T, db *sqldb.DB) contractinbound.Inbound {
 	t.Helper()
 	list, err := plainstore.NewInboundStore(db).List(t.Context())
 	if err != nil {

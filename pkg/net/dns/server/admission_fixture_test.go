@@ -29,10 +29,11 @@ func admissionQuery(tb testing.TB, name string) []byte {
 	tb.Helper()
 	q := netapi.NewDNSMsg(netapi.DNSQuestion{Name: name, Qtype: dns.TypeA, Qclass: dns.ClassINET})
 	q.Response = false
-	if err := q.Pack(); err != nil {
+	wire, err := netapi.PackDNSWire(q)
+	if err != nil {
 		tb.Fatal(err)
 	}
-	return q.Data
+	return wire
 }
 func admissionEnqueue(tb testing.TB, agent *dnsServer, ctx context.Context, query []byte) <-chan error {
 	tb.Helper()

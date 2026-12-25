@@ -17,8 +17,7 @@ import (
 func TestClientRoundTripV2Wire(t *testing.T) {
 	resolver := NewClient(Config{Subnet: netip.MustParsePrefix("192.0.2.0/24")}, TransportFunc(func(_ context.Context, req *Request) (*dns.Msg, error) {
 		var query dns.Msg
-		query.Data = append(query.Data, req.Bytes()...)
-		if err := query.Unpack(); err != nil {
+		if err := netapi.UnpackDNSWire(&query, req.Bytes()); err != nil {
 			return nil, err
 		}
 		if query.UDPSize != 8192 || len(query.Pseudo) != 1 {

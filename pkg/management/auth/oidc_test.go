@@ -269,7 +269,7 @@ func TestOIDCConfigurationRevisionRevokesSessionsAndPendingCompletions(t *testin
 	}
 	local := testSession(t, s, admin)
 	oidcSession := testSession(t, s, admin)
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_credentials SET auth_method=? WHERE id=?`, config.Provider, oidcSession.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_credentials SET auth_method=? WHERE id=?`, config.Provider, oidcSession.ID); err != nil {
 		t.Fatal(err)
 	}
 	config.Name = "Renamed enterprise"
@@ -413,7 +413,7 @@ func TestOIDCSecretsAndAuditFailurePreserveProviderConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_oidc_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_oidc_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	next := current

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 var (
@@ -21,14 +22,14 @@ var (
 
 const MaxResources = 64
 
-type Store struct{ db *sql.DB }
+type Store struct{ db *sqldb.DB }
 
-func New(db *sql.DB) *Store { return &Store{db} }
+func New(db *sqldb.DB) *Store { return &Store{db} }
 
 func (s *Store) Get(ctx context.Context, id string) (contract.Resource, error) {
 	var r contract.Resource
 	var config, status []byte
-	err := s.db.QueryRowContext(ctx, `SELECT revision,config_json,status_json FROM managed_certificates WHERE id=?`, id).Scan(&r.Revision, &config, &status)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT revision,config_json,status_json FROM managed_certificates WHERE id=?`, id).Scan(&r.Revision, &config, &status)
 	if err != nil {
 		return r, err
 	}
@@ -43,7 +44,7 @@ func (s *Store) Get(ctx context.Context, id string) (contract.Resource, error) {
 }
 
 func (s *Store) List(ctx context.Context) ([]contract.Resource, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM managed_certificates ORDER BY id LIMIT ?`, MaxResources+1)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT id FROM managed_certificates ORDER BY id LIMIT ?`, MaxResources+1)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,7 @@ func (s *Store) Save(ctx context.Context, c contract.Config, revision uint64) (c
 	if err != nil {
 		return contract.Resource{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return contract.Resource{}, err
 	}
@@ -182,7 +183,7 @@ func changed(result sql.Result, err error) error {
 }
 
 func (s *Store) References(ctx context.Context, id string) ([]contract.Reference, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind,owner_id,owner_name FROM certificate_references WHERE certificate_id=? ORDER BY kind,owner_id`, id)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT kind,owner_id,owner_name FROM certificate_references WHERE certificate_id=? ORDER BY kind,owner_id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +217,7 @@ func ReplaceReferences(ctx context.Context, tx *sql.Tx, kind, id, name string, c
 }
 
 func (s *Store) Delete(ctx context.Context, id string, revision uint64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -238,7 +239,7 @@ func (s *Store) Delete(ctx context.Context, id string, revision uint64) error {
 func (s *Store) Material(ctx context.Context, id string) (Material, error) {
 	var m Material
 	var key []byte
-	err := s.db.QueryRowContext(ctx, `SELECT certificate_pem,private_key_pem FROM managed_certificate_material WHERE certificate_id=?`, id).Scan(&m.CertificatePEM, &key)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT certificate_pem,private_key_pem FROM managed_certificate_material WHERE certificate_id=?`, id).Scan(&m.CertificatePEM, &key)
 	m.PrivateKey = NewSecret(key)
 	return m, err
 }
@@ -249,7 +250,7 @@ func (s *Store) Acquire(ctx context.Context, id string, revision uint64, owner s
 	if !contract.ValidID(owner) || ttl <= 0 || ttl > 15*time.Minute {
 		return false, errors.New("invalid certificate issuance lease")
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE managed_certificates SET lease_owner=?,lease_until=?,status_json=json_set(status_json,'$.state','issuing','$.lastAttempt',?,'$.nextAttempt',?) WHERE id=? AND revision=? AND lease_until<=?`, owner, now.Add(ttl).UnixMilli(), now.UTC().Format(time.RFC3339Nano), now.Add(ttl).UTC().Format(time.RFC3339Nano), id, revision, now.UnixMilli())
+	result, err := s.db.Write().ExecContext(ctx, `UPDATE managed_certificates SET lease_owner=?,lease_until=?,status_json=json_set(status_json,'$.state','issuing','$.lastAttempt',?,'$.nextAttempt',?) WHERE id=? AND revision=? AND lease_until<=?`, owner, now.Add(ttl).UnixMilli(), now.UTC().Format(time.RFC3339Nano), now.Add(ttl).UTC().Format(time.RFC3339Nano), id, revision, now.UnixMilli())
 	if err != nil {
 		return false, err
 	}
@@ -267,7 +268,7 @@ func (s *Store) Complete(ctx context.Context, id string, revision uint64, owner 
 	if material != nil && (len(material.CertificatePEM) == 0 || len(material.CertificatePEM) > 256<<10 || material.PrivateKey.Empty() || len(material.PrivateKey.value) > 32<<10) {
 		return errors.New("invalid certificate material bounds")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

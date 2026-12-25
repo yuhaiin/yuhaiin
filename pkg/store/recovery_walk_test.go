@@ -39,7 +39,7 @@ func TestRecoveryWalkReportsUnsupportedResources(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = db.Close() })
 		for _, item := range rows {
-			if _, err := db.DB().ExecContext(t.Context(), insert, item.id, item.id, item.enabled, item.data); err != nil {
+			if _, err := db.DB().Write().ExecContext(t.Context(), insert, item.id, item.id, item.enabled, item.data); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 const secretAccessHeader = "X-Yuhaiin-Secret-Access"
 
 func (s *Store) authorizeSecretRetrieval(ctx context.Context, actor Principal, resource string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -63,9 +64,17 @@ func (s *Server) secretCapabilities(w http.ResponseWriter, r *http.Request, patt
 	}
 	return secret.WithCapabilities(r.Context(), secret.Capabilities{Security: p.Allows(SecurityWrite), Manage: p.Allows(SecretsManage), Reveal: reveal == "reveal", Execute: p.Allows(SystemExecute), BeforeChange: func(ctx context.Context, change secret.Change) error {
 		return s.Store.authorizeSensitiveChange(ctx, p, change)
+	}, AuthorizeRetrieval: func(ctx context.Context, resource string) error {
+		// The same audited check as raw HTTP log and profile retrieval,
+		// applied by the operation itself whatever the transport.
+		err := s.Store.authorizeSecretRetrieval(ctx, p, resource)
+		if err != nil && !errors.Is(err, ErrForbidden) {
+			return errors.Join(secret.ErrAudit, err)
+		}
+		return err
 	}, Revalidate: func(ctx context.Context) (secret.Capabilities, error) {
 		proof, kind := credentials(r)
-		current, err := s.Store.Authenticate(ctx, proof, kind)
+		current, err := s.authenticate(ctx, r.URL.Path, proof, kind)
 		if err != nil || !current.Allows(s.Permissions[pattern]) {
 			return secret.Capabilities{}, ErrForbidden
 		}
@@ -81,7 +90,7 @@ func rawSecretAccess(r *http.Request, pattern string) bool {
 // This is durable intent, never a claim that the separate configuration commit
 // succeeded. Unified configuration history supplies final commit outcomes.
 func (s *Store) authorizeSensitiveChange(ctx context.Context, actor Principal, change secret.Change) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

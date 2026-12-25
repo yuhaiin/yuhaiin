@@ -2,7 +2,6 @@ package yuhaiin
 
 import (
 	"context"
-	"database/sql"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/platformvpn"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
@@ -215,7 +215,7 @@ func androidTunProtocol(base contractinbound.TunProtocol) contractinbound.TunPro
 //
 // A v1 APK installed over this data rewrites the inbound again on its next
 // VPN start, so this migration is rollback safe.
-func ensureAndroidTUNInbound(ctx context.Context, db *sql.DB) error {
+func ensureAndroidTUNInbound(ctx context.Context, db *sqldb.DB) error {
 	store := plainstore.NewInboundStore(db)
 	inbounds, err := store.List(ctx)
 	if err != nil {

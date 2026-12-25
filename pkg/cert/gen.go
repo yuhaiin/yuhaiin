@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -140,13 +142,28 @@ func (s *ServerCert) TlsCert() (tls.Certificate, error) {
 }
 
 func (c *Ca) GenerateServerCert(hosts ...string) (*ServerCert, error) {
-	return c.GenerateServerCertWithAlgorithm(c.Cert.PublicKeyAlgorithm, hosts...)
+	return c.GenerateServerCertWithKeyAlgorithm(DetectKeyAlgorithm(c.Cert.PublicKey), hosts...)
 }
 
 // GenerateServerCertWithAlgorithm selects the leaf key independently of the CA.
 // This allows TLS peers with restricted signature schemes to use a persisted CA.
 func (c *Ca) GenerateServerCertWithAlgorithm(algorithm x509.PublicKeyAlgorithm, hosts ...string) (*ServerCert, error) {
-	algo := GetAlgorithmsByPublicKeyAlgorithm(algorithm)
+	keyAlgo := keyAlgorithmFromX509(algorithm, c.Cert.PublicKey)
+	return c.GenerateServerCertWithKeyAlgorithm(keyAlgo, hosts...)
+}
+
+// GenerateServerCertWithKeyAlgorithm selects the leaf key by named algorithm
+// (e.g. "ecdsa", "ed25519", "rsa", "mldsa44", "mldsa65", "mldsa87").
+func (c *Ca) GenerateServerCertWithKeyAlgorithm(keyAlgorithm string, hosts ...string) (*ServerCert, error) {
+	normalized, err := NormalizeKeyAlgorithm(keyAlgorithm)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == "" {
+		normalized = DetectKeyAlgorithm(c.Cert.PublicKey)
+	}
+	algo := GetAlgorithmByName(normalized)
+	algorithm := algo.PublicKeyAlgorithm
 	// check http://itdoc.hitachi.co.jp/manuals/3021/30213D1130/D110071.HTM
 	// privateKeyType = "PRIVATE KEY"
 
@@ -214,7 +231,17 @@ func (c *Ca) GenerateServerCertWithAlgorithm(algorithm x509.PublicKeyAlgorithm, 
 	}, nil
 }
 
+const (
+	KeyAlgorithmECDSA   = "ecdsa"
+	KeyAlgorithmEd25519 = "ed25519"
+	KeyAlgorithmRSA     = "rsa"
+	KeyAlgorithmMLDSA44 = "mldsa44"
+	KeyAlgorithmMLDSA65 = "mldsa65"
+	KeyAlgorithmMLDSA87 = "mldsa87"
+)
+
 type Algorithm struct {
+	Name               string
 	GenerateKey        func() (crypto.Signer, error)
 	SignatureAlgorithm x509.SignatureAlgorithm
 	PublicKeyAlgorithm x509.PublicKeyAlgorithm
@@ -222,6 +249,7 @@ type Algorithm struct {
 
 var algorithms = []Algorithm{
 	{
+		Name:               KeyAlgorithmEd25519,
 		SignatureAlgorithm: x509.PureEd25519,
 		PublicKeyAlgorithm: x509.Ed25519,
 		GenerateKey: func() (crypto.Signer, error) {
@@ -230,6 +258,7 @@ var algorithms = []Algorithm{
 		},
 	},
 	{
+		Name:               KeyAlgorithmECDSA,
 		SignatureAlgorithm: x509.ECDSAWithSHA256,
 		PublicKeyAlgorithm: x509.ECDSA,
 		GenerateKey: func() (crypto.Signer, error) {
@@ -237,12 +266,117 @@ var algorithms = []Algorithm{
 		},
 	},
 	{
+		Name:               KeyAlgorithmRSA,
 		SignatureAlgorithm: x509.SHA256WithRSA,
 		PublicKeyAlgorithm: x509.RSA,
 		GenerateKey: func() (crypto.Signer, error) {
 			return rsa.GenerateKey(rand.Reader, 2048)
 		},
 	},
+	{
+		Name:               KeyAlgorithmMLDSA44,
+		SignatureAlgorithm: x509.MLDSA44,
+		PublicKeyAlgorithm: x509.MLDSA,
+		GenerateKey: func() (crypto.Signer, error) {
+			return mldsa.GenerateKey(mldsa.MLDSA44())
+		},
+	},
+	{
+		Name:               KeyAlgorithmMLDSA65,
+		SignatureAlgorithm: x509.MLDSA65,
+		PublicKeyAlgorithm: x509.MLDSA,
+		GenerateKey: func() (crypto.Signer, error) {
+			return mldsa.GenerateKey(mldsa.MLDSA65())
+		},
+	},
+	{
+		Name:               KeyAlgorithmMLDSA87,
+		SignatureAlgorithm: x509.MLDSA87,
+		PublicKeyAlgorithm: x509.MLDSA,
+		GenerateKey: func() (crypto.Signer, error) {
+			return mldsa.GenerateKey(mldsa.MLDSA87())
+		},
+	},
+}
+
+func NormalizeKeyAlgorithm(algo string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(algo)) {
+	case "":
+		return "", nil
+	case KeyAlgorithmECDSA, "ecdsa-p256", "p256":
+		return KeyAlgorithmECDSA, nil
+	case KeyAlgorithmEd25519:
+		return KeyAlgorithmEd25519, nil
+	case KeyAlgorithmRSA, "rsa2048", "rsa-2048":
+		return KeyAlgorithmRSA, nil
+	case KeyAlgorithmMLDSA44, "ml-dsa-44":
+		return KeyAlgorithmMLDSA44, nil
+	case KeyAlgorithmMLDSA65, "ml-dsa-65", "mldsa":
+		return KeyAlgorithmMLDSA65, nil
+	case KeyAlgorithmMLDSA87, "ml-dsa-87":
+		return KeyAlgorithmMLDSA87, nil
+	default:
+		return "", fmt.Errorf("unsupported certificate key algorithm %q", algo)
+	}
+}
+
+func DetectKeyAlgorithm(pub crypto.PublicKey) string {
+	switch k := pub.(type) {
+	case *mldsa.PublicKey:
+		switch k.Parameters() {
+		case mldsa.MLDSA44():
+			return KeyAlgorithmMLDSA44
+		case mldsa.MLDSA87():
+			return KeyAlgorithmMLDSA87
+		default:
+			return KeyAlgorithmMLDSA65
+		}
+	case *ecdsa.PublicKey:
+		return KeyAlgorithmECDSA
+	case ed25519.PublicKey:
+		return KeyAlgorithmEd25519
+	case *rsa.PublicKey:
+		return KeyAlgorithmRSA
+	default:
+		return KeyAlgorithmECDSA
+	}
+}
+
+func keyAlgorithmFromX509(algo x509.PublicKeyAlgorithm, caPub crypto.PublicKey) string {
+	switch algo {
+	case x509.RSA:
+		return KeyAlgorithmRSA
+	case x509.ECDSA:
+		return KeyAlgorithmECDSA
+	case x509.Ed25519:
+		return KeyAlgorithmEd25519
+	case x509.MLDSA:
+		if caAlgo := DetectKeyAlgorithm(caPub); strings.HasPrefix(caAlgo, "mldsa") {
+			return caAlgo
+		}
+		return KeyAlgorithmMLDSA65
+	default:
+		return DetectKeyAlgorithm(caPub)
+	}
+}
+
+func GetAlgorithmByName(name string) Algorithm {
+	switch name {
+	case KeyAlgorithmRSA:
+		return algorithms[2]
+	case KeyAlgorithmECDSA:
+		return algorithms[1]
+	case KeyAlgorithmEd25519:
+		return algorithms[0]
+	case KeyAlgorithmMLDSA44:
+		return algorithms[3]
+	case KeyAlgorithmMLDSA65:
+		return algorithms[4]
+	case KeyAlgorithmMLDSA87:
+		return algorithms[5]
+	default:
+		return algorithms[1]
+	}
 }
 
 func GetAlgorithmsByPublicKeyAlgorithm(algo x509.PublicKeyAlgorithm) Algorithm {
@@ -253,14 +387,32 @@ func GetAlgorithmsByPublicKeyAlgorithm(algo x509.PublicKeyAlgorithm) Algorithm {
 		return algorithms[1]
 	case x509.Ed25519:
 		return algorithms[0]
+	case x509.MLDSA:
+		return algorithms[4]
 	default:
 		return algorithms[0]
 	}
 }
 
-// GenerateCa creates a named local authority. It never impersonates a public CA.
+// GenerateCa creates a named local authority using ECDSA P-256.
+// It never impersonates a public CA.
 func GenerateCa() (*Ca, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return GenerateCaWithAlgorithm(KeyAlgorithmECDSA)
+}
+
+// GenerateCaWithAlgorithm creates a named local authority with the requested
+// key algorithm ("ecdsa", "ed25519", "rsa", "mldsa44", "mldsa65", "mldsa87").
+// An empty algorithm defaults to ECDSA P-256 for backward compatibility.
+func GenerateCaWithAlgorithm(algorithm string) (*Ca, error) {
+	normalized, err := NormalizeKeyAlgorithm(algorithm)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == "" {
+		normalized = KeyAlgorithmECDSA
+	}
+	algo := GetAlgorithmByName(normalized)
+	key, err := algo.GenerateKey()
 	if err != nil {
 		return nil, err
 	}

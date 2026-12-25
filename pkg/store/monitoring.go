@@ -7,14 +7,15 @@ import (
 	"errors"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
-type MonitoringStore struct{ db *sql.DB }
+type MonitoringStore struct{ db *sqldb.DB }
 
-func NewMonitoringStore(db *sql.DB) *MonitoringStore { return &MonitoringStore{db} }
+func NewMonitoringStore(db *sqldb.DB) *MonitoringStore { return &MonitoringStore{db} }
 func (s *MonitoringStore) Get(ctx context.Context) (contract.MonitoringConfig, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT data_json FROM node_monitoring_settings WHERE id=1`).Scan(&raw)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT data_json FROM node_monitoring_settings WHERE id=1`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contract.MonitoringConfig{}.Effective(), nil
 	}
@@ -32,7 +33,7 @@ func (s *MonitoringStore) Save(ctx context.Context, c contract.MonitoringConfig)
 		return err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -25,16 +25,16 @@ func TestOpenBootstrapsEmptyDatabase(t *testing.T) {
 		t.Fatalf("state.db was not created: %v", err)
 	}
 
-	if got := queryInt(t, store.DB(), `PRAGMA foreign_keys`); got != 1 {
+	if got := queryInt(t, store.DB().Write(), `PRAGMA foreign_keys`); got != 1 {
 		t.Fatalf("foreign_keys pragma = %d, want 1", got)
 	}
-	if got := queryString(t, store.DB(), `PRAGMA locking_mode`); got != sqliteExpectedLockingMode {
+	if got := queryString(t, store.DB().Write(), `PRAGMA locking_mode`); got != sqliteExpectedLockingMode {
 		t.Fatalf("locking_mode pragma = %q, want %q", got, sqliteExpectedLockingMode)
 	}
-	if got := queryInt(t, store.DB(), `PRAGMA synchronous`); got != sqliteExpectedSynchronous {
+	if got := queryInt(t, store.DB().Write(), `PRAGMA synchronous`); got != sqliteExpectedSynchronous {
 		t.Fatalf("synchronous pragma = %d, want %d", got, sqliteExpectedSynchronous)
 	}
-	if got := queryInt(t, store.DB(), `PRAGMA busy_timeout`); got != sqliteExpectedBusyTimeout {
+	if got := queryInt(t, store.DB().Write(), `PRAGMA busy_timeout`); got != sqliteExpectedBusyTimeout {
 		t.Fatalf("busy_timeout pragma = %d, want %d", got, sqliteExpectedBusyTimeout)
 	}
 
@@ -51,7 +51,8 @@ func TestOpenBootstrapsEmptyDatabase(t *testing.T) {
 		"nodes_fts",
 		"node_tags",
 		"subscriptions",
-		"publishes",
+		"share_feeds",
+		"share_feed_access",
 		"route_settings",
 		"route_rules",
 		"route_lists",
@@ -81,17 +82,19 @@ func TestOpenBootstrapsEmptyDatabase(t *testing.T) {
 		"user_usage_totals",
 		"user_usage_buckets",
 		"user_usage_audit",
+		"dns_query_history",
+		"dns_query_history_settings",
 	} {
-		if !schemaObjectExists(t, store.DB(), name) {
+		if !schemaObjectExists(t, store.DB().Write(), name) {
 			t.Fatalf("schema object %q was not created", name)
 		}
 	}
 
-	if got := queryString(t, store.DB(), `SELECT value FROM metadata WHERE key = 'schema_version'`); got != "25" {
-		t.Fatalf("metadata schema_version = %q, want 25", got)
+	if got := queryString(t, store.DB().Write(), `SELECT value FROM metadata WHERE key = 'schema_version'`); got != "28" {
+		t.Fatalf("metadata schema_version = %q, want 28", got)
 	}
 
-	if got := queryInt(t, store.DB(), `SELECT COUNT(*) FROM migrate`); got != int64(len(migrations)) {
+	if got := queryInt(t, store.DB().Write(), `SELECT COUNT(*) FROM migrate`); got != int64(len(migrations)) {
 		t.Fatalf("migrate row count = %d, want %d", got, len(migrations))
 	}
 }
@@ -137,7 +140,7 @@ func TestTelemetryMigrationNormalizesSourceValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	rows, err := store.DB().QueryContext(ctx, `
+	rows, err := store.DB().Read().QueryContext(ctx, `
 		SELECT v.value
 		FROM traffic_dimension_hourly h
 		JOIN telemetry_dimension_values v ON v.id = h.value_id
@@ -183,7 +186,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	}
 	defer func() { _ = second.Close() }()
 
-	if got := queryInt(t, second.DB(), `SELECT COUNT(*) FROM migrate WHERE version = 1`); got != 1 {
+	if got := queryInt(t, second.DB().Write(), `SELECT COUNT(*) FROM migrate WHERE version = 1`); got != 1 {
 		t.Fatalf("migration version 1 count = %d, want 1", got)
 	}
 }
@@ -202,7 +205,7 @@ func TestOpenSharesDatabasePerPath(t *testing.T) {
 	}
 
 	if first.DB() != second.DB() {
-		t.Fatal("expected opens for the same path to share one *sql.DB")
+		t.Fatal("expected opens for the same path to share one *sqldb.DB")
 	}
 
 	key, err := canonicalPath(path)
@@ -220,7 +223,7 @@ func TestOpenSharesDatabasePerPath(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatalf("first close failed: %v", err)
 	}
-	if got := queryInt(t, second.DB(), `SELECT COUNT(*) FROM migrate`); got == 0 {
+	if got := queryInt(t, second.DB().Write(), `SELECT COUNT(*) FROM migrate`); got == 0 {
 		t.Fatal("second handle stopped working after closing first handle")
 	}
 

@@ -23,7 +23,7 @@ const usageUpdate = `inbound_name=excluded.inbound_name,node_name=excluded.node_
  last_seen=MAX(last_seen,excluded.last_seen)`
 
 func (r *UserUsage) recoverSessions(ctx context.Context) error {
-	_, err := r.db.ExecContext(ctx, `UPDATE user_usage_audit SET result='interrupted',
+	_, err := r.db.Write().ExecContext(ctx, `UPDATE user_usage_audit SET result='interrupted',
  data_json=json_set(data_json,'$.result','interrupted','$.reason','process_restarted','$.endedAt',checkpoint_at)
  WHERE result='active'`)
 	return err
@@ -86,7 +86,7 @@ func (r *UserUsage) setPersistenceError(failed bool) {
 }
 
 func (r *UserUsage) persistUsage(ctx context.Context, batch *usageBatch) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := r.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -204,7 +204,7 @@ func (r *UserUsage) persistUsage(ctx context.Context, batch *usageBatch) error {
 }
 
 func (r *UserUsage) maintainUsage(ctx context.Context, o UsageOptions, now time.Time) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := r.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (r *UserUsage) SetOptions(ctx context.Context, options UsageOptions) error 
 	}
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
-	if _, err := r.db.ExecContext(ctx, `INSERT INTO user_usage_settings(id,options_json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET options_json=excluded.options_json`, string(data)); err != nil {
+	if _, err := r.db.Write().ExecContext(ctx, `INSERT INTO user_usage_settings(id,options_json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET options_json=excluded.options_json`, string(data)); err != nil {
 		return err
 	}
 	r.mu.Lock()

@@ -41,7 +41,7 @@ func TestRecoveryAdmissionSerializesCapturesAndOtherRestores(t *testing.T) {
 	if err := owner.AdmitRecoveryImport(t.Context(), first); !errors.Is(err, contract.ErrBusy) {
 		t.Fatal("restore raced an admitted capture", err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "DELETE FROM backup_recovery_history WHERE id=?", job.ID); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "DELETE FROM backup_recovery_history WHERE id=?", job.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.AdmitRecoveryImport(t.Context(), first); err != nil {

@@ -13,6 +13,7 @@ import (
 
 	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
@@ -94,12 +95,12 @@ func (s *sqlitePreferenceStore) GetBytes(key string) []byte {
 }
 
 func (s *sqlitePreferenceStore) put(key string, value any) {
-	if err := s.withDB(func(ctx context.Context, db *sql.DB) error {
+	if err := s.withDB(func(ctx context.Context, db *sqldb.DB) error {
 		data, err := json.Marshal(value)
 		if err != nil {
 			return fmt.Errorf("marshal android preference %q failed: %w", key, err)
 		}
-		_, err = db.ExecContext(ctx, `
+		_, err = db.Write().ExecContext(ctx, `
 			INSERT INTO android_extra_preferences(key, value_json, updated_at)
 			VALUES (?, ?, ?)
 			ON CONFLICT(key) DO UPDATE SET
@@ -148,8 +149,8 @@ func getSQLiteStringPreference(s *sqlitePreferenceStore, key string) (string, bo
 
 func getSQLitePreferenceJSON(s *sqlitePreferenceStore, key string) ([]byte, bool) {
 	var data string
-	err := s.withDB(func(ctx context.Context, db *sql.DB) error {
-		if err := db.QueryRowContext(ctx, `
+	err := s.withDB(func(ctx context.Context, db *sqldb.DB) error {
+		if err := db.Read().QueryRowContext(ctx, `
 			SELECT value_json FROM android_extra_preferences WHERE key = ?
 		`, key).Scan(&data); err != nil {
 			return err
@@ -166,7 +167,7 @@ func getSQLitePreferenceJSON(s *sqlitePreferenceStore, key string) ([]byte, bool
 	return []byte(data), true
 }
 
-func (s *sqlitePreferenceStore) withDB(fn func(context.Context, *sql.DB) error) error {
+func (s *sqlitePreferenceStore) withDB(fn func(context.Context, *sqldb.DB) error) error {
 	if s == nil || s.path == "" {
 		return errors.New("android preference store is not initialized")
 	}

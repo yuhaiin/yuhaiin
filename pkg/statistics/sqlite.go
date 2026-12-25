@@ -15,6 +15,7 @@ import (
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
@@ -81,24 +82,24 @@ func pruneHistoryRows(ctx context.Context, tx *sql.Tx, query string, limit uint)
 }
 
 type sqliteInfoStore struct {
-	db         *sql.DB
+	db         *sqldb.DB
 	storeStmt  *sql.Stmt
 	deleteStmt *sql.Stmt
 }
 
 // clearPreviousSessions removes metadata for connections owned by an earlier
 // process. Connection history is persisted separately in connection_history.
-func clearPreviousSessions(db *sql.DB) {
+func clearPreviousSessions(db *sqldb.DB) {
 	if db == nil {
 		return
 	}
 
-	if _, err := db.ExecContext(context.Background(), `DELETE FROM connection_sessions`); err != nil {
+	if _, err := db.Write().ExecContext(context.Background(), `DELETE FROM connection_sessions`); err != nil {
 		log.Warn("clear previous connection sessions failed", "err", err)
 	}
 }
 
-func newSQLiteInfoStore(db *sql.DB) *sqliteInfoStore {
+func newSQLiteInfoStore(db *sqldb.DB) *sqliteInfoStore {
 	return &sqliteInfoStore{db: db, storeStmt: prepareStatisticStatement(db, storeSessionSQL), deleteStmt: prepareStatisticStatement(db, deleteSessionSQL)}
 }
 
@@ -109,7 +110,7 @@ func (s *sqliteInfoStore) Load(id uint64) (contractconnection.Connection, bool) 
 
 	ctx := context.Background()
 	var data string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db.Read().QueryRowContext(ctx, `
 		SELECT summary_json
 		FROM connection_sessions
 		WHERE id = ?
@@ -166,7 +167,7 @@ func (s *sqliteInfoStore) Close() error {
 }
 
 type SQLiteHistory struct {
-	db       *sql.DB
+	db       *sqldb.DB
 	closeDB  func() error
 	pushStmt *sql.Stmt
 }
@@ -181,11 +182,11 @@ func NewSQLiteHistory(path string) *SQLiteHistory {
 	return newSQLiteHistoryWithClose(store.DB(), store.Close)
 }
 
-func newSQLiteHistory(db *sql.DB) *SQLiteHistory {
+func newSQLiteHistory(db *sqldb.DB) *SQLiteHistory {
 	return &SQLiteHistory{db: db, pushStmt: prepareStatisticStatement(db, storeHistorySQL)}
 }
 
-func newSQLiteHistoryWithClose(db *sql.DB, closeDB func() error) *SQLiteHistory {
+func newSQLiteHistoryWithClose(db *sqldb.DB, closeDB func() error) *SQLiteHistory {
 	h := newSQLiteHistory(db)
 	h.closeDB = closeDB
 	return h
@@ -203,7 +204,7 @@ func (h *SQLiteHistory) Push(c contractconnection.Connection) {
 		return
 	}
 
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		log.Warn("begin sqlite history transaction failed", "err", err)
 		return
@@ -236,7 +237,7 @@ func (h *SQLiteHistory) Get() contractconnection.AllHistoryList {
 	}
 
 	ctx := context.Background()
-	rows, err := h.db.QueryContext(ctx, `
+	rows, err := h.db.Read().QueryContext(ctx, `
 		SELECT hit_count, last_seen_at, last_connection_json
 		FROM connection_history
 		ORDER BY last_seen_at DESC
@@ -301,7 +302,7 @@ type failedHistoryPending struct {
 }
 
 type SQLiteFailedHistory struct {
-	db      *sql.DB
+	db      *sqldb.DB
 	closeDB func() error
 
 	mu        sync.Mutex
@@ -325,7 +326,7 @@ func NewSQLiteFailedHistory(path string) *SQLiteFailedHistory {
 	return h
 }
 
-func newSQLiteFailedHistory(db *sql.DB) *SQLiteFailedHistory {
+func newSQLiteFailedHistory(db *sqldb.DB) *SQLiteFailedHistory {
 	h := &SQLiteFailedHistory{db: db}
 	if db != nil {
 		h.pending = make(map[failedHistoryKey]failedHistoryPending)
@@ -399,7 +400,7 @@ func (h *SQLiteFailedHistory) flush() error {
 	h.pending = make(map[failedHistoryKey]failedHistoryPending)
 	h.mu.Unlock()
 
-	tx, err := h.db.BeginTx(context.Background(), nil)
+	tx, err := h.db.Write().BeginTx(context.Background(), nil)
 	if err != nil {
 		h.requeue(pending)
 		return err
@@ -458,7 +459,7 @@ func (h *SQLiteFailedHistory) Get() contractconnection.FailedHistoryList {
 		log.Warn("flush sqlite failed history before query failed", "err", err)
 	}
 	ctx := context.Background()
-	rows, err := h.db.QueryContext(ctx, `
+	rows, err := h.db.Read().QueryContext(ctx, `
 		SELECT protocol, host, process_name, failed_count, last_seen_at, last_error
 		FROM failed_connection_history
 		ORDER BY last_seen_at DESC
@@ -602,7 +603,7 @@ func (c *Connections) Telemetry(ctx context.Context, from, to time.Time, limit i
 		c.telemetry.flush()
 	}
 
-	dimensions := []string{"protocol", "inbound", "source", "addr", "outbound", "process", "rule", "selector", "destination"}
+	dimensions := []string{"protocol", "inbound", "source", "addr", "outbound", "process", "rule", "selector", "destination", "geo", "outboundGeo"}
 	groups := make([]contractconnection.TelemetryGroup, 0, len(dimensions))
 	for _, dimension := range dimensions {
 		items, err := c.telemetryDimension(ctx, dimension, from, to, limit)
@@ -615,7 +616,7 @@ func (c *Connections) Telemetry(ctx context.Context, from, to time.Time, limit i
 }
 
 func (c *Connections) telemetryDimension(ctx context.Context, dimension string, from, to time.Time, limit int) ([]contractconnection.TelemetryItem, error) {
-	rows, err := c.sqliteDB.QueryContext(ctx, `
+	rows, err := c.sqliteDB.Read().QueryContext(ctx, `
 		SELECT value, download_bytes, upload_bytes, failed_count
 		FROM (
 			SELECT value, SUM(download_bytes) AS download_bytes,
@@ -685,7 +686,7 @@ func (c *Connections) trafficAggregate(ctx context.Context, from, to time.Time, 
 		return nil, errors.New("traffic aggregation requires sqlite telemetry")
 	}
 
-	rows, err := c.sqliteDB.QueryContext(ctx, `
+	rows, err := c.sqliteDB.Read().QueryContext(ctx, `
 		SELECT bucket_start_utc, upload_bytes, download_bytes
 		FROM traffic_hourly
 		WHERE bucket_start_utc >= ? AND bucket_start_utc < ?

@@ -129,11 +129,13 @@ const proxyCredentialsFullReload = time.Minute
 // data_version moves when another process commits; total_changes moves when
 // this process writes. Either one changing may affect credentials, so both
 // trigger a reload. Writers that already call Reload pay one extra reload.
+// Both counters belong to one connection and cannot be compared across a pool,
+// so they are read from the single write connection.
 type databaseChanges struct{ dataVersion, totalChanges int64 }
 
 func (s *Store) changes(ctx context.Context) (databaseChanges, error) {
 	var c databaseChanges
-	err := s.db.QueryRowContext(ctx, `SELECT (SELECT data_version FROM pragma_data_version), total_changes()`).Scan(&c.dataVersion, &c.totalChanges)
+	err := s.db.Write().QueryRowContext(ctx, `SELECT (SELECT data_version FROM pragma_data_version), total_changes()`).Scan(&c.dataVersion, &c.totalChanges)
 	return c, err
 }
 
@@ -240,7 +242,7 @@ func (p *ProxyCredentials) load() (map[string]*proxyRecord, error) {
 	// One read transaction gives credentials and memberships a consistent view.
 	// Intern memberships per owner and retain unchanged slices across reloads:
 	// 64 device credentials must not copy the same group set 64 times per second.
-	tx, err := p.store.db.BeginTx(p.ctx, nil)
+	tx, err := p.store.db.Read().BeginTx(p.ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +438,7 @@ func (p *ProxyCredentials) Issue(ctx context.Context, actor Principal, r ProxyCr
 	if err := validateProxyRequest(r); err != nil {
 		return IssuedProxyCredential{}, err
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedProxyCredential{}, err
 	}
@@ -485,7 +487,7 @@ func issueProxy(ctx context.Context, tx *sql.Tx, r ProxyCredentialRequest) (Issu
 }
 
 func (p *ProxyCredentials) List(ctx context.Context, owner string) ([]ProxyCredential, error) {
-	rows, err := p.store.db.QueryContext(ctx, `SELECT id,user_id,name,inbounds,protocols,created_at,expires_at,revoked FROM proxy_credentials WHERE user_id=? ORDER BY created_at,id`, owner)
+	rows, err := p.store.db.Read().QueryContext(ctx, `SELECT id,user_id,name,inbounds,protocols,created_at,expires_at,revoked FROM proxy_credentials WHERE user_id=? ORDER BY created_at,id`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +514,7 @@ func (p *ProxyCredentials) Revoke(ctx context.Context, actor Principal, id strin
 	if !actor.Allows(ProxyCredentialsManage) && !actor.Allows(ProxyCredentialsOwn) {
 		return ErrForbidden
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -538,7 +540,7 @@ func (p *ProxyCredentials) Delete(ctx context.Context, actor Principal, id strin
 	if !actor.Allows(ProxyCredentialsManage) && !actor.Allows(ProxyCredentialsOwn) {
 		return ErrForbidden
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -563,7 +565,7 @@ func (p *ProxyCredentials) Rotate(ctx context.Context, actor Principal, id strin
 	if !actor.Allows(ProxyCredentialsManage) && !actor.Allows(ProxyCredentialsOwn) {
 		return IssuedProxyCredential{}, ErrForbidden
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedProxyCredential{}, err
 	}

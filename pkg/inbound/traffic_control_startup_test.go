@@ -21,7 +21,7 @@ func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
 	if _, err := store.TrafficControl(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO inbound_traffic_control(id,config_json) VALUES(1,'{"enabled":true,"defaultProfile":"missing"}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO inbound_traffic_control(id,config_json) VALUES(1,'{"enabled":true,"defaultProfile":"missing"}')`); err != nil {
 		t.Fatal(err)
 	}
 	cfg := contract.Inbound{ID: "startup", Name: "startup", Enabled: true,

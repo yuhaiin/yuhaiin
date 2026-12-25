@@ -11,6 +11,7 @@ import (
 	inboundcontract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	nodecontract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/nebula"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -20,14 +21,15 @@ import (
 // such copies, including aliases and Nebula's inline file references. This is a
 // bounded startup/maintenance read, never a forwarding operation or new store.
 func pinConfiguredPoints(ctx context.Context, directory string, pins map[string]bool) error {
-	db, err := sqlite.OpenLiveReader(ctx, filepath.Join(directory, "state.db"))
+	reader, err := sqlite.OpenLiveReader(ctx, filepath.Join(directory, "state.db"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer reader.Close()
+	db := sqldb.Single(reader)
 	workingDirectory := directory
 	inputs, err := backupstore.LoadRecoveryRuntime(ctx, db)
 	if err != nil {

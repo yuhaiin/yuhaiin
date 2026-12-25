@@ -7,7 +7,7 @@ import "context"
 // or delete its pending DNS records. Public resources and disabled Gateway
 // references remain available for an administrator to re-enroll explicitly.
 func (s *Store) PrepareClone(ctx context.Context) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

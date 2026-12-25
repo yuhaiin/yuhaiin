@@ -32,7 +32,7 @@ func TestProbeReadinessBlocksConstructionAndSpeedBudget(t *testing.T) {
 		t.Fatal("unready policy constructed an outbound")
 	}
 	var reserved int
-	if err := r.sqlite.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM node_speed_budget`).Scan(&reserved); err != nil || reserved != 0 {
+	if err := r.sqlite.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM node_speed_budget`).Scan(&reserved); err != nil || reserved != 0 {
 		t.Fatal("unready policy spent speed budget", reserved, err)
 	}
 	ready.Store(true)

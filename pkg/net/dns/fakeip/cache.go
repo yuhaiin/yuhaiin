@@ -1,7 +1,7 @@
 package fakeip
 
 import (
-	"database/sql"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"net/netip"
 	"strings"
 	"sync"
@@ -80,7 +80,7 @@ func (c *fakeIPCache) put(domain string, ip netip.Addr, lastUsedAt int64) {
 }
 
 type fakeIPPoolKey struct {
-	db     *sql.DB
+	db     *sqldb.DB
 	prefix netip.Prefix
 }
 

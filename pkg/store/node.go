@@ -14,10 +14,11 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type NodeStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 const (
@@ -25,7 +26,7 @@ const (
 	selectedUDPNodeMetadataKey = "selected_udp_node_v2"
 )
 
-func NewNodeStore(db *sql.DB) *NodeStore {
+func NewNodeStore(db *sqldb.DB) *NodeStore {
 	return &NodeStore{db: db}
 }
 
@@ -46,7 +47,7 @@ func (s *NodeStore) Save(ctx context.Context, node contractnode.Node, updatedAt 
 	if s == nil || s.db == nil {
 		return errors.New("node store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -67,7 +68,7 @@ func (s *NodeStore) ReplaceRemote(ctx context.Context, group string, nodes []con
 	if updatedAt == 0 {
 		updatedAt = time.Now().Unix()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin remote node replace transaction failed: %w", err)
 	}
@@ -196,7 +197,7 @@ func (s *NodeStore) Get(ctx context.Context, id string) (contractnode.Node, erro
 	if s == nil || s.db == nil {
 		return contractnode.Node{}, errors.New("node store database is nil")
 	}
-	return getNodeContract(ctx, s.db, id)
+	return getNodeContract(ctx, s.db.Read(), id)
 }
 
 func (s *NodeStore) List(ctx context.Context) ([]contractnode.Node, error) { return s.list(ctx, false) }
@@ -242,7 +243,7 @@ func (s *NodeStore) walk(ctx context.Context, strict bool, visit func(contractno
 	if s == nil || s.db == nil {
 		return errors.New("node store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT id, data_json, enabled
 		FROM nodes_v2
 		ORDER BY group_name, name, id
@@ -319,7 +320,7 @@ func (s *NodeStore) Groups(ctx context.Context) ([]NodeGroupSummary, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("node store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
         SELECT COALESCE(NULLIF(group_name,''), 'manual'), COUNT(*),
                SUM(CASE WHEN enabled != 0 THEN 1 ELSE 0 END)
         FROM nodes_v2
@@ -370,11 +371,11 @@ func (s *NodeStore) ListPage(ctx context.Context, group, query string, enabledOn
 		}
 	}
 	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM nodes_v2 WHERE "+where, args...).Scan(&total); err != nil {
+	if err := s.db.Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM nodes_v2 WHERE "+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count group nodes: %w", err)
 	}
 	queryArgs := append(slices.Clone(args), pageSize, (page-1)*pageSize)
-	rows, err := s.db.QueryContext(ctx, "SELECT id, data_json FROM nodes_v2 WHERE "+where+" ORDER BY name, id LIMIT ? OFFSET ?", queryArgs...)
+	rows, err := s.db.Read().QueryContext(ctx, "SELECT id, data_json FROM nodes_v2 WHERE "+where+" ORDER BY name, id LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list group nodes: %w", err)
 	}
@@ -402,7 +403,7 @@ func (s *NodeStore) Delete(ctx context.Context, id string) error {
 	if s == nil || s.db == nil {
 		return errors.New("node store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin node delete transaction failed: %w", err)
 	}
@@ -436,7 +437,7 @@ func (s *NodeStore) Selected(ctx context.Context, tcp bool) (contractnode.Node, 
 		key = selectedTCPNodeMetadataKey
 	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM metadata WHERE key = ?`, key).Scan(&id)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT value FROM metadata WHERE key = ?`, key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) || id == "" {
 		return contractnode.Node{}, false, nil
 	}
@@ -458,7 +459,7 @@ func (s *NodeStore) Select(ctx context.Context, selection contractnode.Selection
 	if s == nil || s.db == nil {
 		return errors.New("node store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -490,7 +491,7 @@ func (s *NodeStore) Selection(ctx context.Context) (contractnode.Selection, erro
 	if s == nil || s.db == nil {
 		return contractnode.Selection{}, errors.New("node store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return contractnode.Selection{}, err
 	}
@@ -525,7 +526,7 @@ func (s *NodeStore) UsingIDs(ctx context.Context) ([]string, error) {
 		return nil, errors.New("node store database is nil")
 	}
 	ids := map[string]struct{}{}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT value
 		FROM metadata
 		WHERE key IN ('selected_tcp_node_v2', 'selected_udp_node_v2')

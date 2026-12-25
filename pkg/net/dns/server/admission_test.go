@@ -243,8 +243,8 @@ func TestDNSStandaloneUDPCacheBypassesSlowQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cached UDP reply blocked: %v", err)
 	}
-	msg := &dns.Msg{Data: buf[:n]}
-	if err := msg.Unpack(); err != nil {
+	msg := &dns.Msg{}
+	if err := netapi.UnpackDNSWire(msg, buf[:n]); err != nil {
 		t.Fatal(err)
 	}
 	if len(msg.Question) != 1 || msg.Question[0].Header().Name != "cached.example." {

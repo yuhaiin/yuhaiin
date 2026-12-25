@@ -2,6 +2,7 @@ package inbound
 
 import (
 	"fmt"
+	"net/netip"
 	"reflect"
 	"strings"
 )
@@ -76,6 +77,174 @@ type Inbound struct {
 type Capabilities struct {
 	Platform  string   `json:"platform"`
 	Protocols []string `json:"protocols"`
+	// SSH describes the account Yuhaiin runs as, which bounds the shell
+	// UID/GID a rootless SSH inbound can use. Only reported on Linux.
+	SSH *SSHCapabilities `json:"ssh,omitzero"`
+}
+
+// SSHCapabilities reports the Yuhaiin service account. A rootless session
+// runs as these IDs unless Yuhaiin may map others (see Environment).
+//
+// ServiceUID and ServiceGID are host IDs (IDs of the initial user
+// namespace), the same ID space as the SSH inbound uid/gid settings, also
+// when Yuhaiin itself runs inside a user namespace such as `podman unshare`.
+// Only when that namespace cannot be resolved to the host are they IDs of
+// Yuhaiin's namespace (Environment.UserNamespace.HostIDsResolved is false).
+type SSHCapabilities struct {
+	ServiceUID uint32 `json:"serviceUID"`
+	ServiceGID uint32 `json:"serviceGID"`
+	// Root reports that Yuhaiin runs as root of the host (UID 0 of the
+	// initial user namespace). Root of a nested namespace is not host root.
+	Root bool `json:"root"`
+	// Environment is the detected SSH session environment. It is reported
+	// by the inbound capabilities endpoint only.
+	Environment *SSHEnvironment `json:"environment,omitzero"`
+}
+
+// SSH environment feature states. Unknown means the check did not run, for
+// example because an earlier setup step failed.
+const (
+	SSHFeatureAvailable   = "available"
+	SSHFeatureUnavailable = "unavailable"
+	SSHFeatureUnknown     = "unknown"
+)
+
+// SSHEnvironment is the result of inspecting the user namespace Yuhaiin runs
+// in and creating a short-lived rootless probe session with the default
+// identity. Probing never changes host network, mounts or firewall.
+type SSHEnvironment struct {
+	UserNamespace SSHUserNamespace `json:"userNamespace"`
+	Identity      SSHIdentity      `json:"identity"`
+	// Session is the kernel-verified identity of the probe session; absent
+	// when no probe session could be created.
+	Session  *SSHSessionIdentity `json:"session,omitzero"`
+	Features SSHFeatures         `json:"features"`
+	// Error explains why the probe session failed; ErrorStage names the
+	// setup stage (for example "uid-map" or "tun").
+	Error      string `json:"error,omitempty"`
+	ErrorStage string `json:"errorStage,omitempty"`
+	// CheckedAt is when the probe ran (RFC 3339).
+	CheckedAt string `json:"checkedAt"`
+}
+
+// SSHUserNamespace describes the user namespace Yuhaiin runs in.
+type SSHUserNamespace struct {
+	// Origin is "host" for the initial user namespace and "inherited" when
+	// Yuhaiin was started inside one created by another program (Podman,
+	// unshare, a container runtime).
+	Origin string `json:"origin"`
+	// Depth is the measured nesting level (0 host, 1 direct child); -1 when
+	// it could not be measured (DepthError explains why).
+	Depth      int    `json:"depth"`
+	DepthError string `json:"depthError,omitempty"`
+	// HostIDsResolved reports that IDs translate exactly to host IDs. It is
+	// false for deeper nesting, where only Yuhaiin's own identity is usable.
+	HostIDsResolved bool `json:"hostIDsResolved"`
+	// UIDMap and GIDMap are /proc/self/uid_map and gid_map: Yuhaiin's
+	// namespace IDs and the parent namespace IDs they stand for.
+	UIDMap           []SSHIDMapping `json:"uidMap"`
+	GIDMap           []SSHIDMapping `json:"gidMap"`
+	SetgroupsAllowed bool           `json:"setgroupsAllowed"`
+	// NestedUserNamespaceSupported reports that a session user namespace
+	// could be created below Yuhaiin's.
+	NestedUserNamespaceSupported bool `json:"nestedUserNamespaceSupported"`
+}
+
+// SSHIDMapping is one line of a user namespace ID map.
+type SSHIDMapping struct {
+	NamespaceID uint32 `json:"namespaceID"`
+	ParentID    uint32 `json:"parentID"`
+	Count       uint32 `json:"count"`
+}
+
+// SSHIDRange is Count consecutive host IDs starting at Start.
+type SSHIDRange struct {
+	Start uint32 `json:"start"`
+	Count uint32 `json:"count"`
+}
+
+// SSHIdentity is the identity Yuhaiin runs as.
+type SSHIdentity struct {
+	// HostUID and HostGID are absent when they cannot be resolved.
+	HostUID      *uint32 `json:"hostUID,omitempty"`
+	HostGID      *uint32 `json:"hostGID,omitempty"`
+	NamespaceUID uint32  `json:"namespaceUID"`
+	NamespaceGID uint32  `json:"namespaceGID"`
+	// Groups are Yuhaiin's supplementary groups.
+	Groups []SSHGroup `json:"groups"`
+	// UIDRanges and GIDRanges are the uid/gid values a rootless SSH inbound
+	// may be configured with; others are rejected.
+	UIDRanges []SSHIDRange `json:"uidRanges"`
+	GIDRanges []SSHIDRange `json:"gidRanges"`
+	// ParentUIDRanges and ParentGIDRanges are IDs of Yuhaiin's namespace a
+	// manual parentNamespaceUID/GID may name.
+	ParentUIDRanges []SSHIDRange `json:"parentUIDRanges"`
+	ParentGIDRanges []SSHIDRange `json:"parentGIDRanges"`
+	// Effective capabilities in Yuhaiin's own user namespace.
+	CapSetUID   bool `json:"capSetUID"`
+	CapSetGID   bool `json:"capSetGID"`
+	CapSetFCAP  bool `json:"capSetFCAP"`
+	CapSysAdmin bool `json:"capSysAdmin"`
+	CapNetAdmin bool `json:"capNetAdmin"`
+}
+
+// SSHGroup is a supplementary group. A group Yuhaiin's namespace does not
+// map is shown as nogroup (65534) and has no HostGID, but the kernel still
+// grants its access.
+type SSHGroup struct {
+	NamespaceGID uint32  `json:"namespaceGID"`
+	HostGID      *uint32 `json:"hostGID,omitempty"`
+}
+
+// SSHSessionIdentity is how the kernel sees the probe session.
+type SSHSessionIdentity struct {
+	// UID and GID as shell processes see them (host IDs when resolvable).
+	UID uint32 `json:"uid"`
+	GID uint32 `json:"gid"`
+	// NamespaceUID and NamespaceGID are the same identity in Yuhaiin's
+	// namespace, which decides file access exactly as Yuhaiin's IDs do.
+	NamespaceUID uint32         `json:"namespaceUID"`
+	NamespaceGID uint32         `json:"namespaceGID"`
+	UIDMap       []SSHIDMapping `json:"uidMap"`
+	GIDMap       []SSHIDMapping `json:"gidMap"`
+	// SupplementaryGroupsInherited reports that the session keeps Yuhaiin's
+	// supplementary groups unchanged (setgroups is denied inside).
+	SupplementaryGroupsInherited bool `json:"supplementaryGroupsInherited"`
+	// SupplementaryGroupsSettable reports that setgroups(2) is possible, so
+	// a session could use groups other than Yuhaiin's.
+	SupplementaryGroupsSettable bool `json:"supplementaryGroupsSettable"`
+	// FilesystemIdentityPreserved reports that the kernel confirmed the
+	// session runs as exactly the planned host identity.
+	FilesystemIdentityPreserved bool   `json:"filesystemIdentityPreserved"`
+	Username                    string `json:"username,omitempty"`
+	Home                        string `json:"home,omitempty"`
+	Shell                       string `json:"shell,omitempty"`
+}
+
+// SSHFeatures lists the session building blocks, each SSHFeature*.
+type SSHFeatures struct {
+	UserNamespace    string `json:"userNamespace"`
+	NetworkNamespace string `json:"networkNamespace"`
+	MountNamespace   string `json:"mountNamespace"`
+	PIDNamespace     string `json:"pidNamespace"`
+	IDMapping        string `json:"idMapping"`
+	TUN              string `json:"tun"`
+	IPv4             string `json:"ipv4"`
+	IPv6             string `json:"ipv6"`
+	Supervisor       string `json:"supervisor"`
+	// CgroupV2 reports whether rootless sessions can use a delegated (or,
+	// as root, Yuhaiin's own) cgroup v2 subtree. Without it the PID
+	// namespace supervisor alone contains processes.
+	CgroupV2 string `json:"cgroupV2"`
+	// Rootful reports whether Yuhaiin holds what rootful mode needs: host
+	// root with CAP_SYS_ADMIN and CAP_NET_ADMIN.
+	Rootful string `json:"rootful"`
+	// HostLoopbackIPv4 and HostLoopbackIPv6 report whether a session could
+	// reserve forwarded 127.0.0.1 / ::1 endpoints (host loopback forwarding).
+	// HostLoopbackError explains an unavailable family.
+	HostLoopbackIPv4  string `json:"hostLoopbackIPv4"`
+	HostLoopbackIPv6  string `json:"hostLoopbackIPv6"`
+	HostLoopbackError string `json:"hostLoopbackError,omitempty"`
 }
 
 type Network struct {
@@ -325,26 +494,121 @@ func (SSTPProtocol) ProtocolType() string { return ProtocolSSTP }
 // It requires explicit opt-in because network namespaces do not restrict the
 // host filesystem or Unix-domain sockets.
 type SSHProtocol struct {
-	CgroupRoot        string   `json:"cgroupRoot,omitzero"`
-	HostKey           string   `json:"hostKey" secret:"true"`
-	Username          string   `json:"username"`
-	AuthorizedKey     string   `json:"authorizedKey"`
-	UID               uint32   `json:"uid"`
-	GID               uint32   `json:"gid"`
-	Shell             string   `json:"shell,omitzero"`
-	Timezone          string   `json:"timezone,omitzero"`
-	SFTPReadOnlyPaths []string `json:"sftpReadOnlyPaths,omitempty"`
-	MTU               int      `json:"mtu,omitzero"`
-	GatewayIPv4       string   `json:"gatewayIPv4,omitzero"`
-	SessionIPv4       string   `json:"sessionIPv4,omitzero"`
-	GatewayIPv6       string   `json:"gatewayIPv6,omitzero"`
-	SessionIPv6       string   `json:"sessionIPv6,omitzero"`
-	IPv6              bool     `json:"ipv6"`
-	MaxSessions       int      `json:"maxSessions,omitzero"`
-	AllowUnsafeShell  bool     `json:"allowUnsafeShell"`
+	// NamespaceMode is "rootless" (the default, also for saved inbounds that
+	// predate the field) or "rootful". Rootless needs no host privilege; its
+	// UID/GID default to Yuhaiin's own account (0 = Yuhaiin's ID).
+	NamespaceMode string `json:"namespaceMode,omitzero"`
+	CgroupRoot    string `json:"cgroupRoot,omitzero"`
+	HostKey       string `json:"hostKey" secret:"true"`
+	Username      string `json:"username"`
+	AuthorizedKey string `json:"authorizedKey"`
+	UID           uint32 `json:"uid"`
+	GID           uint32 `json:"gid"`
+	// ParentNamespaceUID and ParentNamespaceGID are an advanced, rootless-only
+	// manual override: the IDs of Yuhaiin's own user namespace (the session's
+	// immediate parent) that uid and gid map to. They are not host IDs and do
+	// not replace uid/gid, which stay the SSH target identity. Leave them
+	// unset to map automatically; they are needed only when Yuhaiin runs more
+	// than one user namespace deep, where host IDs cannot be resolved.
+	ParentNamespaceUID *uint32  `json:"parentNamespaceUID,omitempty"`
+	ParentNamespaceGID *uint32  `json:"parentNamespaceGID,omitempty"`
+	Shell              string   `json:"shell,omitzero"`
+	Timezone           string   `json:"timezone,omitzero"`
+	SFTPReadOnlyPaths  []string `json:"sftpReadOnlyPaths,omitempty"`
+	MTU                int      `json:"mtu,omitzero"`
+	GatewayIPv4        string   `json:"gatewayIPv4,omitzero"`
+	SessionIPv4        string   `json:"sessionIPv4,omitzero"`
+	GatewayIPv6        string   `json:"gatewayIPv6,omitzero"`
+	SessionIPv6        string   `json:"sessionIPv6,omitzero"`
+	IPv6               bool     `json:"ipv6"`
+	MaxSessions        int      `json:"maxSessions,omitzero"`
+	AllowUnsafeShell   bool     `json:"allowUnsafeShell"`
+	// HostLoopback forwards chosen loopback ports of every SSH session to
+	// loopback services of the host Yuhaiin runs on. Disabled by default.
+	HostLoopback *SSHHostLoopback `json:"hostLoopback,omitzero"`
+	PQMode       string           `json:"pqMode,omitzero"`
 }
 
 func (SSHProtocol) ProtocolType() string { return ProtocolSSH }
+
+// MaxSSHHostLoopbackMappings bounds the mappings of one SSH inbound.
+const MaxSSHHostLoopbackMappings = 64
+
+// SSHHostLoopback makes connections that SSH session processes open to
+// 127.0.0.1 or ::1 on a mapped port reach a loopback service of the network
+// namespace Yuhaiin runs in, without changing what the process connects to.
+// Every SSH user can then use the mapped host services. Unmapped ports stay
+// the session's own loopback.
+type SSHHostLoopback struct {
+	Enabled  bool                     `json:"enabled"`
+	Mappings []SSHHostLoopbackMapping `json:"mappings,omitempty"`
+}
+
+// SSHHostLoopbackMapping forwards SessionAddress:SessionPort inside every
+// session to HostAddress:HostPort on the host. Addresses are explicit IP
+// literals: the IPv4 and IPv6 loopback are separate mappings.
+type SSHHostLoopbackMapping struct {
+	// Protocol is "tcp" or "udp".
+	Protocol string `json:"protocol"`
+	// SessionAddress is 127.0.0.1 or ::1.
+	SessionAddress string `json:"sessionAddress"`
+	SessionPort    uint16 `json:"sessionPort"`
+	// HostAddress is a loopback address of the host (127.0.0.0/8 or ::1).
+	HostAddress string `json:"hostAddress"`
+	HostPort    uint16 `json:"hostPort"`
+}
+
+// Session and Host return the parsed endpoints of a validated mapping.
+func (m SSHHostLoopbackMapping) Session() netip.AddrPort {
+	a, _ := netip.ParseAddr(m.SessionAddress)
+	return netip.AddrPortFrom(a, m.SessionPort)
+}
+
+func (m SSHHostLoopbackMapping) Host() netip.AddrPort {
+	a, _ := netip.ParseAddr(m.HostAddress)
+	return netip.AddrPortFrom(a, m.HostPort)
+}
+
+// Validate checks every mapping, also while forwarding is disabled, so a
+// saved configuration can always be enabled.
+func (h SSHHostLoopback) Validate() error {
+	if h.Enabled && len(h.Mappings) == 0 {
+		return fmt.Errorf("host loopback forwarding is enabled without mappings")
+	}
+	if len(h.Mappings) > MaxSSHHostLoopbackMappings {
+		return fmt.Errorf("host loopback forwarding has %d mappings; at most %d are supported", len(h.Mappings), MaxSSHHostLoopbackMappings)
+	}
+	seen := make(map[string]int, len(h.Mappings))
+	for i, m := range h.Mappings {
+		if err := m.Validate(); err != nil {
+			return fmt.Errorf("host loopback mapping %d: %w", i+1, err)
+		}
+		key := m.Protocol + " " + m.Session().String()
+		if j, ok := seen[key]; ok {
+			return fmt.Errorf("host loopback mapping %d: %s %s is already mapped by mapping %d", i+1, m.Protocol, m.Session(), j+1)
+		}
+		seen[key] = i
+	}
+	return nil
+}
+
+func (m SSHHostLoopbackMapping) Validate() error {
+	if m.Protocol != "tcp" && m.Protocol != "udp" {
+		return fmt.Errorf("protocol %q must be tcp or udp", m.Protocol)
+	}
+	session, err := netip.ParseAddr(m.SessionAddress)
+	if err != nil || session != netip.AddrFrom4([4]byte{127, 0, 0, 1}) && session != netip.IPv6Loopback() {
+		return fmt.Errorf("session address %q must be 127.0.0.1 or ::1", m.SessionAddress)
+	}
+	host, err := netip.ParseAddr(m.HostAddress)
+	if err != nil || host.Zone() != "" || host.Is4In6() || !host.IsLoopback() {
+		return fmt.Errorf("host address %q must be a loopback IP address (127.0.0.1, ::1 or another 127.0.0.0/8 address)", m.HostAddress)
+	}
+	if m.SessionPort == 0 || m.HostPort == 0 {
+		return fmt.Errorf("ports must be 1-65535")
+	}
+	return nil
+}
 
 // KrunletProtocol listens for native Krunlet virtual NIC flows on a local
 // Unix socket. It feeds TCP/UDP directly to yuhaiin's normal inbound handler.
@@ -579,12 +843,22 @@ type RealityTransport struct {
 
 func (RealityTransport) TransportType() string { return TransportReality }
 
+type TLSAutoCA struct {
+	ID           string `json:"id,omitzero"`
+	Algorithm    string `json:"algorithm,omitzero"`
+	CACertBase64 []byte `json:"caCertBase64,omitzero"`
+	CAKeyBase64  []byte `json:"caKeyBase64,omitzero" secret:"true"`
+}
+
 type TLSAutoTransport struct {
-	ServerNames  []string   `json:"serverNames"`
-	NextProtos   []string   `json:"nextProtos"`
-	CACertBase64 []byte     `json:"caCertBase64"`
-	CAKeyBase64  []byte     `json:"caKeyBase64" secret:"true"`
-	ECH          *ECHConfig `json:"ech,omitzero"`
+	ServerNames  []string    `json:"serverNames"`
+	NextProtos   []string    `json:"nextProtos"`
+	CACertBase64 []byte      `json:"caCertBase64"`
+	CAKeyBase64  []byte      `json:"caKeyBase64" secret:"true"`
+	CAAlgorithm  string      `json:"caAlgorithm,omitzero"`
+	CAs          []TLSAutoCA `json:"cas,omitzero"`
+	PQMode       string      `json:"pqMode,omitzero"`
+	ECH          *ECHConfig  `json:"ech,omitzero"`
 }
 
 func (TLSAutoTransport) TransportType() string { return TransportTLSAuto }
@@ -594,6 +868,7 @@ type ECHConfig struct {
 	ConfigBase64     []byte `json:"configBase64"`
 	PrivateKeyBase64 []byte `json:"privateKeyBase64" secret:"true"`
 	OuterSNI         string `json:"outerSni"`
+	PQ               bool   `json:"pq,omitzero"`
 }
 
 type HTTPMockTransport struct {
@@ -676,6 +951,7 @@ type ServerTLSConfig struct {
 	Certificates          []Certificate          `json:"certificates"`
 	NextProtos            []string               `json:"nextProtos"`
 	ServerNameCertificate map[string]Certificate `json:"serverNameCertificate"`
+	PQMode                string                 `json:"pqMode,omitzero"`
 }
 
 type Certificate struct {
@@ -825,6 +1101,12 @@ func (i Inbound) Validate() error {
 		return fmt.Errorf("protocol: %w", err)
 	}
 	switch i.Protocol.Type {
+	case ProtocolSSH:
+		if h := i.Protocol.SSH.HostLoopback; h != nil {
+			if err := h.Validate(); err != nil {
+				return err
+			}
+		}
 	case ProtocolLANLink:
 		if i.Network.Type != NetworkEmpty || len(i.Transports) != 0 {
 			return fmt.Errorf("LAN Link inbound requires an empty network without transports")

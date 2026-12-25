@@ -6,14 +6,15 @@ import (
 	"errors"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
-type quotaStore struct{ db *sql.DB }
+type quotaStore struct{ db *sqldb.DB }
 
 func (s quotaStore) Load(ctx context.Context, key quota.Key) (quota.Record, error) {
 	r := quota.Record{Key: key}
 	var period string
-	err := s.db.QueryRowContext(ctx, `SELECT period,owner_user_id FROM quota_definitions WHERE scope=? AND scope_id=? AND quota_id=?`, key.Scope, key.ScopeID, key.QuotaID).Scan(&period, &r.OwnerUserID)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT period,owner_user_id FROM quota_definitions WHERE scope=? AND scope_id=? AND quota_id=?`, key.Scope, key.ScopeID, key.QuotaID).Scan(&period, &r.OwnerUserID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return r, err
 	}
@@ -21,7 +22,7 @@ func (s quotaStore) Load(ctx context.Context, key quota.Key) (quota.Record, erro
 		return r, errors.New("quota ID is already bound to a different period")
 	}
 	var low, high int64
-	err = s.db.QueryRowContext(ctx, `SELECT measured_up,measured_down,measured_combined,charged_up,charged_down,charged_combined,alerts_low,alerts_high,denied FROM quota_windows WHERE scope=? AND scope_id=? AND quota_id=? AND period=? AND starts_at=?`, key.Scope, key.ScopeID, key.QuotaID, key.Period, key.StartsAt).Scan(
+	err = s.db.Read().QueryRowContext(ctx, `SELECT measured_up,measured_down,measured_combined,charged_up,charged_down,charged_combined,alerts_low,alerts_high,denied FROM quota_windows WHERE scope=? AND scope_id=? AND quota_id=? AND period=? AND starts_at=?`, key.Scope, key.ScopeID, key.QuotaID, key.Period, key.StartsAt).Scan(
 		&r.Measured[0], &r.Measured[1], &r.Measured[2], &r.Charged[0], &r.Charged[1], &r.Charged[2], &low, &high, &r.Denied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, nil
@@ -31,7 +32,7 @@ func (s quotaStore) Load(ctx context.Context, key quota.Key) (quota.Record, erro
 }
 
 func (s quotaStore) Save(ctx context.Context, records []quota.Record) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

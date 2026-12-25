@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"uuid"
@@ -38,6 +39,7 @@ func tlsConfigFromContract(config contractnode.TLS) TLSConfig {
 		InsecureSkipVerify: config.InsecureSkipVerify,
 		NextProtos:         config.NextProtos,
 		ECHConfig:          config.ECHConfig,
+		PQMode:             config.PQMode,
 	}
 }
 
@@ -139,6 +141,7 @@ type TLSConfig struct {
 	InsecureSkipVerify bool     `json:"insecure_skip_verify,omitzero"`
 	NextProtos         []string `json:"next_protos,omitzero"`
 	ECHConfig          []byte   `json:"ech_config,omitzero"`
+	PQMode             string   `json:"pq_mode,omitzero"`
 }
 
 func NewClient(c TLSConfig, p netapi.Proxy) (netapi.Proxy, error) {
@@ -191,25 +194,99 @@ func NewServer(c ServerConfig, ii netapi.Listener) (netapi.Listener, error) {
 	return netapi.NewListener(tls.NewListener(ii, config), ii), nil
 }
 
+type autoCAEntry struct {
+	ca         *cert.Ca
+	cache      *cert.Cache
+	keyAlgo    string
+	leafAlgo   string
+	isPQ       bool
+	sigSchemes []tls.SignatureScheme
+}
+
+func newAutoCAEntry(ca *cert.Ca, leafAlgorithm x509.PublicKeyAlgorithm) *autoCAEntry {
+	caAlgo := cert.DetectKeyAlgorithm(ca.Cert.PublicKey)
+	leafAlgo := caAlgo
+	// Respect an explicit classical leaf override (e.g. ECDSA for Hysteria2) only
+	// for classical CAs; ML-DSA CAs always issue matching ML-DSA leaves.
+	if !strings.HasPrefix(caAlgo, "mldsa") && leafAlgorithm != x509.UnknownPublicKeyAlgorithm {
+		switch leafAlgorithm {
+		case x509.ECDSA:
+			leafAlgo = cert.KeyAlgorithmECDSA
+		case x509.Ed25519:
+			leafAlgo = cert.KeyAlgorithmEd25519
+		case x509.RSA:
+			leafAlgo = cert.KeyAlgorithmRSA
+		}
+	}
+	return &autoCAEntry{
+		ca:         ca,
+		cache:      cert.NewCache(ca, 256),
+		keyAlgo:    caAlgo,
+		leafAlgo:   leafAlgo,
+		isPQ:       strings.HasPrefix(leafAlgo, "mldsa"),
+		sigSchemes: signatureSchemesForKeyAlgo(leafAlgo),
+	}
+}
+
+func signatureSchemesForKeyAlgo(algo string) []tls.SignatureScheme {
+	switch algo {
+	case cert.KeyAlgorithmMLDSA44:
+		return []tls.SignatureScheme{tls.MLDSA44}
+	case cert.KeyAlgorithmMLDSA65:
+		return []tls.SignatureScheme{tls.MLDSA65}
+	case cert.KeyAlgorithmMLDSA87:
+		return []tls.SignatureScheme{tls.MLDSA87}
+	case cert.KeyAlgorithmEd25519:
+		return []tls.SignatureScheme{tls.Ed25519}
+	case cert.KeyAlgorithmECDSA:
+		return []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.ECDSAWithP384AndSHA384, tls.ECDSAWithP521AndSHA512}
+	case cert.KeyAlgorithmRSA:
+		return []tls.SignatureScheme{tls.PSSWithSHA256, tls.PSSWithSHA384, tls.PSSWithSHA512, tls.PKCS1WithSHA256, tls.PKCS1WithSHA384, tls.PKCS1WithSHA512}
+	default:
+		return nil
+	}
+}
+
+func (e *autoCAEntry) matchesClient(schemes []tls.SignatureScheme) bool {
+	if len(schemes) == 0 || len(e.sigSchemes) == 0 {
+		return true
+	}
+	for _, s := range e.sigSchemes {
+		if slices.Contains(schemes, s) {
+			return true
+		}
+	}
+	return false
+}
+
 type ServerCert struct {
 	cache      *cert.Cache
 	ca         *cert.Ca
+	entries    []*autoCAEntry
 	servername string
 	algorithm  x509.PublicKeyAlgorithm
 	mu         sync.Mutex
 }
 
 func (s *ServerCert) Cert() (*tls.Certificate, error) {
+	return s.CertForClient(nil)
+}
+
+func (s *ServerCert) CertForClient(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	hosts := []string{s.servername}
+	if strings.HasPrefix(s.servername, "*.") {
+		hosts = append(hosts, s.servername[2:])
+	}
+	if len(s.entries) > 0 {
+		selected := s.selectEntry(chi)
+		return selected.cache.GetForKeyAlgorithm(selected.leafAlgo, hosts...)
+	}
 	s.mu.Lock()
 	if s.cache == nil {
 		s.cache = cert.NewCache(s.ca, 256)
 	}
 	cache := s.cache
 	s.mu.Unlock()
-	hosts := []string{s.servername}
-	if strings.HasPrefix(s.servername, "*.") {
-		hosts = append(hosts, s.servername[2:])
-	}
 	algorithm := s.algorithm
 	if algorithm == x509.UnknownPublicKeyAlgorithm {
 		algorithm = s.ca.Cert.PublicKeyAlgorithm
@@ -217,21 +294,56 @@ func (s *ServerCert) Cert() (*tls.Certificate, error) {
 	return cache.Get(algorithm, hosts...)
 }
 
+func (s *ServerCert) selectEntry(chi *tls.ClientHelloInfo) *autoCAEntry {
+	if len(s.entries) == 1 || chi == nil || len(chi.SignatureSchemes) == 0 {
+		return s.entries[0]
+	}
+	// Prefer a post-quantum ML-DSA CA when the client advertises support for it.
+	for _, entry := range s.entries {
+		if entry.isPQ && entry.matchesClient(chi.SignatureSchemes) {
+			return entry
+		}
+	}
+	// Otherwise fall back to the first classical CA supported by the client.
+	for _, entry := range s.entries {
+		if !entry.isPQ && entry.matchesClient(chi.SignatureSchemes) {
+			return entry
+		}
+	}
+	return s.entries[0]
+}
+
 func TlsAutoConfig(ca *cert.Ca, nextProto []string, servername []string, leafAlgorithm ...x509.PublicKeyAlgorithm) *tls.Config {
+	return TlsAutoConfigMulti([]*cert.Ca{ca}, nextProto, servername, leafAlgorithm...)
+}
+
+// TlsAutoConfigMulti serves dynamic leaf certificates from one or more active
+// CAs simultaneously (e.g. a classical CA alongside an ML-DSA CA during migration),
+// selecting the best CA for each client's advertised TLS signature schemes.
+func TlsAutoConfigMulti(cas []*cert.Ca, nextProto []string, servername []string, leafAlgorithm ...x509.PublicKeyAlgorithm) *tls.Config {
 	var algorithm x509.PublicKeyAlgorithm
 	if len(leafAlgorithm) != 0 {
 		algorithm = leafAlgorithm[0]
 	}
+	entries := make([]*autoCAEntry, 0, len(cas))
+	for _, ca := range cas {
+		if ca == nil {
+			continue
+		}
+		entries = append(entries, newAutoCAEntry(ca, algorithm))
+	}
 	store := domain.NewTrie[*ServerCert]()
-	cache := cert.NewCache(ca, 256)
-
 	for _, v := range servername {
-		store.Insert(v, &ServerCert{
-			cache:      cache,
+		sc := &ServerCert{
+			entries:    entries,
 			servername: v,
 			algorithm:  algorithm,
-			ca:         ca,
-		})
+		}
+		if len(entries) > 0 {
+			sc.ca = entries[0].ca
+			sc.cache = entries[0].cache
+		}
+		store.Insert(v, sc)
 	}
 
 	config := &tls.Config{
@@ -241,24 +353,31 @@ func TlsAutoConfig(ca *cert.Ca, nextProto []string, servername []string, leafAlg
 				return nil, fmt.Errorf("tls server name is empty")
 			}
 
-			cert, ok := store.SearchString(chi.ServerName)
+			sc, ok := store.SearchString(chi.ServerName)
 			if !ok {
 				return nil, fmt.Errorf("tls server name not found")
 			}
 
-			return cert.Cert()
+			return sc.CertForClient(chi)
 		},
 	}
 
 	return config
 }
 
+type TlsAutoCA struct {
+	CACert []byte `json:"ca_cert,omitzero"`
+	CAKey  []byte `json:"ca_key,omitzero"`
+}
+
 type TlsAutoServerConfig struct {
 	LeafAlgorithm x509.PublicKeyAlgorithm `json:"-"`
 	CACert        []byte                  `json:"ca_cert,omitzero"`
 	CAKey         []byte                  `json:"ca_key,omitzero"`
+	AdditionalCAs []TlsAutoCA             `json:"additional_cas,omitzero"`
 	NextProtos    []string                `json:"next_protos,omitzero"`
 	ServerNames   []string                `json:"servernames,omitzero"`
+	PQMode        string                  `json:"pq_mode,omitzero"`
 	ECH           TlsAutoECH              `json:"ech,omitzero"`
 }
 
@@ -270,12 +389,33 @@ type TlsAutoECH struct {
 
 // NewTLSAutoConfig builds the shared automatic certificate configuration for TCP and QUIC.
 func NewTLSAutoConfig(c TlsAutoServerConfig) (*tls.Config, error) {
-	ca, err := cert.ParseCa(c.CACert, c.CAKey)
-	if err != nil {
+	if _, err := NormalizePQMode(c.PQMode); err != nil {
 		return nil, err
 	}
+	var cas []*cert.Ca
+	if len(c.CACert) != 0 || len(c.CAKey) != 0 {
+		ca, err := cert.ParseCa(c.CACert, c.CAKey)
+		if err != nil {
+			return nil, err
+		}
+		cas = append(cas, ca)
+	}
+	for i, extra := range c.AdditionalCAs {
+		if len(extra.CACert) == 0 && len(extra.CAKey) == 0 {
+			continue
+		}
+		ca, err := cert.ParseCa(extra.CACert, extra.CAKey)
+		if err != nil {
+			return nil, fmt.Errorf("parse additional ca[%d]: %w", i, err)
+		}
+		cas = append(cas, ca)
+	}
+	if len(cas) == 0 {
+		return nil, fmt.Errorf("tls_auto requires at least one CA certificate and private key")
+	}
 
-	config := TlsAutoConfig(ca, c.NextProtos, c.ServerNames, c.LeafAlgorithm)
+	config := TlsAutoConfigMulti(cas, c.NextProtos, c.ServerNames, c.LeafAlgorithm)
+	ApplyPQPolicy(config, c.PQMode)
 
 	if c.ECH.Enable {
 		config.EncryptedClientHelloKeys = []tls.EncryptedClientHelloKey{
@@ -334,7 +474,7 @@ func ParseTLSConfig(t TLSConfig) *tls.Config {
 		}
 	}
 
-	return &tls.Config{
+	cfg := &tls.Config{
 		ServerName:                     servername,
 		RootCAs:                        root,
 		NextProtos:                     t.NextProtos,
@@ -342,6 +482,8 @@ func ParseTLSConfig(t TLSConfig) *tls.Config {
 		ClientSessionCache:             tls.NewLRUClientSessionCache(128),
 		EncryptedClientHelloConfigList: echConfig,
 	}
+	ApplyPQPolicy(cfg, t.PQMode)
+	return cfg
 }
 
 func parseEchConfigListOrConfig(echConfig []byte) ([]byte, error) {

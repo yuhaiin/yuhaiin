@@ -145,8 +145,7 @@ func (u *udp) handleResponse(packet *udpSession) error {
 		}
 
 		msg := &dns.Msg{}
-		msg.Data = append(msg.Data, buf[:n]...)
-		if err := msg.Unpack(); err != nil {
+		if err := netapi.UnpackDNSWire(msg, buf[:n]); err != nil {
 			log.Warn("parse dns message failed", "err", err)
 			continue
 		}

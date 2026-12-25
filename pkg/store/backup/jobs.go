@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 	"time"
 	"uuid"
 
-	"filippo.io/age"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 )
@@ -39,11 +39,11 @@ func NormalizeRecoveryPolicy(input contractrecovery.Policy) (contractrecovery.Po
 		return p, errors.New("full backup target must be local or s3")
 	}
 	if p.Recipient != "" {
-		if len(p.Recipient) > 128 {
+		if len(p.Recipient) > 4096 {
 			return p, errors.New("invalid public backup recipient")
 		}
-		if _, err := age.ParseX25519Recipient(p.Recipient); err != nil {
-			return p, errors.New("full backup requires a public age X25519 recipient")
+		if _, err := archive.ParseRecipient(p.Recipient); err != nil {
+			return p, errors.New("full backup requires a public age recipient")
 		}
 	}
 	if p.TimeoutMinutes == 0 {
@@ -102,7 +102,7 @@ func (s *Store) EnqueueRecovery(ctx context.Context, job RecoveryJob) error {
 	if err != nil || len(data) > 64<<10 {
 		return errors.New("invalid backup job metadata")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (s *Store) RecoveryJob(ctx context.Context, id string) (RecoveryJob, error)
 		return job, errors.New("invalid backup identifier")
 	}
 	var data, state string
-	err := s.db.QueryRowContext(ctx, "SELECT substr(data_json,1,65537),state FROM backup_recovery_history WHERE id=?", id).Scan(&data, &state)
+	err := s.db.Read().QueryRowContext(ctx, "SELECT substr(data_json,1,65537),state FROM backup_recovery_history WHERE id=?", id).Scan(&data, &state)
 	if err != nil {
 		return job, err
 	}
@@ -157,7 +157,7 @@ func (s *Store) SaveRecoveryJob(ctx context.Context, job RecoveryJob, expected s
 	if err != nil || len(data) > 64<<10 {
 		return errors.New("invalid backup job metadata")
 	}
-	result, err := s.db.ExecContext(ctx, "UPDATE backup_recovery_history SET state=?,data_json=? WHERE id=? AND state=?", job.State, string(data), job.ID, expected)
+	result, err := s.db.Write().ExecContext(ctx, "UPDATE backup_recovery_history SET state=?,data_json=? WHERE id=? AND state=?", job.State, string(data), job.ID, expected)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (s *Store) RecoveryRetentionCandidates(ctx context.Context) ([]contractreco
 }
 
 func (s *Store) recoveryHistory(ctx context.Context, limit int) ([]contractrecovery.Backup, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT substr(data_json,1,65537) FROM backup_recovery_history ORDER BY created_at DESC,id LIMIT ?", limit)
+	rows, err := s.db.Read().QueryContext(ctx, "SELECT substr(data_json,1,65537) FROM backup_recovery_history ORDER BY created_at DESC,id LIMIT ?", limit)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (s *Store) recoveryHistory(ctx context.Context, limit int) ([]contractrecov
 
 func (s *Store) LastRecoveryAttempt(ctx context.Context) (time.Time, error) {
 	var timestamp sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, "SELECT max(created_at) FROM backup_recovery_history").Scan(&timestamp); err != nil {
+	if err := s.db.Read().QueryRowContext(ctx, "SELECT max(created_at) FROM backup_recovery_history").Scan(&timestamp); err != nil {
 		return time.Time{}, err
 	}
 	if !timestamp.Valid {
@@ -212,7 +212,7 @@ func (s *Store) LastRecoveryAttempt(ctx context.Context) (time.Time, error) {
 }
 
 func (s *Store) RecoveryPending(ctx context.Context) ([]contractrecovery.Backup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT substr(data_json,1,65537) FROM backup_recovery_history
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT substr(data_json,1,65537) FROM backup_recovery_history
 	 WHERE state IN ('queued','capturing','uploading','deleting') OR (state='local_ready' AND json_extract(data_json,'$.target')='s3')
  ORDER BY created_at,id LIMIT 4096`)
 	if err != nil {
@@ -238,7 +238,7 @@ func (s *Store) RecoveryPending(ctx context.Context) ([]contractrecovery.Backup,
 }
 
 func (s *Store) DeleteRecoveryJob(ctx context.Context, id string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM backup_recovery_history WHERE id=? AND state='deleting'", id)
+	result, err := s.db.Write().ExecContext(ctx, "DELETE FROM backup_recovery_history WHERE id=? AND state='deleting'", id)
 	if err != nil {
 		return err
 	}

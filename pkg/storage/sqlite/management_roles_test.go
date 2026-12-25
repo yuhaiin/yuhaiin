@@ -26,10 +26,10 @@ func TestCustomRoleMigrationInterruptedAndRestarted(t *testing.T) {
 	}
 	broken := managementRolesMigration
 	broken.Statements = append(slices.Clone(broken.Statements), "INTERRUPTED MIGRATION")
-	if err := applyMigration(t.Context(), old.DB(), broken); err == nil {
+	if err := applyMigration(t.Context(), old.DB().Write(), broken); err == nil {
 		t.Fatal("interrupted role migration committed")
 	}
-	if schemaObjectExists(t, old.DB(), "management_roles") || queryInt(t, old.DB(), `SELECT count(*) FROM migrate`) != int64(resourceGovernanceMigration.Version) {
+	if schemaObjectExists(t, old.DB().Write(), "management_roles") || queryInt(t, old.DB().Write(), `SELECT count(*) FROM migrate`) != int64(resourceGovernanceMigration.Version) {
 		t.Fatal("partial role schema survived")
 	}
 	if err := old.Close(); err != nil {
@@ -40,7 +40,7 @@ func TestCustomRoleMigrationInterruptedAndRestarted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !schemaObjectExists(t, db.DB(), "management_roles") || queryInt(t, db.DB(), `SELECT count(*) FROM migrate`) != int64(managementServerKDFMigration.Version) {
+		if !schemaObjectExists(t, db.DB().Write(), "management_roles") || queryInt(t, db.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
 			t.Fatal("role schema missing or repeated")
 		}
 		if err := db.Close(); err != nil {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"database/sql"
 	"encoding/binary"
 	"io"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"gvisor.dev/gvisor/pkg/sleep"
 )
@@ -78,10 +78,10 @@ func TestPprofCPUProfileStartsOnRequest(t *testing.T) {
 }
 
 type testStateStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
-func (s testStateStore) SQLDB(context.Context) (*sql.DB, error) { return s.db, nil }
+func (s testStateStore) SQLDB(context.Context) (*sqldb.DB, error) { return s.db, nil }
 
 func TestCompactStateStoreVacuum(t *testing.T) {
 	ctx := t.Context()
@@ -91,18 +91,18 @@ func TestCompactStateStoreVacuum(t *testing.T) {
 	}
 	defer store.Close()
 
-	if _, err := store.DB().ExecContext(ctx, `CREATE TABLE vacuum_test(data BLOB)`); err != nil {
+	if _, err := store.DB().Write().ExecContext(ctx, `CREATE TABLE vacuum_test(data BLOB)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `INSERT INTO vacuum_test VALUES (zeroblob(1048576))`); err != nil {
+	if _, err := store.DB().Write().ExecContext(ctx, `INSERT INTO vacuum_test VALUES (zeroblob(1048576))`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `DELETE FROM vacuum_test`); err != nil {
+	if _, err := store.DB().Write().ExecContext(ctx, `DELETE FROM vacuum_test`); err != nil {
 		t.Fatal(err)
 	}
 
 	var freeBefore int
-	if err := store.DB().QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeBefore); err != nil {
+	if err := store.DB().Write().QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeBefore); err != nil {
 		t.Fatal(err)
 	}
 	if freeBefore == 0 {
@@ -114,7 +114,7 @@ func TestCompactStateStoreVacuum(t *testing.T) {
 	}
 
 	var freeAfter int
-	if err := store.DB().QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeAfter); err != nil {
+	if err := store.DB().Write().QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeAfter); err != nil {
 		t.Fatal(err)
 	}
 	if freeAfter != 0 {

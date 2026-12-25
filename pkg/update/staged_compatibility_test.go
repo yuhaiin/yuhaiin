@@ -55,13 +55,13 @@ func TestStagedCompatibilityGuardsRealExecutableAndLiveDatabaseChanges(t *testin
 	if _, status, err := InspectStagedCompatibility(t.Context(), stage, directory); err != nil || status.State != "compatible" {
 		t.Fatal("valid same-schema target rejected", status, err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "UPDATE metadata SET value='999' WHERE key='schema_version'"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "UPDATE metadata SET value='999' WHERE key='schema_version'"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := InspectStagedCompatibility(t.Context(), stage, directory); !errors.Is(err, sqlite.ErrIncompatibleSchema) {
 		t.Fatal("helper ignored a live WAL schema change", err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "UPDATE metadata SET value=(SELECT CAST(MAX(version) AS TEXT) FROM migrate) WHERE key='schema_version'"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "UPDATE metadata SET value=(SELECT CAST(MAX(version) AS TEXT) FROM migrate) WHERE key='schema_version'"); err != nil {
 		t.Fatal(err)
 	}
 	file, err := os.OpenFile(stage, os.O_WRONLY, 0600)

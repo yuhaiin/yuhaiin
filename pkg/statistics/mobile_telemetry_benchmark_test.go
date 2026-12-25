@@ -36,7 +36,7 @@ func BenchmarkMobileFailureBurst(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*32), "ns/failure")
 	var count uint64
-	if err := c.sqliteDB.QueryRow(`SELECT SUM(failed_count) FROM failure_dimension_hourly f JOIN telemetry_dimension_values v ON f.value_id=v.id WHERE v.dimension='protocol'`).Scan(&count); err != nil {
+	if err := c.sqliteDB.Read().QueryRow(`SELECT SUM(failed_count) FROM failure_dimension_hourly f JOIN telemetry_dimension_values v ON f.value_id=v.id WHERE v.dimension='protocol'`).Scan(&count); err != nil {
 		b.Fatal(err)
 	}
 	if count != uint64(b.N*32) {

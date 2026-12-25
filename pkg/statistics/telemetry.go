@@ -14,6 +14,7 @@ import (
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lru"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
@@ -47,7 +48,7 @@ type dimensionCounter struct {
 }
 
 type telemetryRecorder struct {
-	db              *sql.DB
+	db              *sqldb.DB
 	ctx             context.Context
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
@@ -62,7 +63,7 @@ type telemetryRecorder struct {
 	lastMaintenance time.Time
 }
 
-func newTelemetryRecorder(db *sql.DB) *telemetryRecorder {
+func newTelemetryRecorder(db *sqldb.DB) *telemetryRecorder {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &telemetryRecorder{
 		db:        db,
@@ -248,6 +249,9 @@ func dimensionsForConnection(info contractconnection.Connection) []telemetryDime
 		"process":     info.Process,
 		"selector":    info.SelectorName,
 		"destination": telemetryDestination(info),
+		// ISO country codes from the GeoIP database; empty when it is not set.
+		"geo":         info.Geo,
+		"outboundGeo": info.OutboundGeo,
 	}
 	for _, match := range info.MatchHistory {
 		if match.RuleName != "" {
@@ -390,8 +394,8 @@ func (tx *telemetryTransaction) commit() error {
 	return nil
 }
 
-func persistTrafficDimensions(ctx context.Context, db *sql.DB, valueIDs *lru.SyncLru[telemetryDimension, int64], deltas map[telemetryDimension]trafficDelta) error {
-	raw, err := db.BeginTx(ctx, nil)
+func persistTrafficDimensions(ctx context.Context, db *sqldb.DB, valueIDs *lru.SyncLru[telemetryDimension, int64], deltas map[telemetryDimension]trafficDelta) error {
+	raw, err := db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -413,8 +417,8 @@ func persistTrafficDimensions(ctx context.Context, db *sql.DB, valueIDs *lru.Syn
 	}
 	return tx.commit()
 }
-func persistFailureCounts(ctx context.Context, db *sql.DB, valueIDs *lru.SyncLru[telemetryDimension, int64], counts map[failureBucket]uint64) error {
-	raw, err := db.BeginTx(ctx, nil)
+func persistFailureCounts(ctx context.Context, db *sqldb.DB, valueIDs *lru.SyncLru[telemetryDimension, int64], counts map[failureBucket]uint64) error {
+	raw, err := db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -449,7 +453,7 @@ func (r *telemetryRecorder) compactOldTelemetry(now time.Time) {
 
 	hourlyCutoff := now.UTC().Truncate(time.Hour).Add(-telemetryHourlyRetention).Unix()
 	dailyCutoff := now.UTC().Truncate(24 * time.Hour).Add(-telemetryDailyRetention).Unix()
-	tx, err := r.db.BeginTx(context.Background(), nil)
+	tx, err := r.db.Write().BeginTx(context.Background(), nil)
 	if err != nil {
 		log.Warn("begin telemetry maintenance failed", "err", err)
 		return
@@ -544,19 +548,19 @@ func (r *telemetryRecorder) compactOldTelemetry(now time.Time) {
 	}
 }
 
-func normalizePersistedFakeIPDestinations(db *sql.DB) {
+func normalizePersistedFakeIPDestinations(db *sqldb.DB) {
 	if db == nil {
 		return
 	}
 	ctx := context.Background()
 	var normalized string
-	if err := db.QueryRowContext(ctx, `
+	if err := db.Read().QueryRowContext(ctx, `
 		SELECT value FROM metadata WHERE key = 'telemetry_fakeip_destination_normalized'
 	`).Scan(&normalized); err == nil && normalized == "1" {
 		return
 	}
 	fakeIPs := make(map[string]string)
-	rows, err := db.QueryContext(ctx, `SELECT ip, domain FROM fakeip_entries ORDER BY last_used_at DESC`)
+	rows, err := db.Read().QueryContext(ctx, `SELECT ip, domain FROM fakeip_entries ORDER BY last_used_at DESC`)
 	if err != nil {
 		log.Warn("load fakeip telemetry mappings failed", "err", err)
 		return
@@ -585,7 +589,7 @@ func normalizePersistedFakeIPDestinations(db *sql.DB) {
 		return
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		log.Warn("begin fakeip telemetry normalization failed", "err", err)
 		return
@@ -656,7 +660,7 @@ func normalizePersistedFakeIPDestinations(db *sql.DB) {
 		log.Warn("commit fakeip telemetry normalization failed", "err", err)
 		return
 	}
-	if _, err := db.ExecContext(ctx, `
+	if _, err := db.Write().ExecContext(ctx, `
 		INSERT INTO metadata(key, value)
 		VALUES ('telemetry_fakeip_destination_normalized', '1')
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value

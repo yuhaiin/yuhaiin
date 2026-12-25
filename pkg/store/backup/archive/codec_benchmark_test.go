@@ -40,7 +40,7 @@ func BenchmarkRecoveryArchiveExternalRecipient(b *testing.B) {
 			if err := source.Close(); err != nil {
 				b.Fatal(err)
 			}
-			key, err := age.GenerateX25519Identity()
+			key, err := age.GenerateHybridIdentity()
 			if err != nil {
 				b.Fatal(err)
 			}

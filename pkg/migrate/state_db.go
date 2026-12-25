@@ -2,12 +2,12 @@ package migrate
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
@@ -38,11 +38,11 @@ func (s *StateDB) Migrate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("initialize state sqlite database: %w", err)
 	}
-	if err := initializeSQLiteDefaults(ctx, store.DB()); err != nil {
+	if err := initializeSQLiteDefaults(ctx, store.DB().Write()); err != nil {
 		_ = store.Close()
 		return fmt.Errorf("initialize sqlite defaults: %w", err)
 	}
-	if compacted, err := storagesqlite.CompactIfNeeded(ctx, store.DB()); err != nil {
+	if compacted, err := storagesqlite.CompactIfNeeded(ctx, store.DB().Write()); err != nil {
 		log.Warn("vacuum state on startup failed", "err", err)
 	} else if compacted {
 		log.Info("vacuum state database on startup")
@@ -52,7 +52,7 @@ func (s *StateDB) Migrate(ctx context.Context) error {
 	return nil
 }
 
-func (s *StateDB) SQLDB(_ context.Context) (*sql.DB, error) {
+func (s *StateDB) SQLDB(_ context.Context) (*sqldb.DB, error) {
 	if s == nil {
 		return nil, errors.New("state db is nil")
 	}

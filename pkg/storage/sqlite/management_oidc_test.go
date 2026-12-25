@@ -29,19 +29,19 @@ func TestOIDCMigrationPreservesLegacyBindingsAndRollsBackOnInterruption(t *testi
 		`INSERT INTO management_oauth_providers(provider,client_id,client_secret,redirect_url) VALUES('github','legacy-client','private-client-secret','https://controller.test/api/v2/auth/oauth/github/callback')`,
 		`INSERT INTO management_oauth_links(provider,subject,user_id,display_name,created_at) VALUES('github','legacy-subject','u','Legacy name',123)`,
 	} {
-		if _, err := old.DB().ExecContext(t.Context(), statement); err != nil {
+		if _, err := old.DB().Write().ExecContext(t.Context(), statement); err != nil {
 			t.Fatal(err)
 		}
 	}
 	broken := managementOIDCMigration
 	broken.Statements = append(slices.Clone(broken.Statements), "INTERRUPTED MIGRATION")
-	if err := applyMigration(t.Context(), old.DB(), broken); err == nil {
+	if err := applyMigration(t.Context(), old.DB().Write(), broken); err == nil {
 		t.Fatal("broken migration committed")
 	}
-	if queryInt(t, old.DB(), `SELECT count(*) FROM management_oauth_links WHERE subject='legacy-subject'`) != 1 || queryInt(t, old.DB(), `SELECT count(*) FROM migrate`) != int64(managementRolesMigration.Version) {
+	if queryInt(t, old.DB().Write(), `SELECT count(*) FROM management_oauth_links WHERE subject='legacy-subject'`) != 1 || queryInt(t, old.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementRolesMigration.Version) {
 		t.Fatal("interrupted migration lost legacy state")
 	}
-	if _, err := old.DB().ExecContext(t.Context(), `SELECT issuer FROM management_oauth_providers`); err == nil {
+	if _, err := old.DB().Write().ExecContext(t.Context(), `SELECT issuer FROM management_oauth_providers`); err == nil {
 		t.Fatal("partial OIDC schema survived interruption")
 	}
 	if err := old.Close(); err != nil {
@@ -54,10 +54,10 @@ func TestOIDCMigrationPreservesLegacyBindingsAndRollsBackOnInterruption(t *testi
 		}
 		var secret, issuer string
 		var revision int
-		if err := upgraded.DB().QueryRowContext(t.Context(), `SELECT client_secret,issuer,revision FROM management_oauth_providers WHERE provider='github'`).Scan(&secret, &issuer, &revision); err != nil || secret != "private-client-secret" || issuer != "" || revision != 1 {
+		if err := upgraded.DB().Read().QueryRowContext(t.Context(), `SELECT client_secret,issuer,revision FROM management_oauth_providers WHERE provider='github'`).Scan(&secret, &issuer, &revision); err != nil || secret != "private-client-secret" || issuer != "" || revision != 1 {
 			t.Fatal("legacy provider changed during migration", err)
 		}
-		if queryInt(t, upgraded.DB(), `SELECT count(*) FROM management_oauth_links WHERE user_id='u' AND subject='legacy-subject' AND issuer='https://github.com'`) != 1 || queryInt(t, upgraded.DB(), `SELECT count(*) FROM migrate`) != int64(managementServerKDFMigration.Version) {
+		if queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM management_oauth_links WHERE user_id='u' AND subject='legacy-subject' AND issuer='https://github.com'`) != 1 || queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
 			t.Fatal("legacy binding missing or migration repeated")
 		}
 		if err := upgraded.Close(); err != nil {

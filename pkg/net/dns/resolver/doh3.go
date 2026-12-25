@@ -1,10 +1,11 @@
 package resolver
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
+
 	"fmt"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"io"
 	"net/http"
 
@@ -30,6 +31,7 @@ func NewDoH3(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{
 		ServerName: config.serverName(u),
 	}
+	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
 
 	tr := &http3.Transport{
 		Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
@@ -77,15 +79,12 @@ func NewDoH3(config Config) (Transport, error) {
 			return p, fmt.Errorf("response content length is too large: %d", resp.ContentLength)
 		}
 
-		buf := pool.GetBytes(resp.ContentLength)
-
-		_, err = io.ReadFull(resp.Body, buf)
+		p.Data = make([]byte, dns.MsgPrefixSize+resp.ContentLength)
+		_, err = io.ReadFull(resp.Body, p.Data[dns.MsgPrefixSize:])
 		if err != nil {
-			pool.PutBytes(buf)
 			return p, fmt.Errorf("doh3 post failed: %w", err)
 		}
 
-		p.Data = bytes.Clone(buf)
 		err = p.Unpack()
 		return p, err
 	}), nil

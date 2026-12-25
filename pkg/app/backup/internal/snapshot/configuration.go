@@ -16,10 +16,10 @@ import (
 var excludedTables = []string{
 	"backup_recovery_history", "backup_recovery_imports", "certificate_acme_accounts",
 	"certificate_dns_cleanup", "certificate_dns_providers", "certificate_references",
-	"configuration_changes", "connection_history", "connection_sessions", "failed_connection_history",
+	"configuration_changes", "connection_history", "dns_query_history", "dns_query_history_settings", "connection_sessions", "failed_connection_history",
 	"failure_dimension_daily", "failure_dimension_hourly", "fakeip_cursors", "fakeip_entries", "fakeip_pool_counts",
 	"gateway_ca", "gateway_statistics", "inbound_statistics", "managed_certificate_material", "managed_certificates",
-	"node_runtime_stats", "node_speed_budget", "statistics_kv", "telemetry_dimension_values",
+	"node_runtime_stats", "node_speed_budget", "share_feed_access", "statistics_kv", "telemetry_dimension_values",
 	"traffic_dimension_daily", "traffic_dimension_hourly", "traffic_hourly",
 	"user_usage_activity", "user_usage_audit", "user_usage_buckets", "user_usage_flush", "user_usage_totals", "user_usage_users",
 }
@@ -31,7 +31,7 @@ func SanitizeConfiguration(ctx context.Context, path string) error {
 	}
 	defer func() { _ = store.Close() }()
 
-	db := store.DB()
+	db := store.DB().Write()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin sqlite backup snapshot sanitizing failed: %w", err)

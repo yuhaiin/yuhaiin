@@ -66,7 +66,7 @@ func TestFakeIPCacheBoundsAndLeaseSurvivesReplacement(t *testing.T) {
 	if _, ok := p.cache.ips[ip]; ok {
 		t.Fatal("oldest slot was not replaced")
 	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.GetFakeIPForDomain("replacement.example"); !got.IsValid() || got == ip {
@@ -114,7 +114,7 @@ func TestFakeIPCacheSharedHandlesAndDeletion(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	if got := second.GetFakeIPForDomain("third.example"); got.IsValid() {
@@ -129,10 +129,10 @@ func TestFakeIPCacheSharedHandlesAndDeletion(t *testing.T) {
 func TestFakeIPCacheAllocationRollbackDoesNotPublish(t *testing.T) {
 	p, db := newTestSQLiteFakeIPPool(t, netip.MustParsePrefix("198.18.0.1/32"), 1)
 	ip := p.GetFakeIPForDomain("original.example")
-	if _, err := db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER reject_fakeip BEFORE INSERT ON fakeip_entries BEGIN SELECT RAISE(ABORT, 'allocation failed'); END`); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `CREATE TRIGGER reject_fakeip BEFORE INSERT ON fakeip_entries BEGIN SELECT RAISE(ABORT, 'allocation failed'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.GetFakeIPForDomain("replacement.example"); got.IsValid() {
@@ -141,7 +141,7 @@ func TestFakeIPCacheAllocationRollbackDoesNotPublish(t *testing.T) {
 	if domain, ok := p.GetDomainFromIP(ip); !ok || domain != "original.example" {
 		t.Fatalf("rollback lost original mapping: %q, %v", domain, ok)
 	}
-	tx, err := db.BeginTx(t.Context(), nil)
+	tx, err := db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestFakeIPCachedTouchProtectsReuseAndDoesNotSlide(t *testing.T) {
 	p, db := newTestSQLiteFakeIPPool(t, netip.MustParsePrefix("198.18.0.1/32"), 1)
 	ip := p.GetFakeIPForDomain("active.example")
 	stale := time.Now().Add(-2 * time.Hour).UnixNano()
-	if _, err := db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, stale); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, stale); err != nil {
 		t.Fatal(err)
 	}
 	p.cache.entries[p.cache.ips[ip]].lastTouch.Store(stale)
@@ -168,7 +168,7 @@ func TestFakeIPCachedTouchProtectsReuseAndDoesNotSlide(t *testing.T) {
 	// A cold read within the batching interval must retain the persisted time,
 	// rather than delay the next touch by a fresh interval on every cache load.
 	recent := time.Now().Add(-4 * time.Minute).UnixNano()
-	if _, err := db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, recent); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, recent); err != nil {
 		t.Fatal(err)
 	}
 	p.cache.removeDomain("active.example")
@@ -199,7 +199,7 @@ func TestFakeIPCacheSharedHandleTouchProtectsReuse(t *testing.T) {
 	defer second.Close()
 	ip := first.GetFakeIPForDomain("recent.example")
 	stale := time.Now().Add(-2 * time.Hour).UnixNano()
-	if _, err := db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, stale); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, stale); err != nil {
 		t.Fatal(err)
 	}
 	first.cache.entries[first.cache.ips[ip]].lastTouch.Store(stale)

@@ -9,18 +9,19 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 )
 
-type GatewayStore struct{ db *sql.DB }
+type GatewayStore struct{ db *sqldb.DB }
 
-func NewGatewayStore(db *sql.DB) *GatewayStore { return &GatewayStore{db} }
+func NewGatewayStore(db *sqldb.DB) *GatewayStore { return &GatewayStore{db} }
 
 // SynchronizeCertificateReferences repairs ownership after a configuration-only
 // import, before startup publishes listeners. Private certificate tables are not
 // part of that import; deletion guards must reflect the imported Gateway draft.
 func (s *GatewayStore) SynchronizeCertificateReferences(ctx context.Context, cfg contract.Config) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -57,7 +58,7 @@ func (s *GatewayStore) SynchronizeCertificateReferences(ctx context.Context, cfg
 
 func (s *GatewayStore) Load(ctx context.Context) (contract.Config, error) {
 	var data string
-	err := s.db.QueryRowContext(ctx, `SELECT data_json FROM gateway_configuration WHERE id=1`).Scan(&data)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT data_json FROM gateway_configuration WHERE id=1`).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contract.Config{Gateways: []contract.Gateway{}, Rules: []contract.Rule{}, Upstreams: []contract.Upstream{}, Interceptions: []contract.Interception{}, FilterLists: []contract.FilterList{}}, nil
 	}
@@ -74,7 +75,7 @@ func (s *GatewayStore) Load(ctx context.Context) (contract.Config, error) {
 // Save commits the complete, validated configuration and all external resource
 // references together. The runtime prepares first and swaps only after success.
 func (s *GatewayStore) Save(ctx context.Context, cfg contract.Config) (contract.Config, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return cfg, err
 	}
@@ -232,7 +233,7 @@ func (s *GatewayStore) Save(ctx context.Context, cfg contract.Config) (contract.
 func (s *GatewayStore) LoadCA(ctx context.Context) ([]byte, []byte, uint64, error) {
 	var cert, key []byte
 	var revision uint64
-	err := s.db.QueryRowContext(ctx, `SELECT certificate_pem,private_key_pem,revision FROM gateway_ca WHERE id=1`).Scan(&cert, &key, &revision)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT certificate_pem,private_key_pem,revision FROM gateway_ca WHERE id=1`).Scan(&cert, &key, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, 0, nil
 	}
@@ -242,9 +243,9 @@ func (s *GatewayStore) SaveCA(ctx context.Context, cert, key []byte, revision ui
 	var result sql.Result
 	var err error
 	if revision == 0 {
-		result, err = s.db.ExecContext(ctx, `INSERT INTO gateway_ca(id,certificate_pem,private_key_pem,revision) VALUES(1,?,?,1) ON CONFLICT(id) DO NOTHING`, cert, key)
+		result, err = s.db.Write().ExecContext(ctx, `INSERT INTO gateway_ca(id,certificate_pem,private_key_pem,revision) VALUES(1,?,?,1) ON CONFLICT(id) DO NOTHING`, cert, key)
 	} else {
-		result, err = s.db.ExecContext(ctx, `UPDATE gateway_ca SET certificate_pem=?,private_key_pem=?,revision=revision+1 WHERE id=1 AND revision=?`, cert, key, revision)
+		result, err = s.db.Write().ExecContext(ctx, `UPDATE gateway_ca SET certificate_pem=?,private_key_pem=?,revision=revision+1 WHERE id=1 AND revision=?`, cert, key, revision)
 	}
 
 	if err != nil {

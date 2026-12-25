@@ -21,6 +21,7 @@ import (
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -29,7 +30,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
-func recoveryRestoreArchive(t *testing.T) ([]byte, contractrecovery.Manifest, *age.X25519Identity) {
+func recoveryRestoreArchive(t *testing.T) ([]byte, contractrecovery.Manifest, *age.HybridIdentity) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("offline activation needs directory synchronization")
@@ -75,16 +76,16 @@ func TestEncryptedRecoveryRetainsPrivateSourceURL(t *testing.T) {
 	const legacyRoot = `{"privateKey":"encrypted-legacy-root-marker"}`
 	const legacyNode = `{"identityRecord":"encrypted-legacy-node-marker"}`
 	const legacyInbound = `{"identityRecord":"encrypted-legacy-inbound-marker"}`
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO route_registries(id,name,url,enabled,builtin,updated_at) VALUES('private','Private',?,1,0,1)`, privateURL); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO route_registries(id,name,url,enabled,builtin,updated_at) VALUES('private','Private',?,1,0,1)`, privateURL); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO outbound_selectors(id,name,node_id,revision,policy_json) VALUES('private','Private','tls',1,?)`, privatePolicy); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO outbound_selectors(id,name,node_id,revision,policy_json) VALUES('private','Private','tls',1,?)`, privatePolicy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO node_monitoring_settings(id,data_json) VALUES(1,?)`, privateMonitoring); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO node_monitoring_settings(id,data_json) VALUES(1,?)`, privateMonitoring); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('reality','Reality','','manual',0,'["reality"]',1,?)`, privateReality); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('reality','Reality','','manual',0,'["reality"]',1,?)`, privateReality); err != nil {
 		t.Fatal(err)
 	}
 	options, err := backupstore.New(db.DB()).Get(t.Context())
@@ -95,13 +96,13 @@ func TestEncryptedRecoveryRetainsPrivateSourceURL(t *testing.T) {
 	if err := backupstore.New(db.DB()).Save(t.Context(), options); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT OR REPLACE INTO settings_json(id,version,data_json,updated_at) VALUES(1,1,?,1)`, legacyRoot); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT OR REPLACE INTO settings_json(id,version,data_json,updated_at) VALUES(1,1,?,1)`, legacyRoot); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO nodes(hash,group_name,name,origin,updated_at,data_json) VALUES('archived','','Archived',1,1,?)`, legacyNode); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes(hash,group_name,name,origin,updated_at,data_json) VALUES('archived','','Archived',1,1,?)`, legacyNode); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO inbounds(name,enabled,inbound_type,updated_at,data_json) VALUES('archived',0,'http',1,?)`, legacyInbound); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO inbounds(name,enabled,inbound_type,updated_at,data_json) VALUES('archived',0,'http',1,?)`, legacyInbound); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -160,7 +161,7 @@ func TestEncryptedRecoveryRetainsPrivateSourceURL(t *testing.T) {
 	if restoredNode.Chain[1].HTTP == nil || restoredNode.Chain[1].HTTP.User != "encrypted-user-marker" || restoredNode.Chain[1].HTTP.Password != "" {
 		t.Fatal("encrypted recovery changed username-only authentication")
 	}
-	restoredOptions, err := backupstore.New(reader).Get(t.Context())
+	restoredOptions, err := backupstore.New(sqldb.Single(reader)).Get(t.Context())
 	if err != nil || restoredOptions.S3.EndpointURL != privateBackupURL {
 		t.Fatal("encrypted recovery changed the private backup endpoint", err)
 	}
@@ -191,7 +192,7 @@ func TestRecoveryRestoredTokenScopeAndRevocationRemainEffective(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identity.DB().ExecContext(t.Context(), "UPDATE management_credentials SET revoked=1 WHERE id=?", revoked.ID); err != nil {
+	if _, err := identity.DB().Write().ExecContext(t.Context(), "UPDATE management_credentials SET revoked=1 WHERE id=?", revoked.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := identity.Close(); err != nil {
@@ -218,7 +219,7 @@ func TestRecoveryRestoredTokenScopeAndRevocationRemainEffective(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	restored := managementauth.NewStore(reader)
+	restored := managementauth.NewStore(sqldb.Single(reader))
 	principal, err := restored.Authenticate(t.Context(), token.Secret, "token")
 	if err != nil || !principal.Allows(managementauth.SettingsRead) || principal.Allows(managementauth.SettingsWrite) {
 		t.Fatal("restored token did not retain its effective scope", err)
@@ -251,7 +252,7 @@ func TestRecoverySSTPCredentialsPreservedForOriginalAndResetForClone(t *testing.
 		return result
 	}
 	active, revoked := issue("active"), issue("revoked")
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO management_passkeys(credential_id,user_id,rp_id,data,name,created_at) VALUES(x'1234','owner','example.org',x'010203','key',1)`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO management_passkeys(credential_id,user_id,rp_id,data,name,created_at) VALUES(x'1234','owner','example.org',x'010203','key',1)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := credentials.Revoke(t.Context(), actor, revoked.ID); err != nil {
@@ -286,7 +287,7 @@ func TestRecoverySSTPCredentialsPreservedForOriginalAndResetForClone(t *testing.
 			}
 			defer restored.Close()
 			var passkeys int
-			if err := restored.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM management_passkeys WHERE credential_id=x'1234'`).Scan(&passkeys); err != nil || (mode == "original" && passkeys != 1) || (mode == "clone" && passkeys != 0) {
+			if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_passkeys WHERE credential_id=x'1234'`).Scan(&passkeys); err != nil || (mode == "original" && passkeys != 1) || (mode == "clone" && passkeys != 0) {
 				t.Fatal("passkey restoration does not match instance identity", mode, passkeys, err)
 			}
 			proxy, err := managementauth.NewProxyCredentials(t.Context(), managementauth.NewStore(restored.DB()))
@@ -356,7 +357,7 @@ func TestOfflineRecoveryPreviewRestoreAndRollbackExistingInstance(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := store.NewNodeStore(db).Get(t.Context(), "tls")
+	stored, err := store.NewNodeStore(sqldb.Single(db)).Get(t.Context(), "tls")
 	if err != nil || stored.Chain[0].TLSTermination.TLS.Certificates[0].CertFilePath != filepath.Join(canonicalTarget, "site.crt") {
 		t.Fatal("relative file dependency was not rebound to restored deployment", stored, err)
 	}
@@ -415,7 +416,7 @@ func TestOfflineRecoveryCloneResetsIdentityCredentialsAndListeners(t *testing.T)
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM nodes_v2 WHERE enabled!=0 OR json_extract(data_json,'$.enabled')=1").Scan(&count); err != nil || count != 0 {
 		t.Fatal("clone activated source VPN nodes")
 	}
-	backups, err := backupstore.New(db).Get(t.Context())
+	backups, err := backupstore.New(sqldb.Single(db)).Get(t.Context())
 	if err != nil || backups.S3.Enabled || backups.Interval != 0 || backups.S3.AccessKey != "" || backups.S3.SecretKey != "" || backups.InstanceName != result.InstanceID {
 		t.Fatal("clone can overwrite the source instance's scheduled S3 backups", err)
 	}
@@ -541,15 +542,15 @@ func TestRecoveryMonitoringSchedulesPreservedForOriginalAndDisabledForClone(t *t
 				t.Fatal(err)
 			}
 			defer restored.Close()
-			restoredOptions, err := backupstore.New(restored).Get(t.Context())
+			restoredOptions, err := backupstore.New(sqldb.Single(restored)).Get(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if restoredOptions.Recovery == nil || restoredOptions.Recovery.LocalPoints == nil || restoredOptions.Recovery.LocalPoints.Enabled != (mode == "original") {
 				t.Fatal("clone inherited local deletion consent", restoredOptions.Recovery)
 			}
-			certificatesStore := certificates.New(restored)
-			restoredInputs, err := backupstore.LoadRecoveryRuntime(t.Context(), restored)
+			certificatesStore := certificates.New(sqldb.Single(restored))
+			restoredInputs, err := backupstore.LoadRecoveryRuntime(t.Context(), sqldb.Single(restored))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -588,12 +589,12 @@ func TestRecoveryMonitoringSchedulesPreservedForOriginalAndDisabledForClone(t *t
 					t.Fatal("source certificate identity/cleanup copied to clone", table, count)
 				}
 			}
-			configuration, err := store.NewMonitoringStore(restored).Get(t.Context())
+			configuration, err := store.NewMonitoringStore(sqldb.Single(restored)).Get(t.Context())
 			enabled := mode == "original"
 			if err != nil || configuration.Probe.Enabled != enabled || configuration.Speed.Enabled != enabled || configuration.UploadSpeed == nil || configuration.UploadSpeed.Enabled != enabled {
 				t.Fatal("wrong global schedule state", configuration, err)
 			}
-			value, err := store.NewSelectorStore(restored).Get(t.Context(), automatic.ID)
+			value, err := store.NewSelectorStore(sqldb.Single(restored)).Get(t.Context(), automatic.ID)
 			if err != nil || value.Policy == nil {
 				t.Fatal(value, err)
 			}
@@ -611,7 +612,7 @@ func TestRecoveryMonitoringSchedulesPreservedForOriginalAndDisabledForClone(t *t
 			if value.Revision != expectedRevision {
 				t.Fatal("incorrect configuration revision", value.Revision, expectedRevision)
 			}
-			unchanged, err := store.NewSelectorStore(restored).Get(t.Context(), manual.ID)
+			unchanged, err := store.NewSelectorStore(sqldb.Single(restored)).Get(t.Context(), manual.ID)
 			if err != nil || unchanged.Policy != nil || unchanged.Revision != manual.Revision {
 				t.Fatal("manual selector changed", unchanged, err)
 			}

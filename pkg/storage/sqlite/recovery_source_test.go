@@ -17,10 +17,10 @@ func TestRecoverySnapshotSpaceCheckIncludesCommittedWALBeforeWriting(t *testing.
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, err := store.DB().ExecContext(t.Context(), "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0"); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('space_fixture',?)", strings.Repeat("x", 2<<20)); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('space_fixture',?)", strings.Repeat("x", 2<<20)); err != nil {
 		t.Fatal(err)
 	}
 	main, err := os.Stat(source)
@@ -40,7 +40,7 @@ func TestRecoverySnapshotSpaceCheckIncludesCommittedWALBeforeWriting(t *testing.
 		t.Fatal("VACUUM wrote before space admission", err)
 	}
 	var length int
-	if err := store.DB().QueryRowContext(t.Context(), "SELECT length(value) FROM metadata WHERE key='space_fixture'").Scan(&length); err != nil || length != 2<<20 {
+	if err := store.DB().Read().QueryRowContext(t.Context(), "SELECT length(value) FROM metadata WHERE key='space_fixture'").Scan(&length); err != nil || length != 2<<20 {
 		t.Fatal("space rejection changed the source", length, err)
 	}
 }
@@ -81,7 +81,7 @@ func TestRecoveryReadOnlySnapshotIncludesWALAndDoesNotMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('wal_recovery_source','committed')"); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('wal_recovery_source','committed')"); err != nil {
 		t.Fatal(err)
 	}
 	if err := RequireClosed(source); err == nil {
@@ -89,7 +89,7 @@ func TestRecoveryReadOnlySnapshotIncludesWALAndDoesNotMigrate(t *testing.T) {
 	}
 	destination := filepath.Join(directory, "snapshot.db")
 	version, err := SnapshotRecoveryDatabase(t.Context(), source, destination, "configuration", 100<<30)
-	if err != nil || version != configurationChangesMigration.Version {
+	if err != nil || version != migrations[len(migrations)-1].Version {
 		t.Fatalf("read-only WAL snapshot: %d %v", version, err)
 	}
 	reader, err := OpenSnapshotReader(t.Context(), destination)

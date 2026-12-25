@@ -23,7 +23,7 @@ func benchmarkAuditStore(b *testing.B) *Store {
 // to measure baseline and current private-database transactions.
 func seedAuditHistory(b *testing.B, s *Store) {
 	b.Helper()
-	if _, err := s.db.ExecContext(b.Context(), `WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<10000) INSERT INTO management_security_events(occurred_at,event,actor_id,subject_id) SELECT ?,'benchmark.updated','actor','resource' FROM ids`, time.Now().Unix()); err != nil {
+	if _, err := s.db.Write().ExecContext(b.Context(), `WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<10000) INSERT INTO management_security_events(occurred_at,event,actor_id,subject_id) SELECT ?,'benchmark.updated','actor','resource' FROM ids`, time.Now().Unix()); err != nil {
 		b.Fatal(err)
 	}
 }
@@ -33,7 +33,7 @@ func BenchmarkManagementAuditTransaction(b *testing.B) {
 	ctx := b.Context()
 	b.ReportAllocs()
 	for b.Loop() {
-		tx, err := s.db.BeginTx(ctx, nil)
+		tx, err := s.db.Write().BeginTx(ctx, nil)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func BenchmarkManagementAuthenticate(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	if _, err = s.db.ExecContext(b.Context(), `UPDATE management_users SET credential='benchmark-only-record' WHERE id=?`, u.ID); err != nil {
+	if _, err = s.db.Write().ExecContext(b.Context(), `UPDATE management_users SET credential='benchmark-only-record' WHERE id=?`, u.ID); err != nil {
 		b.Fatal(err)
 	}
 	token, err := s.IssueToken(b.Context(), Principal{UserID: u.ID, Permissions: RolePermissions(Admin)}, u.ID, []Permission{NodesRead}, 0)
@@ -69,12 +69,12 @@ func BenchmarkManagementAuthenticate(b *testing.B) {
 func BenchmarkManagementAuditWithOutboxAndLocalAck(b *testing.B) {
 	s := benchmarkAuditStore(b)
 	seedAuditHistory(b, s)
-	if _, err := s.db.ExecContext(b.Context(), `UPDATE management_audit_settings SET forward_enabled=1,forward_endpoint='https://siem.example'`); err != nil {
+	if _, err := s.db.Write().ExecContext(b.Context(), `UPDATE management_audit_settings SET forward_enabled=1,forward_endpoint='https://siem.example'`); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		tx, err := s.db.BeginTx(b.Context(), nil)
+		tx, err := s.db.Write().BeginTx(b.Context(), nil)
 		if err != nil {
 			b.Fatal(err)
 		}

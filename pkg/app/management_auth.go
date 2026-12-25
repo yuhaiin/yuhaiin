@@ -17,7 +17,7 @@ func reservedManagementPath(path string) bool {
 func (app *AppInstance) protectManagement(ctx context.Context) error {
 	var handler http.Handler
 	if app.HTTPMiddleware != nil {
-		wrapped, closer, err := app.HTTPMiddleware(ctx, app.Mux, httpapi.MiddlewareOptions{DataDirectory: app.ConfigPath, AcceptOrigin: app.acceptManagementOrigin, UserUsage: app.UserUsage, ConfigurationChanges: app.ConfigurationChanges})
+		wrapped, closer, err := app.HTTPMiddleware(ctx, app.Mux, httpapi.MiddlewareOptions{DataDirectory: app.ConfigPath, AcceptOrigin: app.acceptManagementOrigin, UserUsage: app.UserUsage, ConfigurationChanges: app.ConfigurationChanges, Operations: app.Operations})
 		if err != nil {
 			return err
 		}
@@ -33,6 +33,11 @@ func (app *AppInstance) protectManagement(ctx context.Context) error {
 	}
 	outer := http.NewServeMux()
 	outer.Handle("/", handler)
+	if app.shareFeeds != nil {
+		// The token in the path authorizes the request; management sessions
+		// and origins play no part in it.
+		outer.Handle(httpapi.ShareFeedRoute, app.shareFeeds)
+	}
 	app.Mux = outer
 	return nil
 }

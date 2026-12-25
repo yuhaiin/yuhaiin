@@ -7,21 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"strings"
 	"time"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/route/processpath"
 )
 
 type RouteListStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 type RouteListExecer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func NewRouteListStore(db *sql.DB) *RouteListStore {
+func NewRouteListStore(db *sqldb.DB) *RouteListStore {
 	return &RouteListStore{db: db}
 }
 
@@ -29,7 +31,7 @@ func (s *RouteListStore) ListRouteLists(ctx context.Context) ([]contractroute.Li
 	if s == nil || s.db == nil {
 		return nil, errors.New("route list store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT data_json
 		FROM route_lists_v2
 		WHERE owner_rule_id IS NULL
@@ -62,7 +64,7 @@ func (s *RouteListStore) ListRouteListDetails(ctx context.Context) ([]contractro
 	if s == nil || s.db == nil {
 		return nil, errors.New("route list store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT data_json
 		FROM route_lists_v2
 		ORDER BY name
@@ -95,7 +97,7 @@ func (s *RouteListStore) GetRouteList(ctx context.Context, name string) (contrac
 		return contractroute.RouteListDetail{}, errors.New("route list store database is nil")
 	}
 	var dataJSON string
-	err := s.db.QueryRowContext(ctx, `SELECT data_json FROM route_lists_v2 WHERE id = ?`, name).Scan(&dataJSON)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT data_json FROM route_lists_v2 WHERE id = ?`, name).Scan(&dataJSON)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return contractroute.RouteListDetail{}, fmt.Errorf("%w: route list %s not found", ErrNotFound, name)
@@ -301,7 +303,30 @@ func validateRouteListDetail(detail contractroute.RouteListDetail) error {
 	if strings.TrimSpace(detail.Name) == "" {
 		return errors.New("route list name is empty")
 	}
+	if detail.Type == "process" && detail.Source.Type == "local" && detail.Source.Local != nil {
+		return validateProcessEntries(detail)
+	}
 	return nil
+}
+
+// validateProcessEntries rejects process entries that cannot be compiled on
+// this platform, naming the list and every offending line.
+func validateProcessEntries(detail contractroute.RouteListDetail) error {
+	flavor := processpath.HostSyntax()
+	var problems []string
+	for i, line := range detail.Source.Local.Lists {
+		entry := contractroute.TrimListEntry(line)
+		if entry == "" {
+			continue
+		}
+		if _, err := flavor.Compile(entry); err != nil {
+			problems = append(problems, fmt.Sprintf("line %d: %v", i+1, err))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("process list %q (%s): %s", detail.Name, detail.ID, strings.Join(problems, "; "))
 }
 
 func routeListItemFromDetail(detail contractroute.RouteListDetail) contractroute.ListItem {

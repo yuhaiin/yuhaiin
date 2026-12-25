@@ -2,6 +2,8 @@ package resolver
 
 import (
 	"crypto/tls"
+
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 )
 
 func init() {
@@ -10,6 +12,7 @@ func init() {
 
 func NewDoT(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{}
+	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
 	d, err := newTCP(config, "853", tlsConfig)
 	if err != nil {
 		return nil, err

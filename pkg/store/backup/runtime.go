@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 )
 
@@ -22,7 +23,7 @@ func (s *Store) RecordRecoveryRuntime(ctx context.Context, inputs contractrecove
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -36,9 +37,9 @@ func (s *Store) RecordRecoveryRuntime(ctx context.Context, inputs contractrecove
 	return tx.Commit()
 }
 
-func LoadRecoveryRuntime(ctx context.Context, db *sql.DB) (*contractrecovery.Runtime, error) {
+func LoadRecoveryRuntime(ctx context.Context, db *sqldb.DB) (*contractrecovery.Runtime, error) {
 	var data string
-	if err := db.QueryRowContext(ctx, "SELECT substr(value,1,65537) FROM metadata WHERE key='recovery_runtime'").Scan(&data); errors.Is(err, sql.ErrNoRows) {
+	if err := db.Read().QueryRowContext(ctx, "SELECT substr(value,1,65537) FROM metadata WHERE key='recovery_runtime'").Scan(&data); errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err

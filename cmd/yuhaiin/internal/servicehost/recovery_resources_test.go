@@ -22,7 +22,7 @@ import (
 
 // Called only by the explicitly enabled isolated systemd drill. Measures the
 // public offline workflow through real startup, without production fault hooks.
-func measureOfflineRecovery(t *testing.T, sizeMiB int, directory, web string, identity *age.X25519Identity, service func(...string) error, ready func() bool) {
+func measureOfflineRecovery(t *testing.T, sizeMiB int, directory, web string, identity *age.HybridIdentity, service func(...string) error, ready func() bool) {
 	t.Helper()
 	asset := filepath.Join(web, "resource-fixture.bin")
 	file, err := os.OpenFile(asset, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)

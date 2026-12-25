@@ -45,8 +45,8 @@ func TestResolverProbeUsesDraftAndBypassesCache(t *testing.T) {
 			if err != nil {
 				return
 			}
-			query := &dns.Msg{Data: append([]byte{}, buffer[:size]...)}
-			if err := query.Unpack(); err != nil {
+			query := &dns.Msg{}
+			if err := netapi.UnpackDNSWire(query, buffer[:size]); err != nil {
 				t.Error(err)
 				return
 			}
@@ -59,11 +59,12 @@ func TestResolverProbeUsesDraftAndBypassesCache(t *testing.T) {
 			} else {
 				reply.Answer = []dns.RR{&dns.A{Hdr: header, Addr: netip.MustParseAddr("192.0.2.1")}}
 			}
-			if err := reply.Pack(); err != nil {
+			wire, err := netapi.PackDNSWire(reply)
+			if err != nil {
 				t.Error(err)
 				return
 			}
-			if _, err := socket.WriteTo(reply.Data, addr); err != nil {
+			if _, err := socket.WriteTo(wire, addr); err != nil {
 				t.Error(err)
 				return
 			}

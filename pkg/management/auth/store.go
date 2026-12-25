@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -114,12 +115,12 @@ type SecurityEvent struct {
 }
 
 type Store struct {
-	db             *sql.DB
+	db             *sqldb.DB
 	auditFailures  atomic.Uint64
 	auditForwarder atomic.Pointer[AuditForwarder]
 }
 
-func NewStore(db *sql.DB) *Store { return &Store{db: db} }
+func NewStore(db *sqldb.DB) *Store { return &Store{db: db} }
 
 const userColumns = `id, login, role, disabled, credential IS NOT NULL, created_at, updated_at`
 
@@ -132,11 +133,11 @@ func scanUser(row scanner) (User, error) {
 }
 
 func (s *Store) User(ctx context.Context, id string) (User, error) {
-	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM management_users WHERE id=?`, id))
+	return scanUser(s.db.Read().QueryRowContext(ctx, `SELECT `+userColumns+` FROM management_users WHERE id=?`, id))
 }
 
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+` FROM management_users ORDER BY login`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT `+userColumns+` FROM management_users ORDER BY login`)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +173,7 @@ func (s *Store) CreateUser(ctx context.Context, actor, login, role string, boots
 	if !validUser(login, role) || bootstrap && role != Admin {
 		return User{}, IssuedCredential{}, ErrInvalid
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return User{}, IssuedCredential{}, err
 	}
@@ -216,7 +217,7 @@ func (s *Store) UpdateUser(ctx context.Context, actor, id, login, role string, d
 	if !validUser(login, role) {
 		return ErrInvalid
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -254,6 +255,10 @@ func (s *Store) UpdateUser(ctx context.Context, actor, id, login, role string, d
 	if n, _ := result.RowsAffected(); n != 1 {
 		return sql.ErrNoRows
 	}
+	// A role change or disable revokes OAuth grants the user can no longer back.
+	if err := revokeExceedingGrants(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := recordEvent(ctx, tx, "user.updated", actor, id); err != nil {
 		return err
 	}
@@ -261,7 +266,7 @@ func (s *Store) UpdateUser(ctx context.Context, actor, id, login, role string, d
 }
 
 func (s *Store) DeleteUser(ctx context.Context, actor, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -286,7 +291,7 @@ func (s *Store) DeleteUser(ctx context.Context, actor, id string) error {
 // ResetEnrollment is available to administrators and intentional local recovery.
 // It invalidates sessions, tokens, and any previous enrollment in one transaction.
 func (s *Store) ResetEnrollment(ctx context.Context, actor, id string) (IssuedCredential, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedCredential{}, err
 	}
@@ -315,6 +320,9 @@ func (s *Store) ResetEnrollment(ctx context.Context, actor, id string) (IssuedCr
 	if _, err := tx.ExecContext(ctx, `UPDATE management_credentials SET revoked=1 WHERE user_id=?`, id); err != nil {
 		return IssuedCredential{}, err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE management_oauth_grants SET revoked=1,revoked_reason='credentials_reset' WHERE user_id=? AND revoked=0`, id); err != nil {
+		return IssuedCredential{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM management_oauth_links WHERE user_id=?`, id); err != nil {
 		return IssuedCredential{}, err
 	}
@@ -339,11 +347,13 @@ func issueCredential(ctx context.Context, tx *sql.Tx, owner, kind string, scopes
 	}
 	// Bound persisted credentials, including revoked records. Expired/revoked
 	// records can be pruned without retaining a reusable authentication secret.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM management_credentials WHERE user_id=? AND (revoked=1 OR (expires_at>0 AND expires_at<=?))`, owner, time.Now().Unix()); err != nil {
+	// OAuth credentials have their own per-grant bounds and keep rotated
+	// refresh tokens for reuse detection, so they are not pruned or counted here.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM management_credentials WHERE user_id=? AND kind IN ('token','session','enrollment') AND (revoked=1 OR (expires_at>0 AND expires_at<=?))`, owner, time.Now().Unix()); err != nil {
 		return IssuedCredential{}, err
 	}
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM management_credentials WHERE user_id=?`, owner).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM management_credentials WHERE user_id=? AND kind IN ('token','session','enrollment')`, owner).Scan(&count); err != nil {
 		return IssuedCredential{}, err
 	}
 	if count >= 64 {
@@ -378,7 +388,7 @@ func (s *Store) IssueLabeledToken(ctx context.Context, actor Principal, owner st
 	if err != nil {
 		return IssuedCredential{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedCredential{}, err
 	}
@@ -427,7 +437,7 @@ func (s *Store) Authenticate(ctx context.Context, secret, kind string) (Principa
 	if len(secret) != 46 || !strings.HasPrefix(secret, "yu_") {
 		return Principal{}, ErrUnauthorized
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return Principal{}, ErrUnauthorized
 	}
@@ -455,7 +465,7 @@ func (s *Store) Authenticate(ctx context.Context, secret, kind string) (Principa
 	}
 	if kind == "session" {
 		if now := time.Now().Unix(); lastSeen < now-60 {
-			_, _ = s.db.ExecContext(ctx, `UPDATE management_credentials SET last_seen=? WHERE id=? AND last_seen<?`, now, p.CredentialID, now-60)
+			_, _ = s.db.Write().ExecContext(ctx, `UPDATE management_credentials SET last_seen=? WHERE id=? AND last_seen<?`, now, p.CredentialID, now-60)
 		}
 		p.Permissions = allowed
 		return p, nil
@@ -474,12 +484,12 @@ func (s *Store) Authenticate(ctx context.Context, secret, kind string) (Principa
 
 func (s *Store) logout(ctx context.Context, secret string) error {
 	verifier := sha256.Sum256([]byte(secret))
-	_, err := s.db.ExecContext(ctx, `UPDATE management_credentials SET revoked=1 WHERE verifier=? AND kind='session'`, verifier[:])
+	_, err := s.db.Write().ExecContext(ctx, `UPDATE management_credentials SET revoked=1 WHERE verifier=? AND kind='session'`, verifier[:])
 	return err
 }
 
 func (s *Store) Credentials(ctx context.Context, owner string) ([]Credential, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,kind,prefix,scopes,created_at,expires_at,revoked,name,note FROM management_credentials WHERE user_id=? AND kind='token' ORDER BY created_at,id`, owner)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT id,user_id,kind,prefix,scopes,created_at,expires_at,revoked,name,note FROM management_credentials WHERE user_id=? AND kind='token' ORDER BY created_at,id`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +510,7 @@ func (s *Store) Credentials(ctx context.Context, owner string) ([]Credential, er
 }
 
 func (s *Store) Revoke(ctx context.Context, actor Principal, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -525,7 +535,7 @@ func (s *Store) Revoke(ctx context.Context, actor Principal, id string) error {
 // secret with the same owner, expiry and scopes. Failed rotation preserves the
 // previous token. Reset/disabled/expired credentials cannot be revived here.
 func (s *Store) RotateToken(ctx context.Context, actor Principal, id string) (IssuedCredential, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedCredential{}, err
 	}
@@ -582,7 +592,7 @@ func (s *Store) UpdateTokenLabels(ctx context.Context, actor Principal, id strin
 	if err != nil {
 		return Credential{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return Credential{}, err
 	}
@@ -612,7 +622,7 @@ func (s *Store) UpdateTokenLabels(ctx context.Context, actor Principal, id strin
 
 // Events retains the legacy bounded array contract. New consumers use AuditPage.
 func (s *Store) Events(ctx context.Context) ([]SecurityEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+auditColumns+` FROM management_security_events ORDER BY id DESC LIMIT 1000`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT `+auditColumns+` FROM management_security_events ORDER BY id DESC LIMIT 1000`)
 	if err != nil {
 		return nil, err
 	}

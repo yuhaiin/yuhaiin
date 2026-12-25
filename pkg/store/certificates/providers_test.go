@@ -53,7 +53,7 @@ func TestProviderSecretsReferencesAndZoneBoundaries(t *testing.T) {
 	if _, err := s.Save(t.Context(), c, 0); err == nil {
 		t.Fatal("suffix-confused zone accepted")
 	}
-	export, err := sqlite.ExportConfig(t.Context(), db.DB())
+	export, err := sqlite.ExportConfig(t.Context(), db.DB().Write())
 	if err != nil || bytes.Contains(export, private.Bytes()) {
 		t.Fatal("provider token in ordinary export", err)
 	}

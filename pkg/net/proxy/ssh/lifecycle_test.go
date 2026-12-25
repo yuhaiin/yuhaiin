@@ -150,8 +150,8 @@ func TestSSHDNSOverTCP(t *testing.T) {
 				if err := binary.Read(conn, binary.BigEndian, &size); err != nil {
 					return
 				}
-				request := &dns.Msg{Data: make([]byte, size)}
-				if _, err := io.ReadFull(conn, request.Data); err != nil {
+				request := &dns.Msg{Data: make([]byte, dns.MsgPrefixSize+int(size))}
+				if _, err := io.ReadFull(conn, request.Data[dns.MsgPrefixSize:]); err != nil {
 					return
 				}
 				if err := request.Unpack(); err != nil || len(request.Question) != 1 {
@@ -160,9 +160,6 @@ func TestSSHDNSOverTCP(t *testing.T) {
 				response := &dns.Msg{ID: request.ID, Response: true, Question: request.Question,
 					Answer: []dns.RR{&dns.A{Hdr: dns.Header{Name: request.Question[0].Header().Name, Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("192.0.2.1")}}}
 				if err := response.Pack(); err != nil {
-					return
-				}
-				if err := binary.Write(conn, binary.BigEndian, uint16(len(response.Data))); err != nil {
 					return
 				}
 				_, _ = conn.Write(response.Data)
