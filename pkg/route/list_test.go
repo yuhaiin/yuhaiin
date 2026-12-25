@@ -66,10 +66,10 @@ func TestHostIndexUpdateKeepsPreviousTrieReadableUntilSwap(t *testing.T) {
 	t.Cleanup(func() { configuration.DataDir.Store(oldDataDir) })
 
 	book := blockingRouteListBook{
-		staticRouteListBook: staticRouteListBook{detail: contractroute.RouteListDetail{
+		detail: contractroute.RouteListDetail{
 			Name: "list", Type: "host",
 			Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{Lists: []string{"new.example.com"}}},
-		}},
+		},
 		reading: make(chan struct{}),
 		release: make(chan struct{}),
 	}
