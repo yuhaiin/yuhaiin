@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -180,28 +181,19 @@ func TestRulesStartupBuildsHostIndexBeforeTestingRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lists.HostTrie().Search(t.Context(), addr); !slices.Contains(got, "direct_2_host") {
+	if got := lists.SearchHost(t.Context(), addr); !slices.Contains(got, "direct_2_host") {
 		t.Fatalf("startup host index did not match nested wildcard: %v", got)
 	}
-	segments, err := filepath.Glob(filepath.Join(lists.hostTrie.cache.Dir(), "segment-*.mmap"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(segments) == 0 {
-		t.Fatal("startup disk host index retained its completed builder in memory")
-	}
-	cidrSegments, err := filepath.Glob(filepath.Join(lists.hostTrie.cache.Dir(), "segment-*.cidr"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cidrSegments) == 0 {
-		t.Fatal("startup disk host index retained its completed CIDR builder in memory")
+	for _, name := range []string{"domain.idx", "cidr.idx"} {
+		if _, err := os.Stat(filepath.Join(lists.hostTrie.dir, name)); err != nil {
+			t.Fatalf("startup host index is not on disk: %v", err)
+		}
 	}
 	ipAddr, err := netapi.ParseAddressPort("", "10.1.2.3", 80)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lists.HostTrie().Search(t.Context(), ipAddr); !slices.Contains(got, "direct_2_host") {
+	if got := lists.SearchHost(t.Context(), ipAddr); !slices.Contains(got, "direct_2_host") {
 		t.Fatalf("startup disk host index did not match CIDR list: %v", got)
 	}
 }

@@ -91,13 +91,13 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if lists.hostTrie != index || lists.hostTrie.cache == nil {
+	if lists.hostTrie != index || lists.hostTrie.dir == "" {
 		t.Fatal("saving storage settings changed the running index before apply")
 	}
 	if err := rules.Apply(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if lists.hostTrie.cache != nil {
+	if lists.hostTrie.dir != "" {
 		t.Fatal("storage setting was not applied with the snapshot")
 	}
 	index = lists.hostTrie
