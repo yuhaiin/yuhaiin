@@ -13,7 +13,6 @@ on:
       - 'pkg/cert/**'
       - 'pkg/gateway/**'
       - 'pkg/configuration/**'
-      - 'pkg/credential/**'
       - 'pkg/security/**'
       - 'pkg/paths/**'
       - 'internal/version/**'

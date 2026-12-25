@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/credential"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 )
 
 func TestUpstreamSecretsAreIndependentAndRedacted(t *testing.T) {
