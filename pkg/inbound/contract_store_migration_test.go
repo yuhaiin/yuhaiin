@@ -9,7 +9,7 @@ import (
 	contractsysnet "github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/iface"
 )
@@ -21,29 +21,29 @@ func TestContractStoreMigratesLegacyTunRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	store := plainstore.NewInboundStore(db.DB())
-	if err := store.SaveSettings(ctx, plainstore.InboundSettings{}); err != nil {
+	inbounds := store.NewInboundStore(db.DB())
+	if err := inbounds.SaveSettings(ctx, store.InboundSettings{}); err != nil {
 		t.Fatal(err)
 	}
 	legacy := contract.Inbound{ID: "tun", Name: "tun", Enabled: false, Network: contract.NewTypedNetwork(contract.EmptyNetwork{}),
 		Protocol: contract.NewTypedProtocol(contract.TunProtocol{Name: "tun://utun8", Routing: contract.TunRouting{Mode: "custom", GeoIPCountries: []string{"JP"}}})}
-	if err := store.Save(ctx, legacy, 1); err != nil {
+	if err := inbounds.Save(ctx, legacy, 1); err != nil {
 		t.Fatal(err)
 	}
 	manager := sysnet.New(sysnet.Options{Capabilities: sysnet.PlatformCapabilities("linux", true, false), Interfaces: func() ([]iface.Info, error) { return nil, nil }})
 	t.Cleanup(func() { _ = manager.Close() })
-	sysnetStore := plainstore.NewSystemNetworkStore(db.DB())
+	sysnetStore := store.NewSystemNetworkStore(db.DB())
 	if err := manager.SetStore(ctx, sysnetStore); err != nil {
 		t.Fatal(err)
 	}
 	runtime := NewInbound(netapi.NewErrProxy(errors.New("test proxy")), WithSystemNetwork(manager))
 	t.Cleanup(func() { _ = runtime.Close() })
-	contracts := NewContractStore(store, runtime)
+	contracts := NewContractStore(inbounds, runtime)
 	contracts.SetLegacyTunMigration(manager)
 	if err := contracts.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := store.Get(ctx, "tun")
+	stored, err := inbounds.Get(ctx, "tun")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestContractStoreMigratesLegacyTunRouting(t *testing.T) {
 	if len(config.Routes) != 1 {
 		t.Fatalf("duplicate rule after re-save: %+v", config.Routes)
 	}
-	if stored, _ = store.Get(ctx, "tun"); sysnet.HasLegacyRouting(stored) {
+	if stored, _ = inbounds.Get(ctx, "tun"); sysnet.HasLegacyRouting(stored) {
 		t.Fatal("legacy routing stored after save")
 	}
 	if s := manager.Status(); len(s.Migrations) != 1 || s.Rules[0].State != contractsysnet.StateUnavailable {

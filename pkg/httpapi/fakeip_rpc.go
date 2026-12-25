@@ -9,7 +9,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/fakeip"
 )
 
-func (a v2API) fakeIPEntries(ctx context.Context, request *listRequest) (*listV2[contractresolver.FakeIPEntry], error) {
+func (a rpcAPI) fakeIPEntries(ctx context.Context, request *listRequest) (*listResponse[contractresolver.FakeIPEntry], error) {
 	if a.services.FakeIP == nil {
 		return nil, unavailable("fakeip controller is unavailable")
 	}
@@ -22,10 +22,10 @@ func (a v2API) fakeIPEntries(ctx context.Context, request *listRequest) (*listV2
 	if err != nil {
 		return nil, err
 	}
-	return &listV2[contractresolver.FakeIPEntry]{Items: items, Page: pageV2{Page: page, PageSize: size, Total: total}}, nil
+	return &listResponse[contractresolver.FakeIPEntry]{Items: items, Page: pageInfo{Page: page, PageSize: size, Total: total}}, nil
 }
 
-func (a v2API) deleteFakeIPEntry(ctx context.Context, request *contractresolver.FakeIPEntry) (*contractresolver.FakeIPDeleteResponse, error) {
+func (a rpcAPI) deleteFakeIPEntry(ctx context.Context, request *contractresolver.FakeIPEntry) (*contractresolver.FakeIPDeleteResponse, error) {
 	ip, err := netip.ParseAddr(request.IP)
 	if err != nil || ip.Zone() != "" || request.Domain == "" {
 		return nil, badRequest(errors.New("domain and valid fakeip address are required"))

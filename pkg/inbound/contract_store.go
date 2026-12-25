@@ -21,19 +21,19 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 )
 
 type ContractStore struct {
-	store    *plainstore.InboundStore
+	store    *store.InboundStore
 	runtime  *Inbound
 	migrator LegacyTunMigrator
 	configMu sync.Mutex
 	qosMu    sync.Mutex // Serializes durable writes with runtime snapshot activation.
 }
 
-func NewContractStore(store *plainstore.InboundStore, runtime *Inbound) *ContractStore {
+func NewContractStore(store *store.InboundStore, runtime *Inbound) *ContractStore {
 	return &ContractStore{store: store, runtime: runtime}
 }
 
@@ -139,7 +139,7 @@ func (s *ContractStore) Save(ctx context.Context, inbound contract.Inbound, upda
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	previous, err := s.store.Get(ctx, inbound.ID)
-	if err != nil && !errors.Is(err, plainstore.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	if inbound.Protocol.LANLink != nil {
@@ -190,11 +190,11 @@ func (s *ContractStore) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *ContractStore) Settings(ctx context.Context) (plainstore.InboundSettings, error) {
+func (s *ContractStore) Settings(ctx context.Context) (store.InboundSettings, error) {
 	return s.store.Settings(ctx)
 }
 
-func (s *ContractStore) SaveSettings(ctx context.Context, settings plainstore.InboundSettings) error {
+func (s *ContractStore) SaveSettings(ctx context.Context, settings store.InboundSettings) error {
 	if err := s.store.SaveSettings(ctx, settings); err != nil {
 		return err
 	}
@@ -202,7 +202,7 @@ func (s *ContractStore) SaveSettings(ctx context.Context, settings plainstore.In
 	return nil
 }
 
-func (s *ContractStore) applySettings(settings plainstore.InboundSettings) {
+func (s *ContractStore) applySettings(settings store.InboundSettings) {
 	s.runtime.SetHijackDns(settings.HijackDNS)
 	s.runtime.SetHijackDnsFakeip(settings.HijackDNSFakeIP)
 	s.runtime.SetSniff(settings.Sniff)

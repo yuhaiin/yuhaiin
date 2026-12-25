@@ -15,10 +15,10 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/node"
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func newDiagnostics(inboundConfigStore *plainstore.InboundStore, inbounds *inbound.Inbound, nodeRuntime *node.NodeRuntime, hosts *resolver.Hosts, rules *route.Rules) *diagnostics.Service {
+func newDiagnostics(inboundConfigStore *store.InboundStore, inbounds *inbound.Inbound, nodeRuntime *node.NodeRuntime, hosts *resolver.Hosts, rules *route.Rules) *diagnostics.Service {
 	return diagnostics.New(diagnostics.Dependencies{
 		IPv6Enabled: configuration.IPv6.Load,
 		Direct:      direct.Default,

@@ -20,7 +20,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -29,7 +29,7 @@ import (
 // latency probe, which would contact the network, is simulated.
 type storeNodes struct {
 	httpapi.NodeController
-	store   *plainstore.NodeStore
+	store   *store.NodeStore
 	mu      sync.Mutex
 	latency []string
 }
@@ -53,7 +53,7 @@ func (s *storeNodes) Latency(ctx context.Context, id string, request contractnod
 
 // storeResolvers is the resolver controller over the real resolver store; the
 // DNS query of a test is simulated.
-type storeResolvers struct{ store *plainstore.ResolverStore }
+type storeResolvers struct{ store *store.ResolverStore }
 
 func (s storeResolvers) Save(ctx context.Context, r contractresolver.Resolver) (contractresolver.Resolver, error) {
 	if err := s.store.Save(ctx, r, 0); err != nil {
@@ -71,7 +71,7 @@ func (s storeResolvers) Test(_ context.Context, r contractresolver.TestRequest) 
 
 // routeRuntime records activations and answers route tests from the saved rules.
 type routeRuntime struct {
-	rules   *plainstore.RouteRuleStore
+	rules   *store.RouteRuleStore
 	mu      sync.Mutex
 	applied int
 }
@@ -107,21 +107,21 @@ func newMCPConfigFixture(t *testing.T) *mcpConfigFixture {
 	}
 	runtime := inbound.NewInbound(netapi.NewErrProxy(errors.New("test has no outbound")))
 	t.Cleanup(func() { _ = runtime.Close(); _ = db.Close() })
-	gateways, err := gateway.NewManager(t.Context(), plainstore.NewGatewayStore(db.DB()), nil, nil)
+	gateways, err := gateway.NewManager(t.Context(), store.NewGatewayStore(db.DB()), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = gateways.Close() })
-	nodes := &storeNodes{store: plainstore.NewNodeStore(db.DB())}
-	rules := plainstore.NewRouteRuleStore(db.DB())
+	nodes := &storeNodes{store: store.NewNodeStore(db.DB())}
+	rules := store.NewRouteRuleStore(db.DB())
 	routes := &routeRuntime{rules: rules}
-	services := httpapi.V2Services{
+	services := httpapi.Services{
 		Nodes: nodes.store, Node: nodes,
-		Inbounds:  inbound.NewContractStore(plainstore.NewInboundStore(db.DB()), runtime),
+		Inbounds:  inbound.NewContractStore(store.NewInboundStore(db.DB()), runtime),
 		Gateway:   gateways,
-		Resolvers: plainstore.NewResolverStore(db.DB()), Resolver: storeResolvers{plainstore.NewResolverStore(db.DB())},
-		ResolverConfig: plainstore.NewResolverConfigStore(db.DB()),
-		RouteRules:     rules, RouteLists: plainstore.NewRouteListStore(db.DB()), RouteEditor: plainstore.NewRouteEditorStore(db.DB()), Rules: routes,
+		Resolvers: store.NewResolverStore(db.DB()), Resolver: storeResolvers{store.NewResolverStore(db.DB())},
+		ResolverConfig: store.NewResolverConfigStore(db.DB()),
+		RouteRules:     rules, RouteLists: store.NewRouteListStore(db.DB()), RouteEditor: store.NewRouteEditorStore(db.DB()), Rules: routes,
 	}
 	return &mcpConfigFixture{mcpTest: newMCPTestWith(t, services), nodes: nodes, routes: routes}
 }

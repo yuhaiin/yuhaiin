@@ -13,7 +13,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestContractStoreSyncSkipsInvalidStoredInbound(t *testing.T) {
@@ -23,15 +23,15 @@ func TestContractStoreSyncSkipsInvalidStoredInbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	store := plainstore.NewInboundStore(db.DB())
-	if err := store.SaveSettings(ctx, plainstore.InboundSettings{}); err != nil {
+	inbounds := store.NewInboundStore(db.DB())
+	if err := inbounds.SaveSettings(ctx, store.InboundSettings{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"a-valid", "z-valid"} {
 		config := contract.Inbound{ID: id, Name: id, Enabled: true,
 			Network:  contract.NewTypedNetwork(contract.TCPUDPNetwork{Host: "127.0.0.1:0", UDP: contract.UDPTCPOnly}),
 			Protocol: contract.NewTypedProtocol(contract.MixedProtocol{})}
-		if err := store.Save(ctx, config, 1); err != nil {
+		if err := inbounds.Save(ctx, config, 1); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -41,7 +41,7 @@ func TestContractStoreSyncSkipsInvalidStoredInbound(t *testing.T) {
 	}
 	runtime := NewInbound(netapi.NewErrProxy(errors.New("unexpected outbound request")))
 	t.Cleanup(func() { _ = runtime.Close() })
-	contracts := NewContractStore(store, runtime)
+	contracts := NewContractStore(inbounds, runtime)
 	if err := contracts.Sync(ctx); err != nil {
 		t.Fatalf("one unsupported inbound prevented valid listeners from starting: %v", err)
 	}

@@ -17,7 +17,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/route/processpath"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // Route tests use Unix paths; pin the syntax so they hold on Windows too.
@@ -233,9 +233,9 @@ func TestStrictCandidateWithInvalidProcessEntriesKeepsRunningIndex(t *testing.T)
 		t.Fatal(err)
 	}
 	running := m.list.ProcessTrie()
-	snapshot := plainstore.RouteSnapshot{Revision: 2, Lists: []contractroute.RouteListDetail{localProcessList("apps", "/opt/app/**", "/opt/**bad")}}
+	snapshot := store.RouteSnapshot{Revision: 2, Lists: []contractroute.RouteListDetail{localProcessList("apps", "/opt/app/**", "/opt/**bad")}}
 	for _, rule := range rules {
-		snapshot.Rules = append(snapshot.Rules, plainstore.RouteRuleEntry{Rule: rule})
+		snapshot.Rules = append(snapshot.Rules, store.RouteRuleEntry{Rule: rule})
 	}
 	ctx := context.WithValue(t.Context(), completeCandidateKey{}, true)
 	err := m.UpdateSnapshot(ctx, snapshot, func(context.Context, uint64, func()) error {
@@ -374,9 +374,9 @@ func TestProcessGlobsSurviveSaveApplyAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	listStore := plainstore.NewRouteListStore(db.DB())
-	ruleStore := plainstore.NewRouteRuleStore(db.DB())
-	settings := plainstore.NewRouteSettingsStore(db.DB())
+	listStore := store.NewRouteListStore(db.DB())
+	ruleStore := store.NewRouteRuleStore(db.DB())
+	settings := store.NewRouteSettingsStore(db.DB())
 	if err := listStore.SaveRouteList(t.Context(), localProcessList("editor", "/Applications/ExampleEditor.app/**", "**/aaa/**"), 0); err != nil {
 		t.Fatal(err)
 	}

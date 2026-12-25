@@ -12,7 +12,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/maxminddb"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type preparedLists struct {
@@ -52,7 +52,7 @@ func (s *Lists) prepareRules(ctx context.Context, rules []contractroute.RouteRul
 	}, s.hostTrieDisk.Load(), refreshed)
 }
 
-func (s *Lists) prepareSnapshot(ctx context.Context, snapshot plainstore.RouteSnapshot) (*preparedLists, error) {
+func (s *Lists) prepareSnapshot(ctx context.Context, snapshot store.RouteSnapshot) (*preparedLists, error) {
 	lists := make(map[string]contractroute.RouteListDetail, len(snapshot.Lists))
 	for _, list := range snapshot.Lists {
 		lists[list.ID] = list

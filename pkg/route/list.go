@@ -24,7 +24,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/maxminddb"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicx"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 )
@@ -184,7 +184,7 @@ type RouteListSettingsBook interface {
 	SaveListSettings(context.Context, RouteListSettings) error
 }
 
-type RouteListSettings = plainstore.RouteListSettings
+type RouteListSettings = store.RouteListSettings
 
 func NewLists(lists RouteListBook, settings RouteListSettingsBook, configPath string) *Lists {
 	// remove orphan trie db

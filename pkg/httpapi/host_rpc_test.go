@@ -11,7 +11,7 @@ import (
 
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestHostEntriesRPC(t *testing.T) {
@@ -20,11 +20,11 @@ func TestHostEntriesRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	config := plainstore.NewResolverConfigStore(db.DB())
+	config := store.NewResolverConfigStore(db.DB())
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{ResolverConfig: config})
+	}, Services{ResolverConfig: config})
 	rpc := func(method, body string, status int) string {
 		t.Helper()
 		response := httptest.NewRecorder()
@@ -37,7 +37,7 @@ func TestHostEntriesRPC(t *testing.T) {
 	for i := range 35 {
 		rpc("resolver.hosts.entry.post", fmt.Sprintf(`{"host":"host-%02d.example","target":"192.0.2.1"}`, i), http.StatusOK)
 	}
-	var page listV2[contractresolver.HostEntry]
+	var page listResponse[contractresolver.HostEntry]
 	if err := json.Unmarshal([]byte(rpc("resolver.hosts.entries", `{"page":2,"page_size":20}`, http.StatusOK)), &page); err != nil {
 		t.Fatal(err)
 	}

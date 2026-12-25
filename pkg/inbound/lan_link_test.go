@@ -21,7 +21,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/node"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 const lanTestNetwork = "192.168.50.0/24"
@@ -145,9 +145,9 @@ func (f *lanLinkFixture) start() {
 	f.t.Cleanup(func() { _ = db.Close() })
 	f.runtime = NewInbound(f.upstream)
 	f.t.Cleanup(func() { _ = f.runtime.Close() })
-	inbounds := plainstore.NewInboundStore(db.DB())
+	inbounds := store.NewInboundStore(db.DB())
 	if _, err := inbounds.Settings(f.ctx); err != nil {
-		if err := inbounds.SaveSettings(f.ctx, plainstore.InboundSettings{}); err != nil {
+		if err := inbounds.SaveSettings(f.ctx, store.InboundSettings{}); err != nil {
 			f.t.Fatal(err)
 		}
 	}

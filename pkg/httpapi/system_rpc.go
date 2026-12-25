@@ -20,78 +20,78 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite/configbackup"
 )
 
-type v2API struct{ services V2Services }
+type rpcAPI struct{ services Services }
 
-func addFacadeRPCRoutesV2(handlers *v2Handlers, services V2Services) {
-	api := v2API{services: services}
-	addRPCRoute(handlers, v2Info, api.info)
-	addRPCRoute(handlers, v2FrontendStatus, api.frontendStatus)
-	addRPCRoute(handlers, v2FrontendCheck, api.frontendCheck)
-	addRPCRoute(handlers, v2FrontendApply, api.frontendApply)
-	addRPCRoute(handlers, v2FrontendRollback, api.frontendRollback)
-	addRPCRoute(handlers, v2FrontendReset, api.frontendReset)
-	addRPCRoute(handlers, v2UpdateCheck, api.updateCheck)
-	addRPCRoute(handlers, v2UpdateApply, api.updateApply)
-	addRPCRoute(handlers, v2UpdateStatus, api.updateStatus)
-	addRPCRoute(handlers, v2UpdateHistory, api.updateHistory)
-	addRPCRoute(handlers, v2UpdateRollback, api.updateRollback)
-	addRPCRoute(handlers, v2UpdateCancel, api.updateCancel)
-	addRPCRoute(handlers, v2SettingsGet, api.settings)
-	addRPCRoute(handlers, v2SettingsPut, api.saveSettings)
-	addRPCRoute(handlers, v2BackupConfigGet, api.backupConfig)
-	addRPCRoute(handlers, v2BackupConfigPut, api.saveBackupConfig)
-	addRPCRoute(handlers, v2BackupRun, api.runBackup)
-	addRPCRoute(handlers, v2BackupRestore, api.restoreBackup)
-	addRPCRoute(handlers, v2RecoveryBackupStatus, api.recoveryBackups)
-	addRPCRoute(handlers, v2RecoveryBackupCreate, api.createRecoveryBackup)
-	handlers.add(v2RecoveryBackupDownload, recoveryBackupDownload(services))
-	addRPCRoute(handlers, v2RecoveryBackupDelete, api.deleteRecoveryBackup)
-	addRPCRoute(handlers, v2RecoveryBackupRetry, api.retryRecoveryBackup)
-	addRPCRoute(handlers, v2RecoveryBackupVerify, api.verifyRecoveryBackup)
-	addRPCRoute(handlers, v2RecoveryBackupRetrieve, api.retrieveRecoveryBackup)
-	addRPCRoute(handlers, v2RecoveryImportList, api.recoveryImports)
-	handlers.add(v2RecoveryImportUpload, recoveryImportUpload(services))
-	addRPCRoute(handlers, v2RecoveryImportPreview, api.previewRecoveryImport)
-	addRPCRoute(handlers, v2RecoveryImportDiscard, api.discardRecoveryImport)
-	addRPCRoute(handlers, v2RecoveryImportActivate, api.activateRecoveryImport)
-	addRPCRoute(handlers, v2RecoveryRestoreStatus, api.recoveryRestoreStatus)
-	addRPCRoute(handlers, v2ToolsDiagnostics, api.diagnostics)
-	addRPCRoute(handlers, v2ToolsInterfaces, api.interfaces)
-	addRPCRoute(handlers, v2ToolsLicenses, api.licenses)
-	handlers.add(v2ToolsLogs, toolsLogsV2(services))
-	handlers.add(v2ToolsLogsV2, toolsLogsV2(services))
-	addRPCRoute(handlers, v2ConnectionsTotal, api.totalFlow)
-	addRPCRoute(handlers, v2ConnectionsTraffic, api.traffic)
-	addRPCRoute(handlers, v2ConnectionsTelemetry, api.telemetry)
-	addRPCRoute(handlers, v2ConnectionsStatistics, api.connectionStatistics)
-	addRPCRoute(handlers, v2ConnectionsStatisticsReset, api.resetConnectionStatistics)
-	handlers.add(v2ConnectionsEvents, connectionsEventsV2(services))
-	addRPCRoute(handlers, v2Connections, api.connections)
-	addRPCRoute(handlers, v2ConnectionsTrace, api.connectionTrace)
-	addRPCRoute(handlers, v2ConnectionsClose, api.closeConnections)
-	addRPCRoute(handlers, v2ConnectionsFailedHistory, api.failedHistory)
-	addRPCRoute(handlers, v2ConnectionsHistory, api.allHistory)
-	addRPCRoute(handlers, v2ResolverResponsesGet, api.responseRules)
-	addRPCRoute(handlers, v2ResolverResponsesPut, api.saveResponseRules)
-	addRPCRoute(handlers, v2ResolverHostsGet, api.hosts)
-	addRPCRoute(handlers, v2ResolverHostsPut, api.saveHosts)
-	addRPCRoute(handlers, v2ResolverFakeDNSGet, api.fakeDNS)
+func addFacadeRPCRoutes(handlers *handlerSet, services Services) {
+	api := rpcAPI{services: services}
+	addRPCRoute(handlers, endpointInfo, api.info)
+	addRPCRoute(handlers, endpointFrontendStatus, api.frontendStatus)
+	addRPCRoute(handlers, endpointFrontendCheck, api.frontendCheck)
+	addRPCRoute(handlers, endpointFrontendApply, api.frontendApply)
+	addRPCRoute(handlers, endpointFrontendRollback, api.frontendRollback)
+	addRPCRoute(handlers, endpointFrontendReset, api.frontendReset)
+	addRPCRoute(handlers, endpointUpdateCheck, api.updateCheck)
+	addRPCRoute(handlers, endpointUpdateApply, api.updateApply)
+	addRPCRoute(handlers, endpointUpdateStatus, api.updateStatus)
+	addRPCRoute(handlers, endpointUpdateHistory, api.updateHistory)
+	addRPCRoute(handlers, endpointUpdateRollback, api.updateRollback)
+	addRPCRoute(handlers, endpointUpdateCancel, api.updateCancel)
+	addRPCRoute(handlers, endpointSettingsGet, api.settings)
+	addRPCRoute(handlers, endpointSettingsPut, api.saveSettings)
+	addRPCRoute(handlers, endpointBackupConfigGet, api.backupConfig)
+	addRPCRoute(handlers, endpointBackupConfigPut, api.saveBackupConfig)
+	addRPCRoute(handlers, endpointBackupRun, api.runBackup)
+	addRPCRoute(handlers, endpointBackupRestore, api.restoreBackup)
+	addRPCRoute(handlers, endpointRecoveryBackupStatus, api.recoveryBackups)
+	addRPCRoute(handlers, endpointRecoveryBackupCreate, api.createRecoveryBackup)
+	handlers.add(endpointRecoveryBackupDownload, recoveryBackupDownload(services))
+	addRPCRoute(handlers, endpointRecoveryBackupDelete, api.deleteRecoveryBackup)
+	addRPCRoute(handlers, endpointRecoveryBackupRetry, api.retryRecoveryBackup)
+	addRPCRoute(handlers, endpointRecoveryBackupVerify, api.verifyRecoveryBackup)
+	addRPCRoute(handlers, endpointRecoveryBackupRetrieve, api.retrieveRecoveryBackup)
+	addRPCRoute(handlers, endpointRecoveryImportList, api.recoveryImports)
+	handlers.add(endpointRecoveryImportUpload, recoveryImportUpload(services))
+	addRPCRoute(handlers, endpointRecoveryImportPreview, api.previewRecoveryImport)
+	addRPCRoute(handlers, endpointRecoveryImportDiscard, api.discardRecoveryImport)
+	addRPCRoute(handlers, endpointRecoveryImportActivate, api.activateRecoveryImport)
+	addRPCRoute(handlers, endpointRecoveryRestoreStatus, api.recoveryRestoreStatus)
+	addRPCRoute(handlers, endpointToolsDiagnostics, api.diagnostics)
+	addRPCRoute(handlers, endpointToolsInterfaces, api.interfaces)
+	addRPCRoute(handlers, endpointToolsLicenses, api.licenses)
+	handlers.add(endpointToolsLogs, toolsLogs(services))
+	handlers.add(endpointToolsLogsV2, toolsLogs(services))
+	addRPCRoute(handlers, endpointConnectionsTotal, api.totalFlow)
+	addRPCRoute(handlers, endpointConnectionsTraffic, api.traffic)
+	addRPCRoute(handlers, endpointConnectionsTelemetry, api.telemetry)
+	addRPCRoute(handlers, endpointConnectionsStatistics, api.connectionStatistics)
+	addRPCRoute(handlers, endpointConnectionsStatisticsReset, api.resetConnectionStatistics)
+	handlers.add(endpointConnectionsEvents, connectionsEvents(services))
+	addRPCRoute(handlers, endpointConnections, api.connections)
+	addRPCRoute(handlers, endpointConnectionsTrace, api.connectionTrace)
+	addRPCRoute(handlers, endpointConnectionsClose, api.closeConnections)
+	addRPCRoute(handlers, endpointConnectionsFailedHistory, api.failedHistory)
+	addRPCRoute(handlers, endpointConnectionsHistory, api.allHistory)
+	addRPCRoute(handlers, endpointResolverResponsesGet, api.responseRules)
+	addRPCRoute(handlers, endpointResolverResponsesPut, api.saveResponseRules)
+	addRPCRoute(handlers, endpointResolverHostsGet, api.hosts)
+	addRPCRoute(handlers, endpointResolverHostsPut, api.saveHosts)
+	addRPCRoute(handlers, endpointResolverFakeDNSGet, api.fakeDNS)
 	registerDNSHistoryRoutes(handlers, api)
-	addRPCRoute(handlers, v2FakeIPEntries, api.fakeIPEntries)
-	addRPCRoute(handlers, v2FakeIPEntryDelete, api.deleteFakeIPEntry)
-	addRPCRoute(handlers, v2ResolverFakeDNSPut, api.saveFakeDNS)
-	addRPCRoute(handlers, v2ResolverServerGet, api.resolverServer)
-	addRPCRoute(handlers, v2ResolverServerPut, api.saveResolverServer)
+	addRPCRoute(handlers, endpointFakeIPEntries, api.fakeIPEntries)
+	addRPCRoute(handlers, endpointFakeIPEntryDelete, api.deleteFakeIPEntry)
+	addRPCRoute(handlers, endpointResolverFakeDNSPut, api.saveFakeDNS)
+	addRPCRoute(handlers, endpointResolverServerGet, api.resolverServer)
+	addRPCRoute(handlers, endpointResolverServerPut, api.saveResolverServer)
 }
 
-func (a v2API) info(ctx context.Context, _ *emptyRequest) (*contractsettings.Info, error) {
+func (a rpcAPI) info(ctx context.Context, _ *emptyRequest) (*contractsettings.Info, error) {
 	if a.services.Settings == nil {
 		return nil, unavailable("settings controller is unavailable")
 	}
 	return pointer(a.services.Settings.Info(ctx))
 }
 
-func (a v2API) frontendStatus(ctx context.Context, _ *emptyRequest) (*frontend.Status, error) {
+func (a rpcAPI) frontendStatus(ctx context.Context, _ *emptyRequest) (*frontend.Status, error) {
 	if a.services.Frontend == nil {
 		return nil, unavailable("frontend manager is unavailable")
 	}
@@ -99,7 +99,7 @@ func (a v2API) frontendStatus(ctx context.Context, _ *emptyRequest) (*frontend.S
 	return &value, err
 }
 
-func (a v2API) frontendCheck(ctx context.Context, _ *emptyRequest) (*frontend.CheckResult, error) {
+func (a rpcAPI) frontendCheck(ctx context.Context, _ *emptyRequest) (*frontend.CheckResult, error) {
 	if a.services.Frontend == nil {
 		return nil, unavailable("frontend manager is unavailable")
 	}
@@ -107,7 +107,7 @@ func (a v2API) frontendCheck(ctx context.Context, _ *emptyRequest) (*frontend.Ch
 	return &value, err
 }
 
-func (a v2API) frontendApply(ctx context.Context, request *frontend.ApplyRequest) (*frontend.Status, error) {
+func (a rpcAPI) frontendApply(ctx context.Context, request *frontend.ApplyRequest) (*frontend.Status, error) {
 	if a.services.Frontend == nil {
 		return nil, unavailable("frontend manager is unavailable")
 	}
@@ -118,7 +118,7 @@ func (a v2API) frontendApply(ctx context.Context, request *frontend.ApplyRequest
 	return &value, nil
 }
 
-func (a v2API) frontendRollback(ctx context.Context, _ *emptyRequest) (*frontend.Status, error) {
+func (a rpcAPI) frontendRollback(ctx context.Context, _ *emptyRequest) (*frontend.Status, error) {
 	if a.services.Frontend == nil {
 		return nil, unavailable("frontend manager is unavailable")
 	}
@@ -129,7 +129,7 @@ func (a v2API) frontendRollback(ctx context.Context, _ *emptyRequest) (*frontend
 	return &value, nil
 }
 
-func (a v2API) frontendReset(ctx context.Context, _ *emptyRequest) (*frontend.Status, error) {
+func (a rpcAPI) frontendReset(ctx context.Context, _ *emptyRequest) (*frontend.Status, error) {
 	if a.services.Frontend == nil {
 		return nil, unavailable("frontend manager is unavailable")
 	}
@@ -140,7 +140,7 @@ func (a v2API) frontendReset(ctx context.Context, _ *emptyRequest) (*frontend.St
 	return &value, nil
 }
 
-func (a v2API) updateCheck(ctx context.Context, request *contractupdate.CheckRequest) (*contractupdate.CheckResult, error) {
+func (a rpcAPI) updateCheck(ctx context.Context, request *contractupdate.CheckRequest) (*contractupdate.CheckResult, error) {
 	if a.services.Update == nil {
 		return nil, unavailable("update controller is unavailable")
 	}
@@ -154,7 +154,7 @@ func (a v2API) updateCheck(ctx context.Context, request *contractupdate.CheckReq
 	return pointer(a.services.Update.Check(ctx, channel))
 }
 
-func (a v2API) updateApply(ctx context.Context, request *contractupdate.ApplyRequest) (*emptyResponse, error) {
+func (a rpcAPI) updateApply(ctx context.Context, request *contractupdate.ApplyRequest) (*emptyResponse, error) {
 	if a.services.Update == nil {
 		return nil, unavailable("update controller is unavailable")
 	}
@@ -170,7 +170,7 @@ func (a v2API) updateApply(ctx context.Context, request *contractupdate.ApplyReq
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) updateStatus(ctx context.Context, _ *emptyRequest) (*contractupdate.Status, error) {
+func (a rpcAPI) updateStatus(ctx context.Context, _ *emptyRequest) (*contractupdate.Status, error) {
 	if a.services.Update == nil {
 		return nil, unavailable("update controller is unavailable")
 	}
@@ -178,14 +178,14 @@ func (a v2API) updateStatus(ctx context.Context, _ *emptyRequest) (*contractupda
 	return &status, nil
 }
 
-func (a v2API) updateHistory(ctx context.Context, _ *emptyRequest) (*contractupdate.HistoryResult, error) {
+func (a rpcAPI) updateHistory(ctx context.Context, _ *emptyRequest) (*contractupdate.HistoryResult, error) {
 	if a.services.Update == nil {
 		return nil, unavailable("update controller is unavailable")
 	}
 	return pointer(a.services.Update.History(ctx))
 }
 
-func (a v2API) updateRollback(ctx context.Context, request *contractupdate.RollbackRequest) (*emptyResponse, error) {
+func (a rpcAPI) updateRollback(ctx context.Context, request *contractupdate.RollbackRequest) (*emptyResponse, error) {
 	if a.services.Update == nil {
 		return nil, unavailable("update controller is unavailable")
 	}
@@ -195,14 +195,14 @@ func (a v2API) updateRollback(ctx context.Context, request *contractupdate.Rollb
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) settings(ctx context.Context, _ *emptyRequest) (*contractsettings.Settings, error) {
+func (a rpcAPI) settings(ctx context.Context, _ *emptyRequest) (*contractsettings.Settings, error) {
 	if a.services.Settings == nil {
 		return nil, unavailable("settings controller is unavailable")
 	}
 	return pointer(a.services.Settings.Load(ctx))
 }
 
-func (a v2API) saveSettings(ctx context.Context, request *contractsettings.Settings) (*contractsettings.Settings, error) {
+func (a rpcAPI) saveSettings(ctx context.Context, request *contractsettings.Settings) (*contractsettings.Settings, error) {
 	if a.services.Settings == nil {
 		return nil, unavailable("settings controller is unavailable")
 	}
@@ -213,14 +213,14 @@ func (a v2API) saveSettings(ctx context.Context, request *contractsettings.Setti
 	return &value, nil
 }
 
-func (a v2API) backupConfig(ctx context.Context, _ *emptyRequest) (*contractbackup.Option, error) {
+func (a rpcAPI) backupConfig(ctx context.Context, _ *emptyRequest) (*contractbackup.Option, error) {
 	if a.services.Backup == nil {
 		return nil, unavailable("backup controller is unavailable")
 	}
 	return pointer(a.services.Backup.Get(ctx))
 }
 
-func (a v2API) saveBackupConfig(ctx context.Context, request *contractbackup.Option) (*contractbackup.Option, error) {
+func (a rpcAPI) saveBackupConfig(ctx context.Context, request *contractbackup.Option) (*contractbackup.Option, error) {
 	if a.services.Backup == nil {
 		return nil, unavailable("backup controller is unavailable")
 	}
@@ -231,7 +231,7 @@ func (a v2API) saveBackupConfig(ctx context.Context, request *contractbackup.Opt
 	return &value, nil
 }
 
-func (a v2API) runBackup(ctx context.Context, _ *emptyRequest) (*emptyResponse, error) {
+func (a rpcAPI) runBackup(ctx context.Context, _ *emptyRequest) (*emptyResponse, error) {
 	if a.services.Backup == nil {
 		return nil, unavailable("backup controller is unavailable")
 	}
@@ -244,7 +244,7 @@ func (a v2API) runBackup(ctx context.Context, _ *emptyRequest) (*emptyResponse, 
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) restoreBackup(ctx context.Context, request *contractbackup.RestoreOption) (*emptyResponse, error) {
+func (a rpcAPI) restoreBackup(ctx context.Context, request *contractbackup.RestoreOption) (*emptyResponse, error) {
 	if a.services.Backup == nil {
 		return nil, unavailable("backup controller is unavailable")
 	}
@@ -254,21 +254,21 @@ func (a v2API) restoreBackup(ctx context.Context, request *contractbackup.Restor
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) interfaces(ctx context.Context, _ *emptyRequest) (*contracttools.Interfaces, error) {
+func (a rpcAPI) interfaces(ctx context.Context, _ *emptyRequest) (*contracttools.Interfaces, error) {
 	if a.services.Tools == nil {
 		return nil, unavailable("tools controller is unavailable")
 	}
 	return pointer(a.services.Tools.Interfaces(ctx))
 }
 
-func (a v2API) licenses(ctx context.Context, _ *emptyRequest) (*contracttools.Licenses, error) {
+func (a rpcAPI) licenses(ctx context.Context, _ *emptyRequest) (*contracttools.Licenses, error) {
 	if a.services.Tools == nil {
 		return nil, unavailable("tools controller is unavailable")
 	}
 	return pointer(a.services.Tools.Licenses(ctx))
 }
 
-func (a v2API) totalFlow(ctx context.Context, _ *emptyRequest) (*contractconnection.TotalFlow, error) {
+func (a rpcAPI) totalFlow(ctx context.Context, _ *emptyRequest) (*contractconnection.TotalFlow, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
@@ -281,7 +281,7 @@ type trafficRequest struct {
 	To       string `json:"to"`
 }
 
-func (a v2API) traffic(ctx context.Context, request *trafficRequest) (*contractconnection.TrafficSeries, error) {
+func (a rpcAPI) traffic(ctx context.Context, request *trafficRequest) (*contractconnection.TrafficSeries, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
@@ -309,7 +309,7 @@ type telemetryRequest struct {
 	Limit int    `json:"limit"`
 }
 
-func (a v2API) telemetry(ctx context.Context, request *telemetryRequest) (*contractconnection.TelemetrySummary, error) {
+func (a rpcAPI) telemetry(ctx context.Context, request *telemetryRequest) (*contractconnection.TelemetrySummary, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
@@ -334,14 +334,14 @@ func (a v2API) telemetry(ctx context.Context, request *telemetryRequest) (*contr
 	return pointer(a.services.Connections.Telemetry(ctx, from, to, limit))
 }
 
-func (a v2API) connectionStatistics(ctx context.Context, _ *emptyRequest) (*contractconnection.Statistics, error) {
+func (a rpcAPI) connectionStatistics(ctx context.Context, _ *emptyRequest) (*contractconnection.Statistics, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
 	return pointer(a.services.Connections.Statistics(ctx))
 }
 
-func (a v2API) resetConnectionStatistics(ctx context.Context, _ *emptyRequest) (*emptyResponse, error) {
+func (a rpcAPI) resetConnectionStatistics(ctx context.Context, _ *emptyRequest) (*emptyResponse, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
@@ -351,14 +351,14 @@ func (a v2API) resetConnectionStatistics(ctx context.Context, _ *emptyRequest) (
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) connections(ctx context.Context, _ *emptyRequest) (*contractconnection.Connections, error) {
+func (a rpcAPI) connections(ctx context.Context, _ *emptyRequest) (*contractconnection.Connections, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
 	return pointer(a.services.Connections.List(ctx))
 }
 
-func (a v2API) connectionTrace(ctx context.Context, request *contractconnection.MatchTraceRequest) (*contractconnection.MatchTraceResponse, error) {
+func (a rpcAPI) connectionTrace(ctx context.Context, request *contractconnection.MatchTraceRequest) (*contractconnection.MatchTraceResponse, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
@@ -373,7 +373,7 @@ func (a v2API) connectionTrace(ctx context.Context, request *contractconnection.
 	return &trace, nil
 }
 
-func (a v2API) closeConnections(ctx context.Context, request *contractconnection.CloseRequest) (*emptyResponse, error) {
+func (a rpcAPI) closeConnections(ctx context.Context, request *contractconnection.CloseRequest) (*emptyResponse, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
@@ -387,28 +387,28 @@ func (a v2API) closeConnections(ctx context.Context, request *contractconnection
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) failedHistory(ctx context.Context, _ *emptyRequest) (*contractconnection.FailedHistoryList, error) {
+func (a rpcAPI) failedHistory(ctx context.Context, _ *emptyRequest) (*contractconnection.FailedHistoryList, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
 	return pointer(a.services.Connections.FailedHistory(ctx))
 }
 
-func (a v2API) allHistory(ctx context.Context, _ *emptyRequest) (*contractconnection.AllHistoryList, error) {
+func (a rpcAPI) allHistory(ctx context.Context, _ *emptyRequest) (*contractconnection.AllHistoryList, error) {
 	if a.services.Connections == nil {
 		return nil, unavailable("connections controller is unavailable")
 	}
 	return pointer(a.services.Connections.AllHistory(ctx))
 }
 
-func (a v2API) hosts(ctx context.Context, _ *emptyRequest) (*contractresolver.Hosts, error) {
+func (a rpcAPI) hosts(ctx context.Context, _ *emptyRequest) (*contractresolver.Hosts, error) {
 	if a.services.ResolverConfig == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
 	return pointer(a.services.ResolverConfig.Hosts(ctx))
 }
 
-func (a v2API) saveHosts(ctx context.Context, request *contractresolver.Hosts) (*contractresolver.Hosts, error) {
+func (a rpcAPI) saveHosts(ctx context.Context, request *contractresolver.Hosts) (*contractresolver.Hosts, error) {
 	if a.services.ResolverConfig == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
@@ -419,14 +419,14 @@ func (a v2API) saveHosts(ctx context.Context, request *contractresolver.Hosts) (
 	return &value, nil
 }
 
-func (a v2API) fakeDNS(ctx context.Context, _ *emptyRequest) (*contractresolver.FakeDNS, error) {
+func (a rpcAPI) fakeDNS(ctx context.Context, _ *emptyRequest) (*contractresolver.FakeDNS, error) {
 	if a.services.ResolverConfig == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
 	return pointer(a.services.ResolverConfig.FakeDNS(ctx))
 }
 
-func (a v2API) saveFakeDNS(ctx context.Context, request *contractresolver.FakeDNS) (*contractresolver.FakeDNS, error) {
+func (a rpcAPI) saveFakeDNS(ctx context.Context, request *contractresolver.FakeDNS) (*contractresolver.FakeDNS, error) {
 	if a.services.ResolverConfig == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
@@ -443,7 +443,7 @@ func (a v2API) saveFakeDNS(ctx context.Context, request *contractresolver.FakeDN
 // authorizeFakeDNSListRefs requires routes:read to change which shared lists
 // FakeDNS uses: list contents are routing data, and a reference blocks
 // deleting the list.
-func (a v2API) authorizeFakeDNSListRefs(ctx context.Context, next contractresolver.FakeDNS) error {
+func (a rpcAPI) authorizeFakeDNSListRefs(ctx context.Context, next contractresolver.FakeDNS) error {
 	if allowed, authenticated := managementpermission.Granted(ctx, managementpermission.RoutesRead); allowed || !authenticated {
 		return nil
 	}
@@ -459,14 +459,14 @@ func (a v2API) authorizeFakeDNSListRefs(ctx context.Context, next contractresolv
 	return &rpcError{status: http.StatusForbidden, code: "permission_denied", message: "changing the shared lists used by FakeDNS requires " + string(managementpermission.RoutesRead)}
 }
 
-func (a v2API) resolverServer(ctx context.Context, _ *emptyRequest) (*contractresolver.Server, error) {
+func (a rpcAPI) resolverServer(ctx context.Context, _ *emptyRequest) (*contractresolver.Server, error) {
 	if a.services.ResolverConfig == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
 	return pointer(a.services.ResolverConfig.Server(ctx))
 }
 
-func (a v2API) saveResolverServer(ctx context.Context, request *contractresolver.Server) (*contractresolver.Server, error) {
+func (a rpcAPI) saveResolverServer(ctx context.Context, request *contractresolver.Server) (*contractresolver.Server, error) {
 	if a.services.ResolverConfig == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
@@ -484,7 +484,7 @@ func pointer[T any](value T, err error) (*T, error) {
 	return &value, nil
 }
 
-func (a v2API) diagnostics(ctx context.Context, request *contracttools.DiagnosticRequest) (*contracttools.DiagnosticReport, error) {
+func (a rpcAPI) diagnostics(ctx context.Context, request *contracttools.DiagnosticRequest) (*contracttools.DiagnosticReport, error) {
 	if a.services.Diagnostics == nil {
 		return nil, unavailable("diagnostics controller is unavailable")
 	}
@@ -498,7 +498,7 @@ func (a v2API) diagnostics(ctx context.Context, request *contracttools.Diagnosti
 	return &report, err
 }
 
-func (a v2API) updateCancel(ctx context.Context, request *updateCancelRequest) (*emptyResponse, error) {
+func (a rpcAPI) updateCancel(ctx context.Context, request *updateCancelRequest) (*emptyResponse, error) {
 	owner, ok := a.services.Update.(UpdateCanceller)
 	if !ok {
 		return nil, unavailable("protected update cancellation is unavailable")

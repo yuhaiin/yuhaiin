@@ -21,7 +21,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type routeConfigurationFixture struct {
@@ -42,9 +42,9 @@ func routeConfigurationTest(t *testing.T) *routeConfigurationFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	settings := plainstore.NewRouteSettingsStore(db.DB())
-	book := plainstore.NewRouteRuleStore(db.DB())
-	lists := NewLists(plainstore.NewRouteListStore(db.DB()), settings, t.TempDir())
+	settings := store.NewRouteSettingsStore(db.DB())
+	book := store.NewRouteRuleStore(db.DB())
+	lists := NewLists(store.NewRouteListStore(db.DB()), settings, t.TempDir())
 	t.Cleanup(func() { _ = lists.Close() })
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
 	rules := NewRules(book, settings, router)
@@ -327,7 +327,7 @@ func TestConfigurationOrderStagesRollbackAndReferenceConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = f.backend.journal.Stage(f.ctx, "route-order", "order", committed.ID, func(ctx context.Context) error {
-		return f.backend.Apply(ctx, configchange.Document{Kind: "route-order", ResourceID: "order", Before: configurationJSON(t, []plainstore.RouteOrderEntry{{ID: "one"}, {ID: "two"}, {ID: "three"}})}, true)
+		return f.backend.Apply(ctx, configchange.Document{Kind: "route-order", ResourceID: "order", Before: configurationJSON(t, []store.RouteOrderEntry{{ID: "one"}, {ID: "two"}, {ID: "three"}})}, true)
 	}); !errors.Is(err, configchange.ErrConflict) {
 		t.Fatal("missing reference rollback accepted", err)
 	}

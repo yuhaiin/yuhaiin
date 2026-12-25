@@ -21,18 +21,18 @@ type SystemNetworkController interface {
 	OutboundRouting(context.Context) contractsysnet.OutboundRouting
 }
 
-func addSystemNetworkRPCRoutes(handlers *v2Handlers, services V2Services) {
-	api := v2API{services: services}
-	addRPCRoute(handlers, v2SystemNetworkConfigGet, api.systemNetworkConfig)
-	addRPCRoute(handlers, v2SystemNetworkConfigPut, api.saveSystemNetwork)
-	addRPCRoute(handlers, v2SystemNetworkStatus, api.systemNetworkStatus)
-	addRPCRoute(handlers, v2SystemNetworkInterfaces, api.systemNetworkInterfaces)
-	addRPCRoute(handlers, v2SystemNetworkPreview, api.previewSystemNetwork)
-	addRPCRoute(handlers, v2SystemNetworkRoutes, api.systemNetworkRoutes)
-	addRPCRoute(handlers, v2SystemNetworkOutbound, api.systemNetworkOutbound)
-	addRPCRoute(handlers, v2SystemNetworkProtection, api.networkProtection)
-	addRPCRoute(handlers, v2SystemNetworkProtectionPut, api.saveNetworkProtection)
-	addRPCRoute(handlers, v2SystemNetworkProtectionRules, api.networkProtectionRules)
+func addSystemNetworkRPCRoutes(handlers *handlerSet, services Services) {
+	api := rpcAPI{services: services}
+	addRPCRoute(handlers, endpointSystemNetworkConfigGet, api.systemNetworkConfig)
+	addRPCRoute(handlers, endpointSystemNetworkConfigPut, api.saveSystemNetwork)
+	addRPCRoute(handlers, endpointSystemNetworkStatus, api.systemNetworkStatus)
+	addRPCRoute(handlers, endpointSystemNetworkInterfaces, api.systemNetworkInterfaces)
+	addRPCRoute(handlers, endpointSystemNetworkPreview, api.previewSystemNetwork)
+	addRPCRoute(handlers, endpointSystemNetworkRoutes, api.systemNetworkRoutes)
+	addRPCRoute(handlers, endpointSystemNetworkOutbound, api.systemNetworkOutbound)
+	addRPCRoute(handlers, endpointSystemNetworkProtection, api.networkProtection)
+	addRPCRoute(handlers, endpointSystemNetworkProtectionPut, api.saveNetworkProtection)
+	addRPCRoute(handlers, endpointSystemNetworkProtectionRules, api.networkProtectionRules)
 }
 
 // NetworkProtectionController is the kill switch. Its status is read from
@@ -45,7 +45,7 @@ type NetworkProtectionController interface {
 	Rules(context.Context) contractsysnet.ProtectionRules
 }
 
-func (a v2API) networkProtectionRules(ctx context.Context, _ *emptyRequest) (*contractsysnet.ProtectionRules, error) {
+func (a rpcAPI) networkProtectionRules(ctx context.Context, _ *emptyRequest) (*contractsysnet.ProtectionRules, error) {
 	if a.services.NetworkProtection == nil {
 		return nil, unavailable("Network Protection is unavailable")
 	}
@@ -53,7 +53,7 @@ func (a v2API) networkProtectionRules(ctx context.Context, _ *emptyRequest) (*co
 	return &rules, nil
 }
 
-func (a v2API) networkProtection(ctx context.Context, _ *emptyRequest) (*contractsysnet.ProtectionStatus, error) {
+func (a rpcAPI) networkProtection(ctx context.Context, _ *emptyRequest) (*contractsysnet.ProtectionStatus, error) {
 	if a.services.NetworkProtection == nil {
 		return nil, unavailable("Network Protection is unavailable")
 	}
@@ -61,7 +61,7 @@ func (a v2API) networkProtection(ctx context.Context, _ *emptyRequest) (*contrac
 	return &status, nil
 }
 
-func (a v2API) saveNetworkProtection(ctx context.Context, request *contractsysnet.ProtectionSettings) (*contractsysnet.ProtectionStatus, error) {
+func (a rpcAPI) saveNetworkProtection(ctx context.Context, request *contractsysnet.ProtectionSettings) (*contractsysnet.ProtectionStatus, error) {
 	if a.services.NetworkProtection == nil {
 		return nil, unavailable("Network Protection is unavailable")
 	}
@@ -72,14 +72,14 @@ func (a v2API) saveNetworkProtection(ctx context.Context, request *contractsysne
 	return &status, nil
 }
 
-func (a v2API) systemNetwork() (SystemNetworkController, error) {
+func (a rpcAPI) systemNetwork() (SystemNetworkController, error) {
 	if a.services.SystemNetwork == nil {
 		return nil, unavailable("System Network is unavailable")
 	}
 	return a.services.SystemNetwork, nil
 }
 
-func (a v2API) systemNetworkConfig(ctx context.Context, _ *emptyRequest) (*contractsysnet.Config, error) {
+func (a rpcAPI) systemNetworkConfig(ctx context.Context, _ *emptyRequest) (*contractsysnet.Config, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (a v2API) systemNetworkConfig(ctx context.Context, _ *emptyRequest) (*contr
 	return &config, nil
 }
 
-func (a v2API) saveSystemNetwork(ctx context.Context, request *contractsysnet.Config) (*contractsysnet.SaveResult, error) {
+func (a rpcAPI) saveSystemNetwork(ctx context.Context, request *contractsysnet.Config) (*contractsysnet.SaveResult, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err
@@ -103,7 +103,7 @@ func (a v2API) saveSystemNetwork(ctx context.Context, request *contractsysnet.Co
 	return &result, nil
 }
 
-func (a v2API) systemNetworkStatus(_ context.Context, _ *emptyRequest) (*contractsysnet.Status, error) {
+func (a rpcAPI) systemNetworkStatus(_ context.Context, _ *emptyRequest) (*contractsysnet.Status, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func (a v2API) systemNetworkStatus(_ context.Context, _ *emptyRequest) (*contrac
 	return &status, nil
 }
 
-func (a v2API) systemNetworkInterfaces(ctx context.Context, _ *emptyRequest) (*contractsysnet.Interfaces, error) {
+func (a rpcAPI) systemNetworkInterfaces(ctx context.Context, _ *emptyRequest) (*contractsysnet.Interfaces, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err
@@ -124,7 +124,7 @@ func (a v2API) systemNetworkInterfaces(ctx context.Context, _ *emptyRequest) (*c
 	return &list, nil
 }
 
-func (a v2API) previewSystemNetwork(ctx context.Context, request *contractsysnet.Config) (*contractsysnet.Preview, error) {
+func (a rpcAPI) previewSystemNetwork(ctx context.Context, request *contractsysnet.Config) (*contractsysnet.Preview, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err
@@ -133,7 +133,7 @@ func (a v2API) previewSystemNetwork(ctx context.Context, request *contractsysnet
 	return &preview, nil
 }
 
-func (a v2API) systemNetworkRoutes(ctx context.Context, _ *emptyRequest) (*contractsysnet.SystemRoutes, error) {
+func (a rpcAPI) systemNetworkRoutes(ctx context.Context, _ *emptyRequest) (*contractsysnet.SystemRoutes, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (a v2API) systemNetworkRoutes(ctx context.Context, _ *emptyRequest) (*contr
 	return &routes, nil
 }
 
-func (a v2API) systemNetworkOutbound(ctx context.Context, _ *emptyRequest) (*contractsysnet.OutboundRouting, error) {
+func (a rpcAPI) systemNetworkOutbound(ctx context.Context, _ *emptyRequest) (*contractsysnet.OutboundRouting, error) {
 	m, err := a.systemNetwork()
 	if err != nil {
 		return nil, err

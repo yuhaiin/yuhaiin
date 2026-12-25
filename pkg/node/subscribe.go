@@ -22,7 +22,7 @@ import (
 	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/system"
 )
 
@@ -40,10 +40,10 @@ const maxSubscriptionBody = 32 << 20
 
 type Subscribe struct {
 	runtime       *NodeRuntime
-	subscriptions *plainstore.SubscriptionStore
+	subscriptions *store.SubscriptionStore
 }
 
-func NewSubscribe(runtime *NodeRuntime, subscriptions *plainstore.SubscriptionStore) *Subscribe {
+func NewSubscribe(runtime *NodeRuntime, subscriptions *store.SubscriptionStore) *Subscribe {
 	return &Subscribe{
 		runtime:       runtime,
 		subscriptions: subscriptions,

@@ -38,7 +38,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
 	"github.com/Asutorufa/yuhaiin/pkg/sysproxy"
@@ -155,16 +155,16 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		app.Frontend = frontend.New(app.ConfigPath, yf.Content)
 	}
 	var inboundStore httpapi.InboundStore
-	var nodeStore *plainstore.NodeStore
-	var subscriptionStore *plainstore.SubscriptionStore
-	var resolverStore *plainstore.ResolverStore
+	var nodeStore *store.NodeStore
+	var subscriptionStore *store.SubscriptionStore
+	var resolverStore *store.ResolverStore
 	resolverConfig := app.ResolverCfg
-	var routeSettingsStore *plainstore.RouteSettingsStore
-	var routeListStore *plainstore.RouteListStore
-	var routeRegistryStore *plainstore.RouteRegistryStore
+	var routeSettingsStore *store.RouteSettingsStore
+	var routeListStore *store.RouteListStore
+	var routeRegistryStore *store.RouteRegistryStore
 	var registryCatalogs httpapi.RegistryCatalogController
-	var routeRuleStore *plainstore.RouteRuleStore
-	var routeEditor *plainstore.RouteEditorStore
+	var routeRuleStore *store.RouteRuleStore
+	var routeEditor *store.RouteEditorStore
 	var selectors httpapi.SelectorController
 	subscribeController := app.Subscribe
 	if sqlStore := app.StateStore; sqlStore != nil {
@@ -175,10 +175,10 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 			}
 			log.Error("init v2 sqlite store failed", "err", err)
 		} else {
-			plainInboundStore := plainstore.NewInboundStore(db)
+			plainInboundStore := store.NewInboundStore(db)
 			if app.SystemNetwork != nil {
 				// Load before inbounds start so their TUNs attach to saved rules.
-				if err := app.SystemNetwork.SetStore(ctx, plainstore.NewSystemNetworkStore(db)); err != nil {
+				if err := app.SystemNetwork.SetStore(ctx, store.NewSystemNetworkStore(db)); err != nil {
 					log.Error("load System Network configuration failed", "err", err)
 				}
 				app.SystemNetwork.SetInbounds(systemNetworkInbounds{plainInboundStore})
@@ -194,20 +194,20 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 				log.Error("sync v2 inbound runtime failed", "err", err)
 			}
 			inboundStore = inboundRuntimeStore
-			nodeStore = plainstore.NewNodeStore(db)
-			subscriptionStore = plainstore.NewSubscriptionStore(db)
-			resolverStore = plainstore.NewResolverStore(db)
-			resolverConfig = plainstore.NewResolverConfigRuntimeStore(plainstore.NewResolverConfigStore(db), app.ResolverCfg)
-			routeSettingsStore = plainstore.NewRouteSettingsStore(db)
-			routeListStore = plainstore.NewRouteListStore(db)
-			routeRegistryStore = plainstore.NewRouteRegistryStore(db)
+			nodeStore = store.NewNodeStore(db)
+			subscriptionStore = store.NewSubscriptionStore(db)
+			resolverStore = store.NewResolverStore(db)
+			resolverConfig = store.NewResolverConfigRuntimeStore(store.NewResolverConfigStore(db), app.ResolverCfg)
+			routeSettingsStore = store.NewRouteSettingsStore(db)
+			routeListStore = store.NewRouteListStore(db)
+			routeRegistryStore = store.NewRouteRegistryStore(db)
 			registryCatalogs = routepkg.NewRegistryCatalogService(routeRegistryStore)
-			routeRuleStore = plainstore.NewRouteRuleStore(db)
-			routeEditor = plainstore.NewRouteEditorStore(db)
+			routeRuleStore = store.NewRouteRuleStore(db)
+			routeEditor = store.NewRouteEditorStore(db)
 			if runtime, ok := app.Rules.(routepkg.ConfigurationRuntime); ok {
 				app.ConfigurationChanges = routepkg.NewConfigurationChanges(db, runtime)
 			}
-			selectors = plainstore.NewSelectorStore(db)
+			selectors = store.NewSelectorStore(db)
 			if app.NodeRuntime != nil {
 				selectors = node.NewSelectorService(app.NodeRuntime)
 			}
@@ -221,7 +221,7 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		app.shareFeeds = httpapi.NewShareFeedHandler(subscriptionStore)
 	}
 	recoveryPoints, _ := app.Backup.(updatepkg.RecoveryPoints)
-	app.Operations = httpapi.NewOperations(httpapi.V2Services{
+	app.Operations = httpapi.NewOperations(httpapi.Services{
 		Certificates:      app.Certificates,
 		Gateway:           app.Gateway,
 		Settings:          app.Setting,

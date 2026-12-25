@@ -8,7 +8,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
@@ -17,7 +17,7 @@ func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	store := plainstore.NewInboundStore(db.DB())
+	store := store.NewInboundStore(db.DB())
 	if _, err := store.TrafficControl(t.Context()); err != nil {
 		t.Fatal(err)
 	}

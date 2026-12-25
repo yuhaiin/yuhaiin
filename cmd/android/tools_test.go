@@ -15,7 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type routeRecorder []netip.Prefix
@@ -47,7 +47,7 @@ func coreFakeIPRanges(t *testing.T) []netip.Prefix {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := plainstore.NewResolverConfigStore(db).FakeDNS(ctx)
+	config, err := store.NewResolverConfigStore(db).FakeDNS(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestIsIPv6ReadsMigratedSettings(t *testing.T) {
 		t.Fatal("IsIPv6() = false on a fresh database")
 	}
 	withAndroidState(t, func(db *sqldb.DB) {
-		store := plainstore.NewSettingsStore(db)
+		store := store.NewSettingsStore(db)
 		settings, err := store.Load(context.Background())
 		if err != nil {
 			t.Fatal(err)

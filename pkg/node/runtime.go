@@ -25,7 +25,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 )
 
@@ -52,7 +52,7 @@ type NodeRuntime struct {
 
 	mu         sync.Mutex
 	sqlite     *storagesqlite.Store
-	nodes      *plainstore.NodeStore
+	nodes      *store.NodeStore
 	closed     bool
 	proxies    *ProxyStore
 	observer   *nodeObserver
@@ -74,7 +74,7 @@ func NewNodeRuntime(path string, options ...RuntimeOption) *NodeRuntime {
 	return r
 }
 
-func (r *NodeRuntime) openNodes(ctx context.Context) (*plainstore.NodeStore, error) {
+func (r *NodeRuntime) openNodes(ctx context.Context) (*store.NodeStore, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -94,7 +94,7 @@ func (r *NodeRuntime) openNodes(ctx context.Context) (*plainstore.NodeStore, err
 		return nil, fmt.Errorf("load outbound runtime statistics: %w", err)
 	}
 	r.sqlite = sqliteStore
-	r.nodes = plainstore.NewNodeStore(sqliteStore.DB())
+	r.nodes = store.NewNodeStore(sqliteStore.DB())
 	r.observer = observer
 	selectors, err := newSelectorRuntime(ctx, r, r.nodes)
 	if err != nil {
@@ -235,7 +235,7 @@ func (r *NodeRuntime) Remove(ctx context.Context, id string) error {
 	}
 	deleteNode := func() error {
 		err := nodes.Delete(ctx, id)
-		if errors.Is(err, plainstore.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
 		return err
@@ -273,7 +273,7 @@ func (r *NodeRuntime) Select(ctx context.Context, selection contractnode.Selecti
 	return r.clearIdleProxies(ctx, nodes)
 }
 
-func (r *NodeRuntime) clearIdleProxies(ctx context.Context, nodes *plainstore.NodeStore) error {
+func (r *NodeRuntime) clearIdleProxies(ctx context.Context, nodes *store.NodeStore) error {
 	ids, err := nodes.UsingIDs(ctx)
 	if err != nil {
 		return err
@@ -404,7 +404,7 @@ func (r *NodeRuntime) ExtraInfo(ctx context.Context, id string) (contractnode.No
 		if status := r.idleLANLinkStatus(ctx, id); status != nil {
 			return contractnode.NodeExtraInfo{LANLink: status}, nil
 		}
-		return contractnode.NodeExtraInfo{}, plainstore.ErrNotFound
+		return contractnode.NodeExtraInfo{}, store.ErrNotFound
 	}
 	return info, nil
 }
@@ -425,7 +425,7 @@ func (r *NodeRuntime) Latency(ctx context.Context, id string, req contractnode.L
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	node, epoch, err := r.cachedNode(ctx, id)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return contractnode.LatencyResponse{}, fmt.Errorf("node not found")
 	}
 	if err != nil {

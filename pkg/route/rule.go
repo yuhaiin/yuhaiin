@@ -15,7 +15,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type Rules struct {
@@ -38,11 +38,11 @@ type Rules struct {
 }
 
 type RouteRuleBook interface {
-	ListRules(context.Context) ([]plainstore.RouteRuleEntry, error)
+	ListRules(context.Context) ([]store.RouteRuleEntry, error)
 }
 
 type RouteSettingsBook interface {
-	Settings(context.Context) (plainstore.RouteSettings, error)
+	Settings(context.Context) (store.RouteSettings, error)
 }
 
 func NewRules(rules RouteRuleBook, settings RouteSettingsBook, route *Route) *Rules {
@@ -139,7 +139,7 @@ func (r *Rules) applyStored(ctx context.Context) (err error) {
 		r.applyError.Store(new(message))
 	}()
 	if book, ok := r.rules.(interface {
-		Snapshot(context.Context) (plainstore.RouteSnapshot, error)
+		Snapshot(context.Context) (store.RouteSnapshot, error)
 		ActivateSnapshot(context.Context, uint64, func()) error
 	}); ok {
 		r.route.ms.list.contentMu.Lock()
@@ -152,7 +152,7 @@ func (r *Rules) applyStored(ctx context.Context) (err error) {
 			config := routeConfigFromStore(snapshot.Settings)
 			config.Generation = snapshot.Revision
 			err = r.route.ms.UpdateSnapshot(ctx, snapshot, book.ActivateSnapshot, config, func() { r.route.config.Store(config) })
-			if errors.Is(err, plainstore.ErrConflict) {
+			if errors.Is(err, store.ErrConflict) {
 				continue
 			}
 			if err != nil {
@@ -161,7 +161,7 @@ func (r *Rules) applyStored(ctx context.Context) (err error) {
 			r.route.ms.list.resetRefreshInterval(snapshot.ListSettings.RefreshInterval)
 			return nil
 		}
-		return plainstore.ErrConflict
+		return store.ErrConflict
 	}
 	// Read settings before installing any rules or indexes. A failed settings
 	// read must leave the whole running configuration untouched.
@@ -304,7 +304,7 @@ func (r *Rules) ActivationStatus(ctx context.Context) (contractroute.RuleActivat
 	return status, nil
 }
 
-func routeConfigFromStore(settings plainstore.RouteSettings) *RouteConfig {
+func routeConfigFromStore(settings store.RouteSettings) *RouteConfig {
 	return &RouteConfig{
 		Revision:             settings.Revision,
 		DefaultMode:          settings.DefaultMode,

@@ -15,7 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // lanLinkAccepter is a LAN Link gateway as an inbound: one UDP socket serves
@@ -128,7 +128,7 @@ func (s *ContractStore) RevokeLANLinkClient(ctx context.Context, request contrac
 	}
 	index := slices.IndexFunc(gateway.Clients, func(c contract.LANLinkClient) bool { return c.ID == request.ClientID })
 	if index < 0 {
-		return plainstore.ErrNotFound
+		return store.ErrNotFound
 	}
 	gateway.Clients = slices.Delete(gateway.Clients, index, index+1)
 	return s.saveLANLinkConfig(ctx, config)
@@ -181,7 +181,7 @@ func (s *ContractStore) UpdateLANLinkClient(ctx context.Context, request contrac
 	}
 	index := slices.IndexFunc(gateway.Clients, func(c contract.LANLinkClient) bool { return c.ID == request.ClientID })
 	if index < 0 {
-		return plainstore.ErrNotFound
+		return store.ErrNotFound
 	}
 	client := &gateway.Clients[index]
 	switch request.Action {

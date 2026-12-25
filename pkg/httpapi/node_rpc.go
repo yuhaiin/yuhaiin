@@ -8,36 +8,36 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	runtimenode "github.com/Asutorufa/yuhaiin/pkg/node"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addNodeRPCRoutesV2(handlers *v2Handlers, services V2Services) {
-	api := v2API{services: services}
-	addRPCRoute(handlers, v2NodesGet, api.nodes)
-	addRPCRoute(handlers, v2NodesGroups, api.nodeGroups)
-	addRPCRoute(handlers, v2NodesPost, api.saveNode)
-	addRPCRoute(handlers, v2NodesImportPreview, api.previewNodeImport)
-	addRPCRoute(handlers, v2NodesImportCommit, api.commitNodeImport)
-	addRPCRoute(handlers, v2NodesSelected, api.selectedNodes)
-	addRPCRoute(handlers, v2NodesSelect, api.selectNodes)
-	addRPCRoute(handlers, v2NodePeerTunnelPeers, api.peerTunnelPeers)
-	addRPCRoute(handlers, v2NodesActive, api.activeNodes)
-	addRPCRoute(handlers, v2NodeStatuses, api.nodeStatuses)
-	addRPCRoute(handlers, v2NodeGet, api.node)
-	addRPCRoute(handlers, v2NodePut, api.saveNode)
-	addRPCRoute(handlers, v2NodeDelete, api.deleteNode)
-	addRPCRoute(handlers, v2NodeUse, api.useNode)
-	addRPCRoute(handlers, v2NodeLatency, api.nodeLatency)
-	addRPCRoute(handlers, v2NodeSpeed, api.nodeSpeed)
-	addRPCRoute(handlers, v2NodeClose, api.closeNode)
-	addRPCRoute(handlers, v2NodeExtraInfo, api.nodeExtraInfo)
+func addNodeRPCRoutes(handlers *handlerSet, services Services) {
+	api := rpcAPI{services: services}
+	addRPCRoute(handlers, endpointNodesGet, api.nodes)
+	addRPCRoute(handlers, endpointNodesGroups, api.nodeGroups)
+	addRPCRoute(handlers, endpointNodesPost, api.saveNode)
+	addRPCRoute(handlers, endpointNodesImportPreview, api.previewNodeImport)
+	addRPCRoute(handlers, endpointNodesImportCommit, api.commitNodeImport)
+	addRPCRoute(handlers, endpointNodesSelected, api.selectedNodes)
+	addRPCRoute(handlers, endpointNodesSelect, api.selectNodes)
+	addRPCRoute(handlers, endpointNodePeerTunnelPeers, api.peerTunnelPeers)
+	addRPCRoute(handlers, endpointNodesActive, api.activeNodes)
+	addRPCRoute(handlers, endpointNodeStatuses, api.nodeStatuses)
+	addRPCRoute(handlers, endpointNodeGet, api.node)
+	addRPCRoute(handlers, endpointNodePut, api.saveNode)
+	addRPCRoute(handlers, endpointNodeDelete, api.deleteNode)
+	addRPCRoute(handlers, endpointNodeUse, api.useNode)
+	addRPCRoute(handlers, endpointNodeLatency, api.nodeLatency)
+	addRPCRoute(handlers, endpointNodeSpeed, api.nodeSpeed)
+	addRPCRoute(handlers, endpointNodeClose, api.closeNode)
+	addRPCRoute(handlers, endpointNodeExtraInfo, api.nodeExtraInfo)
 }
 
 type nodeStatusRequest struct {
 	IDs []string `json:"ids"`
 }
 
-func (a v2API) nodeStatuses(ctx context.Context, request *nodeStatusRequest) (*struct {
+func (a rpcAPI) nodeStatuses(ctx context.Context, request *nodeStatusRequest) (*struct {
 	Items []contractnode.RuntimeStatus `json:"items"`
 }, error) {
 	provider, ok := a.services.Node.(interface {
@@ -58,7 +58,7 @@ func (a v2API) nodeStatuses(ctx context.Context, request *nodeStatusRequest) (*s
 	}{Items: items}, nil
 }
 
-func (a v2API) previewNodeImport(_ context.Context, request *contractnode.ImportRequest) (*contractnode.ImportPreview, error) {
+func (a rpcAPI) previewNodeImport(_ context.Context, request *contractnode.ImportRequest) (*contractnode.ImportPreview, error) {
 	preview, err := runtimenode.PreviewImport(*request)
 	if err != nil {
 		return nil, badRequest(err)
@@ -66,22 +66,22 @@ func (a v2API) previewNodeImport(_ context.Context, request *contractnode.Import
 	return &preview, nil
 }
 
-func addResolverRPCRoutesV2(handlers *v2Handlers, services V2Services) {
-	api := v2API{services: services}
-	addRPCRoute(handlers, v2ResolversGet, api.resolvers)
-	addRPCRoute(handlers, v2ResolversPost, api.saveResolver)
-	addRPCRoute(handlers, v2ResolverGet, api.resolver)
-	addRPCRoute(handlers, v2ResolverPut, api.saveResolver)
-	addRPCRoute(handlers, v2HostEntries, api.hostEntries)
-	addRPCRoute(handlers, v2HostEntryGet, api.hostEntry)
-	addRPCRoute(handlers, v2HostEntryPost, api.createHostEntry)
-	addRPCRoute(handlers, v2HostEntryPut, api.saveHostEntry)
-	addRPCRoute(handlers, v2HostEntryDelete, api.deleteHostEntry)
-	addRPCRoute(handlers, v2ResolverTest, api.testResolver)
-	addRPCRoute(handlers, v2ResolverQueryTypes, api.resolverQueryTypes)
-	addRPCRoute(handlers, v2ResolverDelete, api.deleteResolver)
-	addRPCRoute(handlers, v2ResolverCacheGet, api.resolverCache)
-	addRPCRoute(handlers, v2ResolverCacheDelete, api.clearResolverCache)
+func addResolverRPCRoutes(handlers *handlerSet, services Services) {
+	api := rpcAPI{services: services}
+	addRPCRoute(handlers, endpointResolversGet, api.resolvers)
+	addRPCRoute(handlers, endpointResolversPost, api.saveResolver)
+	addRPCRoute(handlers, endpointResolverGet, api.resolver)
+	addRPCRoute(handlers, endpointResolverPut, api.saveResolver)
+	addRPCRoute(handlers, endpointHostEntries, api.hostEntries)
+	addRPCRoute(handlers, endpointHostEntryGet, api.hostEntry)
+	addRPCRoute(handlers, endpointHostEntryPost, api.createHostEntry)
+	addRPCRoute(handlers, endpointHostEntryPut, api.saveHostEntry)
+	addRPCRoute(handlers, endpointHostEntryDelete, api.deleteHostEntry)
+	addRPCRoute(handlers, endpointResolverTest, api.testResolver)
+	addRPCRoute(handlers, endpointResolverQueryTypes, api.resolverQueryTypes)
+	addRPCRoute(handlers, endpointResolverDelete, api.deleteResolver)
+	addRPCRoute(handlers, endpointResolverCacheGet, api.resolverCache)
+	addRPCRoute(handlers, endpointResolverCacheDelete, api.clearResolverCache)
 }
 
 type nodeListRequest struct {
@@ -91,11 +91,11 @@ type nodeListRequest struct {
 }
 
 type nodeGroupsResponse struct {
-	Items []plainstore.NodeGroupSummary `json:"items"`
+	Items []store.NodeGroupSummary `json:"items"`
 }
 
 // A group selection must never fetch and decode the entire node database.
-func (a v2API) nodeGroups(ctx context.Context, _ *emptyRequest) (*nodeGroupsResponse, error) {
+func (a rpcAPI) nodeGroups(ctx context.Context, _ *emptyRequest) (*nodeGroupsResponse, error) {
 	if a.services.Nodes == nil {
 		return nil, unavailable("node store is unavailable")
 	}
@@ -106,7 +106,7 @@ func (a v2API) nodeGroups(ctx context.Context, _ *emptyRequest) (*nodeGroupsResp
 	return &nodeGroupsResponse{Items: groups}, nil
 }
 
-func (a v2API) nodes(ctx context.Context, request *nodeListRequest) (*listV2[contractnode.Node], error) {
+func (a rpcAPI) nodes(ctx context.Context, request *nodeListRequest) (*listResponse[contractnode.Node], error) {
 	if a.services.Nodes == nil {
 		return nil, unavailable("node store is unavailable")
 	}
@@ -119,10 +119,10 @@ func (a v2API) nodes(ctx context.Context, request *nodeListRequest) (*listV2[con
 	if err != nil {
 		return nil, err
 	}
-	return &listV2[contractnode.Node]{Items: items, Page: pageV2{Page: page, PageSize: size, Total: total}}, nil
+	return &listResponse[contractnode.Node]{Items: items, Page: pageInfo{Page: page, PageSize: size, Total: total}}, nil
 }
 
-func (a v2API) saveNode(ctx context.Context, request *contractnode.Node) (*contractnode.Node, error) {
+func (a rpcAPI) saveNode(ctx context.Context, request *contractnode.Node) (*contractnode.Node, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
@@ -132,14 +132,14 @@ func (a v2API) saveNode(ctx context.Context, request *contractnode.Node) (*contr
 	}
 	return &value, nil
 }
-func (a v2API) selectedNodes(ctx context.Context, _ *emptyRequest) (*contractnode.Selection, error) {
+func (a rpcAPI) selectedNodes(ctx context.Context, _ *emptyRequest) (*contractnode.Selection, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
 	return pointer(a.services.Node.Selected(ctx))
 }
 
-func (a v2API) selectNodes(ctx context.Context, request *contractnode.SelectionRequest) (*emptyResponse, error) {
+func (a rpcAPI) selectNodes(ctx context.Context, request *contractnode.SelectionRequest) (*emptyResponse, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
@@ -148,7 +148,7 @@ func (a v2API) selectNodes(ctx context.Context, request *contractnode.SelectionR
 	}
 	return &emptyResponse{}, nil
 }
-func (a v2API) activeNodes(ctx context.Context, _ *emptyRequest) (*struct {
+func (a rpcAPI) activeNodes(ctx context.Context, _ *emptyRequest) (*struct {
 	Items []contractnode.Node `json:"items"`
 }, error) {
 	if a.services.Node == nil {
@@ -159,12 +159,12 @@ func (a v2API) activeNodes(ctx context.Context, _ *emptyRequest) (*struct {
 		Items []contractnode.Node `json:"items"`
 	}{Items: items}, err
 }
-func (a v2API) node(ctx context.Context, request *idRequest) (*contractnode.Node, error) {
+func (a rpcAPI) node(ctx context.Context, request *idRequest) (*contractnode.Node, error) {
 	if a.services.Nodes == nil {
 		return nil, unavailable("node store is unavailable")
 	}
 	value, err := a.services.Nodes.Get(ctx, request.ID)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, &rpcError{status: 404, code: "not_found", message: err.Error()}
 	}
 	if err != nil {
@@ -172,13 +172,13 @@ func (a v2API) node(ctx context.Context, request *idRequest) (*contractnode.Node
 	}
 	return &value, nil
 }
-func (a v2API) deleteNode(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) deleteNode(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	if a.services.Node == nil && a.services.Nodes == nil {
 		return nil, unavailable("node service is unavailable")
 	}
 	if a.services.Node != nil {
 		if err := a.services.Node.Remove(ctx, request.ID); err != nil {
-			if errors.Is(err, plainstore.ErrNotFound) {
+			if errors.Is(err, store.ErrNotFound) {
 				return nil, notFound(err)
 			}
 			return nil, err
@@ -190,7 +190,7 @@ func (a v2API) deleteNode(ctx context.Context, request *idRequest) (*emptyRespon
 	}
 	return &emptyResponse{}, nil
 }
-func (a v2API) useNode(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) useNode(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
@@ -205,7 +205,7 @@ type latencyRequest struct {
 	contractnode.LatencyRequest
 }
 
-func (a v2API) nodeLatency(ctx context.Context, request *latencyRequest) (*contractnode.LatencyResponse, error) {
+func (a rpcAPI) nodeLatency(ctx context.Context, request *latencyRequest) (*contractnode.LatencyResponse, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
@@ -215,7 +215,7 @@ func (a v2API) nodeLatency(ctx context.Context, request *latencyRequest) (*contr
 	}
 	return &value, nil
 }
-func (a v2API) closeNode(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) closeNode(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
@@ -225,7 +225,7 @@ func (a v2API) closeNode(ctx context.Context, request *idRequest) (*emptyRespons
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) peerTunnelPeers(ctx context.Context, request *listRequest) (*contractnode.PeerTunnelPeers, error) {
+func (a rpcAPI) peerTunnelPeers(ctx context.Context, request *listRequest) (*contractnode.PeerTunnelPeers, error) {
 	provider, ok := a.services.Node.(interface {
 		PeerTunnelPeers(context.Context, int) (contractnode.PeerTunnelPeers, error)
 	})
@@ -239,12 +239,12 @@ func (a v2API) peerTunnelPeers(ctx context.Context, request *listRequest) (*cont
 	return &peers, nil
 }
 
-func (a v2API) nodeExtraInfo(ctx context.Context, request *idRequest) (*contractnode.NodeExtraInfo, error) {
+func (a rpcAPI) nodeExtraInfo(ctx context.Context, request *idRequest) (*contractnode.NodeExtraInfo, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}
 	info, err := a.services.Node.ExtraInfo(ctx, request.ID)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(errors.New("node is not active or has no runtime extra information"))
 	}
 	if err != nil {
@@ -253,7 +253,7 @@ func (a v2API) nodeExtraInfo(ctx context.Context, request *idRequest) (*contract
 	return &info, nil
 }
 
-func (a v2API) resolvers(ctx context.Context, request *listRequest) (*listV2[contractresolver.Resolver], error) {
+func (a rpcAPI) resolvers(ctx context.Context, request *listRequest) (*listResponse[contractresolver.Resolver], error) {
 	if a.services.Resolvers == nil {
 		return nil, unavailable("resolver store is unavailable")
 	}
@@ -266,7 +266,7 @@ func (a v2API) resolvers(ctx context.Context, request *listRequest) (*listV2[con
 	}
 	return pageResponse(items, request), nil
 }
-func (a v2API) saveResolver(ctx context.Context, request *contractresolver.Resolver) (*contractresolver.Resolver, error) {
+func (a rpcAPI) saveResolver(ctx context.Context, request *contractresolver.Resolver) (*contractresolver.Resolver, error) {
 	if a.services.Resolver == nil {
 		return nil, unavailable("resolver controller is unavailable")
 	}
@@ -276,12 +276,12 @@ func (a v2API) saveResolver(ctx context.Context, request *contractresolver.Resol
 	}
 	return &value, nil
 }
-func (a v2API) resolver(ctx context.Context, request *idRequest) (*contractresolver.Resolver, error) {
+func (a rpcAPI) resolver(ctx context.Context, request *idRequest) (*contractresolver.Resolver, error) {
 	if a.services.Resolvers == nil {
 		return nil, unavailable("resolver store is unavailable")
 	}
 	value, err := a.services.Resolvers.Get(ctx, request.ID)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, &rpcError{status: 404, code: "not_found", message: err.Error()}
 	}
 	if err != nil {
@@ -289,14 +289,14 @@ func (a v2API) resolver(ctx context.Context, request *idRequest) (*contractresol
 	}
 	return &value, nil
 }
-func (a v2API) deleteResolver(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) deleteResolver(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	if a.services.Resolver == nil && a.services.Resolvers == nil {
 		return nil, unavailable("resolver service is unavailable")
 	}
 	removed := false
 	if a.services.Resolver != nil {
 		if err := a.services.Resolver.Remove(ctx, request.ID); err != nil {
-			if errors.Is(err, plainstore.ErrNotFound) {
+			if errors.Is(err, store.ErrNotFound) {
 				return nil, notFound(err)
 			}
 			return nil, err
@@ -305,7 +305,7 @@ func (a v2API) deleteResolver(ctx context.Context, request *idRequest) (*emptyRe
 	}
 	if a.services.Resolvers != nil {
 		if err := a.services.Resolvers.Delete(ctx, request.ID); err != nil {
-			if !removed || !errors.Is(err, plainstore.ErrNotFound) {
+			if !removed || !errors.Is(err, store.ErrNotFound) {
 				return nil, err
 			}
 		}
@@ -313,7 +313,7 @@ func (a v2API) deleteResolver(ctx context.Context, request *idRequest) (*emptyRe
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) resolverCache(ctx context.Context, _ *emptyRequest) (*contractresolver.DNSCacheList, error) {
+func (a rpcAPI) resolverCache(ctx context.Context, _ *emptyRequest) (*contractresolver.DNSCacheList, error) {
 	if a.services.ResolverCache == nil {
 		return nil, unavailable("resolver cache controller is unavailable")
 	}
@@ -325,7 +325,7 @@ type resolverCacheDeleteRequest struct {
 	Domain   string `json:"domain"`
 }
 
-func (a v2API) clearResolverCache(ctx context.Context, request *resolverCacheDeleteRequest) (*contractresolver.DNSCacheClearResponse, error) {
+func (a rpcAPI) clearResolverCache(ctx context.Context, request *resolverCacheDeleteRequest) (*contractresolver.DNSCacheClearResponse, error) {
 	if a.services.ResolverCache == nil {
 		return nil, unavailable("resolver cache controller is unavailable")
 	}
@@ -350,7 +350,7 @@ type nodeSpeedRequest struct {
 	contractnode.SpeedTestRequest
 }
 
-func (a v2API) nodeSpeed(ctx context.Context, request *nodeSpeedRequest) (*contractnode.ThroughputMeasurement, error) {
+func (a rpcAPI) nodeSpeed(ctx context.Context, request *nodeSpeedRequest) (*contractnode.ThroughputMeasurement, error) {
 	provider, ok := a.services.Node.(interface {
 		Speed(context.Context, string, contractnode.SpeedTestRequest) (contractnode.ThroughputMeasurement, error)
 	})

@@ -19,7 +19,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type preparedSelector struct {
@@ -54,14 +54,14 @@ type selectorRuntime struct {
 	interfaceName      atomic.Pointer[string]
 	networkWake        chan struct{}
 	scheduler          *probeScheduler
-	monitorStore       *plainstore.MonitoringStore
+	monitorStore       *store.MonitoringStore
 	defaults           contract.MonitoringConfig
 	network            contract.MonitoringNetworkState
 	platform           string
 	probeLimiter       *rate.Limiter
 	probeRateOverrides map[int64]*rate.Limiter
 	runtime            *NodeRuntime
-	store              *plainstore.SelectorStore
+	store              *store.SelectorStore
 	mu                 sync.Mutex
 	configs            []contract.Selector
 	nodes              map[string]contract.Node
@@ -71,8 +71,8 @@ type selectorRuntime struct {
 	done               chan struct{}
 }
 
-func newSelectorRuntime(ctx context.Context, r *NodeRuntime, nodes *plainstore.NodeStore) (*selectorRuntime, error) {
-	s := &selectorRuntime{circuitWake: make(chan struct{}, 1), networkWake: make(chan struct{}, 1), scheduler: newProbeScheduler(), monitorStore: plainstore.NewMonitoringStore(r.sqlite.DB()), network: defaultMonitoringNetwork(), platform: runtime.GOOS, runtime: r, store: plainstore.NewSelectorStore(r.sqlite.DB()), stop: make(chan struct{}), done: make(chan struct{})}
+func newSelectorRuntime(ctx context.Context, r *NodeRuntime, nodes *store.NodeStore) (*selectorRuntime, error) {
+	s := &selectorRuntime{circuitWake: make(chan struct{}, 1), networkWake: make(chan struct{}, 1), scheduler: newProbeScheduler(), monitorStore: store.NewMonitoringStore(r.sqlite.DB()), network: defaultMonitoringNetwork(), platform: runtime.GOOS, runtime: r, store: store.NewSelectorStore(r.sqlite.DB()), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.reload(ctx, nodes); err != nil {
 		s.scheduler.close()
 		return nil, err
@@ -82,7 +82,7 @@ func newSelectorRuntime(ctx context.Context, r *NodeRuntime, nodes *plainstore.N
 	return s, nil
 }
 
-func (s *selectorRuntime) reload(ctx context.Context, store *plainstore.NodeStore) error {
+func (s *selectorRuntime) reload(ctx context.Context, store *store.NodeStore) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	configs, err := s.store.List(ctx)
@@ -271,7 +271,7 @@ func (s *selectorRuntime) get(id string) (*preparedSelector, error) {
 			return p, nil
 		}
 	}
-	return nil, fmt.Errorf("%w: selector %s", plainstore.ErrNotFound, id)
+	return nil, fmt.Errorf("%w: selector %s", store.ErrNotFound, id)
 }
 
 func (s *selectorRuntime) target(ctx context.Context, network, id string) (netapi.Proxy, error) {
@@ -355,7 +355,7 @@ func (s *selectorRuntime) acquireTarget(ctx context.Context, network, id string)
 	return nil, fmt.Errorf("selector %q has no eligible %s candidate or recovery permit (%s)", p.config.Name, network, d.Reason)
 }
 
-func (r *NodeRuntime) refreshSelectors(ctx context.Context, nodes *plainstore.NodeStore) error {
+func (r *NodeRuntime) refreshSelectors(ctx context.Context, nodes *store.NodeStore) error {
 	reloadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	return r.selectors.reload(reloadCtx, nodes)
@@ -366,7 +366,7 @@ func (r *NodeRuntime) refreshSelectors(ctx context.Context, nodes *plainstore.No
 type SelectorService struct{ runtime *NodeRuntime }
 
 func NewSelectorService(r *NodeRuntime) *SelectorService { return &SelectorService{r} }
-func (s *SelectorService) store(ctx context.Context) (*plainstore.SelectorStore, *plainstore.NodeStore, error) {
+func (s *SelectorService) store(ctx context.Context) (*store.SelectorStore, *store.NodeStore, error) {
 	nodes, err := s.runtime.openNodes(ctx)
 	if err != nil {
 		return nil, nil, err

@@ -25,12 +25,12 @@ func (s *fakeDNSListRefsStub) SaveFakeDNS(_ context.Context, req contractresolve
 	return req, nil
 }
 
-func TestV2FakeDNSListRefsRequireRoutesRead(t *testing.T) {
+func TestFakeDNSListRefsRequireRoutesRead(t *testing.T) {
 	stub := &fakeDNSListRefsStub{current: contractresolver.FakeDNS{WhitelistListIDs: []string{"vpn"}}}
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{ResolverConfig: stub})
+	}, Services{ResolverConfig: stub})
 	put := func(granted []managementpermission.Permission, body string) int {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/resolver.fakedns.put", strings.NewReader(body))

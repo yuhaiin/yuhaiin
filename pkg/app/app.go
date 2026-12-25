@@ -76,7 +76,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 	"github.com/prometheus/client_golang/prometheus"
@@ -134,15 +134,15 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 
 	AddCloser(closers, "network_monitor", interfaces.StartNetworkMonitor())
 
-	var inboundConfigStore *plainstore.InboundStore
-	var settingsStore *plainstore.SettingsStore
+	var inboundConfigStore *store.InboundStore
+	var settingsStore *store.SettingsStore
 	var backupStore *backupstore.Store
-	var resolverStore *plainstore.ResolverStore
-	var resolverConfigStore *plainstore.ResolverConfigStore
-	var routeSettingsStore *plainstore.RouteSettingsStore
-	var routeRuleStore *plainstore.RouteRuleStore
-	var routeListStore *plainstore.RouteListStore
-	var gatewayStore *plainstore.GatewayStore
+	var resolverStore *store.ResolverStore
+	var resolverConfigStore *store.ResolverConfigStore
+	var routeSettingsStore *store.RouteSettingsStore
+	var routeRuleStore *store.RouteRuleStore
+	var routeListStore *store.RouteListStore
+	var gatewayStore *store.GatewayStore
 	var certificateStore *certificates.Store
 	if sqlStore := so.StateStore; sqlStore != nil {
 		db, err := sqlStore.SQLDB(ctx)
@@ -153,15 +153,15 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 			}
 			log.Error("open v2 sqlite store failed", "err", err)
 		} else {
-			inboundConfigStore = plainstore.NewInboundStore(db)
-			settingsStore = plainstore.NewSettingsStore(db)
+			inboundConfigStore = store.NewInboundStore(db)
+			settingsStore = store.NewSettingsStore(db)
 			backupStore = backupstore.New(db)
-			resolverStore = plainstore.NewResolverStore(db)
-			resolverConfigStore = plainstore.NewResolverConfigStore(db)
-			routeSettingsStore = plainstore.NewRouteSettingsStore(db)
-			routeRuleStore = plainstore.NewRouteRuleStore(db)
-			routeListStore = plainstore.NewRouteListStore(db)
-			gatewayStore = plainstore.NewGatewayStore(db)
+			resolverStore = store.NewResolverStore(db)
+			resolverConfigStore = store.NewResolverConfigStore(db)
+			routeSettingsStore = store.NewRouteSettingsStore(db)
+			routeRuleStore = store.NewRouteRuleStore(db)
+			routeListStore = store.NewRouteListStore(db)
+			gatewayStore = store.NewGatewayStore(db)
 			certificateStore = certificates.New(db)
 		}
 	}

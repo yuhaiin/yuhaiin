@@ -5,21 +5,21 @@ import (
 	"errors"
 
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type hostRequest struct {
 	Host string `json:"host"`
 }
 
-func (a v2API) hostEntriesController() (contractresolver.HostEntries, error) {
+func (a rpcAPI) hostEntriesController() (contractresolver.HostEntries, error) {
 	if controller, ok := a.services.ResolverConfig.(contractresolver.HostEntries); ok {
 		return controller, nil
 	}
 	return nil, unavailable("host entry controller is unavailable")
 }
 
-func (a v2API) hostEntries(ctx context.Context, request *listRequest) (*listV2[contractresolver.HostEntry], error) {
+func (a rpcAPI) hostEntries(ctx context.Context, request *listRequest) (*listResponse[contractresolver.HostEntry], error) {
 	controller, err := a.hostEntriesController()
 	if err != nil {
 		return nil, err
@@ -34,30 +34,30 @@ func (a v2API) hostEntries(ctx context.Context, request *listRequest) (*listV2[c
 	if err != nil {
 		return nil, err
 	}
-	return &listV2[contractresolver.HostEntry]{Items: items, Page: pageV2{Page: page, PageSize: size, Total: total}}, nil
+	return &listResponse[contractresolver.HostEntry]{Items: items, Page: pageInfo{Page: page, PageSize: size, Total: total}}, nil
 }
 
-func (a v2API) hostEntry(ctx context.Context, request *hostRequest) (*contractresolver.HostEntry, error) {
+func (a rpcAPI) hostEntry(ctx context.Context, request *hostRequest) (*contractresolver.HostEntry, error) {
 	controller, err := a.hostEntriesController()
 	if err != nil {
 		return nil, err
 	}
 	item, err := controller.HostEntry(ctx, request.Host)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
 	return new(item), err
 }
 
-func (a v2API) createHostEntry(ctx context.Context, request *contractresolver.HostEntry) (*contractresolver.HostEntry, error) {
+func (a rpcAPI) createHostEntry(ctx context.Context, request *contractresolver.HostEntry) (*contractresolver.HostEntry, error) {
 	return a.writeHostEntry(ctx, request, true)
 }
 
-func (a v2API) saveHostEntry(ctx context.Context, request *contractresolver.HostEntry) (*contractresolver.HostEntry, error) {
+func (a rpcAPI) saveHostEntry(ctx context.Context, request *contractresolver.HostEntry) (*contractresolver.HostEntry, error) {
 	return a.writeHostEntry(ctx, request, false)
 }
 
-func (a v2API) writeHostEntry(ctx context.Context, request *contractresolver.HostEntry, create bool) (*contractresolver.HostEntry, error) {
+func (a rpcAPI) writeHostEntry(ctx context.Context, request *contractresolver.HostEntry, create bool) (*contractresolver.HostEntry, error) {
 	if err := request.Validate(); err != nil {
 		return nil, badRequest(err)
 	}
@@ -69,19 +69,19 @@ func (a v2API) writeHostEntry(ctx context.Context, request *contractresolver.Hos
 	if errors.Is(err, contractresolver.ErrInvalidHostEntry) {
 		return nil, badRequest(err)
 	}
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
 	return new(item), err
 }
 
-func (a v2API) deleteHostEntry(ctx context.Context, request *hostRequest) (*emptyResponse, error) {
+func (a rpcAPI) deleteHostEntry(ctx context.Context, request *hostRequest) (*emptyResponse, error) {
 	controller, err := a.hostEntriesController()
 	if err != nil {
 		return nil, err
 	}
 	err = controller.DeleteHostEntry(ctx, request.Host)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
 	return &emptyResponse{}, err

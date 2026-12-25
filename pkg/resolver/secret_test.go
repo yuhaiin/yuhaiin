@@ -5,7 +5,7 @@ import (
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,7 +17,7 @@ func TestMaskedResolverSavePublishesActualPersistedConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store := plainstore.NewResolverStore(db.DB())
+	store := store.NewResolverStore(db.DB())
 	original := contractresolver.Resolver{ID: "private", Name: "Private DNS", Type: "doh", Host: "https://example.test/dns-query?key=private-proof"}
 	if err := store.Save(t.Context(), original, 0); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestPrivateResolverURLIsNotCopiedIntoDefaultPublicName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	controller := &ResolverCtr{resolvers: plainstore.NewResolverStore(db.DB()), r: NewResolver(nil)}
+	controller := &ResolverCtr{resolvers: store.NewResolverStore(db.DB()), r: NewResolver(nil)}
 	defer controller.r.Close()
 	saved, err := controller.SaveContract(t.Context(), contractresolver.Resolver{ID: "private", Type: "doh", Host: "https://user:private-proof@example.test/path?key=private-query"})
 	if err != nil {

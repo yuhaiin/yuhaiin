@@ -18,9 +18,9 @@ func TestResponseRulesRPC(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{ResolverConfig: store.NewResolverConfigStore(db.DB())})
+	}, Services{ResolverConfig: store.NewResolverConfigStore(db.DB())})
 	rpc := func(operation, body string, status int) string {
 		t.Helper()
 		w := httptest.NewRecorder()

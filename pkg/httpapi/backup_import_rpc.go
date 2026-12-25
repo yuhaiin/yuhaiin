@@ -9,7 +9,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/s3"
 )
 
-func (a v2API) recoveryImports(ctx context.Context, _ *emptyRequest) (*[]contractrecovery.Import, error) {
+func (a rpcAPI) recoveryImports(ctx context.Context, _ *emptyRequest) (*[]contractrecovery.Import, error) {
 	owner, ok := a.services.Backup.(RecoveryImportController)
 	if !ok {
 		return nil, unavailable("recovery import controller is unavailable")
@@ -17,7 +17,7 @@ func (a v2API) recoveryImports(ctx context.Context, _ *emptyRequest) (*[]contrac
 	return pointer(owner.RecoveryImports(ctx))
 }
 
-func (a v2API) recoveryRestoreStatus(ctx context.Context, _ *emptyRequest) (*contractrecovery.RestoreStatus, error) {
+func (a rpcAPI) recoveryRestoreStatus(ctx context.Context, _ *emptyRequest) (*contractrecovery.RestoreStatus, error) {
 	owner, ok := a.services.Backup.(RecoveryRestoreReporter)
 	if !ok {
 		return nil, unavailable("recovery restore status is unavailable")
@@ -25,7 +25,7 @@ func (a v2API) recoveryRestoreStatus(ctx context.Context, _ *emptyRequest) (*con
 	return pointer(owner.RecoveryRestoreStatus(ctx))
 }
 
-func recoveryImportUpload(services V2Services) func(http.ResponseWriter, *http.Request) error {
+func recoveryImportUpload(services Services) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		owner, ok := services.Backup.(RecoveryImportController)
 		if !ok {
@@ -50,7 +50,7 @@ func recoveryImportUpload(services V2Services) func(http.ResponseWriter, *http.R
 	}
 }
 
-func (a v2API) previewRecoveryImport(ctx context.Context, request *contractrecovery.ImportPreviewRequest) (*contractrecovery.Import, error) {
+func (a rpcAPI) previewRecoveryImport(ctx context.Context, request *contractrecovery.ImportPreviewRequest) (*contractrecovery.Import, error) {
 	owner, ok := a.services.Backup.(RecoveryImportController)
 	if !ok {
 		return nil, unavailable("recovery import controller is unavailable")
@@ -62,7 +62,7 @@ func (a v2API) previewRecoveryImport(ctx context.Context, request *contractrecov
 	return &item, nil
 }
 
-func (a v2API) discardRecoveryImport(ctx context.Context, request *recoveryBackupDeleteRequest) (*emptyResponse, error) {
+func (a rpcAPI) discardRecoveryImport(ctx context.Context, request *recoveryBackupDeleteRequest) (*emptyResponse, error) {
 	owner, ok := a.services.Backup.(RecoveryImportController)
 	if !ok {
 		return nil, unavailable("recovery import controller is unavailable")
@@ -76,7 +76,7 @@ func (a v2API) discardRecoveryImport(ctx context.Context, request *recoveryBacku
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) activateRecoveryImport(ctx context.Context, request *contractrecovery.ImportActivateRequest) (*contractrecovery.Import, error) {
+func (a rpcAPI) activateRecoveryImport(ctx context.Context, request *contractrecovery.ImportActivateRequest) (*contractrecovery.Import, error) {
 	owner, ok := a.services.Backup.(RecoveryImportActivator)
 	if !ok {
 		return nil, unavailable("recovery activation controller is unavailable")

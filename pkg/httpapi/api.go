@@ -17,7 +17,7 @@ import (
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"
 	"github.com/Asutorufa/yuhaiin/pkg/frontend"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type SettingsController interface {
@@ -153,8 +153,8 @@ type InboundStore interface {
 	Get(context.Context, string) (contractinbound.Inbound, error)
 	Save(context.Context, contractinbound.Inbound, int64) error
 	Delete(context.Context, string) error
-	Settings(context.Context) (plainstore.InboundSettings, error)
-	SaveSettings(context.Context, plainstore.InboundSettings) error
+	Settings(context.Context) (store.InboundSettings, error)
+	SaveSettings(context.Context, store.InboundSettings) error
 }
 type SelectorController interface {
 	List(context.Context) ([]contractnode.Selector, error)
@@ -162,15 +162,15 @@ type SelectorController interface {
 	Delete(context.Context, string) error
 	References(context.Context, string) ([]contractroute.Reference, error)
 }
-type V2Services struct {
+type Services struct {
 	Certificates     CertificateController
 	Gateway          GatewayController
 	Settings         SettingsController
 	Inbounds         InboundStore
-	Nodes            *plainstore.NodeStore
+	Nodes            *store.NodeStore
 	Node             NodeController
-	Subscriptions    *plainstore.SubscriptionStore
-	Resolvers        *plainstore.ResolverStore
+	Subscriptions    *store.SubscriptionStore
+	Resolvers        *store.ResolverStore
 	Resolver         ResolverController
 	FakeIP           contractresolver.FakeIPEntries
 	DNSHistory       DNSHistoryController
@@ -183,13 +183,13 @@ type V2Services struct {
 	Frontend         FrontendController
 	Backup           BackupController
 	Lists            ListRuntimeController
-	RouteSettings    *plainstore.RouteSettingsStore
-	RouteLists       *plainstore.RouteListStore
-	RouteRegistries  *plainstore.RouteRegistryStore
+	RouteSettings    *store.RouteSettingsStore
+	RouteLists       *store.RouteListStore
+	RouteRegistries  *store.RouteRegistryStore
 	RegistryCatalogs RegistryCatalogController
 	Rules            RouteRuntimeController
-	RouteRules       *plainstore.RouteRuleStore
-	RouteEditor      *plainstore.RouteEditorStore
+	RouteRules       *store.RouteRuleStore
+	RouteEditor      *store.RouteEditorStore
 	Selectors        SelectorController
 	Subscribe        SubscriptionController
 	SystemNetwork    SystemNetworkController
@@ -197,32 +197,32 @@ type V2Services struct {
 	NetworkProtection NetworkProtectionController
 	Profiler          ProfilerController
 }
-type pageV2 struct {
+type pageInfo struct {
 	Page     int `json:"page"`
 	PageSize int `json:"pageSize"`
 	Total    int `json:"total"`
 }
-type listV2[T any] struct {
-	Items []T    `json:"items"`
-	Page  pageV2 `json:"page"`
+type listResponse[T any] struct {
+	Items []T      `json:"items"`
+	Page  pageInfo `json:"page"`
 }
-type inboundConfigV2 struct {
+type inboundConfig struct {
 	HijackDNS       bool `json:"hijackDns"`
 	HijackDNSFakeIP bool `json:"hijackDnsFakeIp"`
 	Sniff           bool `json:"sniff"`
 }
 
-func RegisterV2(register RegisterFunc, services V2Services) {
+func Register(register RegisterFunc, services Services) {
 	RegisterOperations(register, NewOperations(services))
 }
-func defaultInboundConfigV2() inboundConfigV2 {
-	return inboundConfigV2{HijackDNS: true, HijackDNSFakeIP: true, Sniff: true}
+func defaultInboundConfig() inboundConfig {
+	return inboundConfig{HijackDNS: true, HijackDNSFakeIP: true, Sniff: true}
 }
-func inboundConfigFromStoreV2(config plainstore.InboundSettings) inboundConfigV2 {
-	return inboundConfigV2{HijackDNS: config.HijackDNS, HijackDNSFakeIP: config.HijackDNSFakeIP, Sniff: config.Sniff}
+func inboundConfigFromStore(config store.InboundSettings) inboundConfig {
+	return inboundConfig{HijackDNS: config.HijackDNS, HijackDNSFakeIP: config.HijackDNSFakeIP, Sniff: config.Sniff}
 }
-func inboundConfigToStoreV2(config inboundConfigV2) plainstore.InboundSettings {
-	return plainstore.InboundSettings{HijackDNS: config.HijackDNS, HijackDNSFakeIP: config.HijackDNSFakeIP, Sniff: config.Sniff}
+func inboundConfigToStore(config inboundConfig) store.InboundSettings {
+	return store.InboundSettings{HijackDNS: config.HijackDNS, HijackDNSFakeIP: config.HijackDNSFakeIP, Sniff: config.Sniff}
 }
 func filterInbounds(items []contractinbound.Inbound, query string) []contractinbound.Inbound {
 	query = strings.ToLower(query)
@@ -247,7 +247,7 @@ func filterResolvers(items []contractresolver.Resolver, query string) []contract
 	}
 	return out
 }
-func paginateV2[T any](items []T, page, pageSize int) []T {
+func paginate[T any](items []T, page, pageSize int) []T {
 	if pageSize <= 0 {
 		return items
 	}

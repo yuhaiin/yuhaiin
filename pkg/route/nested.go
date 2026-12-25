@@ -16,7 +16,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 )
 
@@ -299,7 +299,7 @@ func (s *Matchers) UpdateContext(ctx context.Context, rules ...contractroute.Rou
 	return nil
 }
 
-func (s *Matchers) UpdateSnapshot(ctx context.Context, snapshot plainstore.RouteSnapshot, activate func(context.Context, uint64, func()) error, config *RouteConfig, publish func()) error {
+func (s *Matchers) UpdateSnapshot(ctx context.Context, snapshot store.RouteSnapshot, activate func(context.Context, uint64, func()) error, config *RouteConfig, publish func()) error {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 	prepared, err := s.list.prepareSnapshot(ctx, snapshot)

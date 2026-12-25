@@ -11,16 +11,16 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func TestV2NodePagingDoesNotReadOtherPagesOrGroups(t *testing.T) {
+func TestNodePagingDoesNotReadOtherPagesOrGroups(t *testing.T) {
 	db, err := storagesqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	store := plainstore.NewNodeStore(db.DB())
+	store := store.NewNodeStore(db.DB())
 	for index := range 101 {
 		group := "manual"
 		if index == 100 {
@@ -37,13 +37,13 @@ func TestV2NodePagingDoesNotReadOtherPagesOrGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Fatal(err)
 			}
 		})
-	}, V2Services{Nodes: store})
+	}, Services{Nodes: store})
 	call := func(operation, payload string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/"+operation, strings.NewReader(payload)))
@@ -68,7 +68,7 @@ func TestV2NodePagingDoesNotReadOtherPagesOrGroups(t *testing.T) {
 			if response.Code != http.StatusOK {
 				t.Fatalf("nodes: %d %s", response.Code, response.Body.String())
 			}
-			var result listV2[contractnode.Node]
+			var result listResponse[contractnode.Node]
 			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}

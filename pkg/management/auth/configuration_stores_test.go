@@ -11,7 +11,7 @@ import (
 	routecore "github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // Routing candidate compilation/publication is covered by the core runtime
@@ -47,7 +47,7 @@ func TestConfigurationSeparateStoresRequireDurablePrivateAuthorization(t *testin
 		t.Fatal(err)
 	}
 	f.server.Changes.configuration = backend
-	current, err := plainstore.NewRouteSettingsStore(db.DB()).Settings(t.Context())
+	current, err := store.NewRouteSettingsStore(db.DB()).Settings(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestConfigurationSeparateStoresRequireDurablePrivateAuthorization(t *testin
 		t.Fatal(err)
 	}
 	f.request(t, "POST", targetPath, f.proof, struct{}{}, 500)
-	saved, err := plainstore.NewRouteSettingsStore(db.DB()).Settings(t.Context())
+	saved, err := store.NewRouteSettingsStore(db.DB()).Settings(t.Context())
 	if err != nil || saved.Revision != current.Revision {
 		t.Fatal("configuration changed without private authorization", err)
 	}

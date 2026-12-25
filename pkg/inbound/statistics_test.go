@@ -11,7 +11,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func testIngressConfig(id string) contract.Inbound {
@@ -29,17 +29,17 @@ func TestIngressStatisticsPersistAcrossReloadDisableRestartAndDelete(t *testing.
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store := plainstore.NewInboundStore(db.DB())
-	if err := store.SaveSettings(ctx, plainstore.InboundSettings{}); err != nil {
+	inbounds := store.NewInboundStore(db.DB())
+	if err := inbounds.SaveSettings(ctx, store.InboundSettings{}); err != nil {
 		t.Fatal(err)
 	}
 	newRuntime := func() (*Inbound, *ContractStore) {
 		t.Helper()
-		runtime := NewInbound(netapi.NewErrProxy(errors.New("no outbound")), WithIngressStatisticsStore(store))
+		runtime := NewInbound(netapi.NewErrProxy(errors.New("no outbound")), WithIngressStatisticsStore(inbounds))
 		if err := runtime.RestoreStatistics(ctx); err != nil {
 			t.Fatal(err)
 		}
-		return runtime, NewContractStore(store, runtime)
+		return runtime, NewContractStore(inbounds, runtime)
 	}
 	runtime, controller := newRuntime()
 	config := testIngressConfig("mixed")

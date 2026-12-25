@@ -30,14 +30,14 @@ func certificateError(err error) error {
 	return badRequest(err)
 }
 
-func addCertificateRPCRoutes(handlers *v2Handlers, services V2Services) {
+func addCertificateRPCRoutes(handlers *handlerSet, services Services) {
 	service := func() (CertificateController, error) {
 		if services.Certificates == nil {
 			return nil, unavailable("certificate management is unavailable")
 		}
 		return services.Certificates, nil
 	}
-	addRPCRoute(handlers, v2CertificatesList, func(ctx context.Context, _ *emptyRequest) (*contract.Overview, error) {
+	addRPCRoute(handlers, endpointCertificatesList, func(ctx context.Context, _ *emptyRequest) (*contract.Overview, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -52,7 +52,7 @@ func addCertificateRPCRoutes(handlers *v2Handlers, services V2Services) {
 		}
 		return &contract.Overview{Certificates: resources, Providers: providers, Events: s.Events()}, nil
 	})
-	addRPCRoute(handlers, v2CertificateSave, func(ctx context.Context, r *contract.SaveRequest) (*contract.Resource, error) {
+	addRPCRoute(handlers, endpointCertificateSave, func(ctx context.Context, r *contract.SaveRequest) (*contract.Resource, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -63,7 +63,7 @@ func addCertificateRPCRoutes(handlers *v2Handlers, services V2Services) {
 		}
 		return &v, nil
 	})
-	addRPCRoute(handlers, v2CertificateDelete, func(ctx context.Context, r *contract.RevisionRequest) (*emptyResponse, error) {
+	addRPCRoute(handlers, endpointCertificateDelete, func(ctx context.Context, r *contract.RevisionRequest) (*emptyResponse, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -73,7 +73,7 @@ func addCertificateRPCRoutes(handlers *v2Handlers, services V2Services) {
 		}
 		return new(emptyResponse), nil
 	})
-	addRPCRoute(handlers, v2CertificateRenew, func(ctx context.Context, r *contract.RevisionRequest) (*contract.Resource, error) {
+	addRPCRoute(handlers, endpointCertificateRenew, func(ctx context.Context, r *contract.RevisionRequest) (*contract.Resource, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -84,7 +84,7 @@ func addCertificateRPCRoutes(handlers *v2Handlers, services V2Services) {
 		}
 		return &v, nil
 	})
-	addRPCRoute(handlers, v2CertificateProviderSave, func(ctx context.Context, r *contract.ProviderWrite) (*contract.DNSProvider, error) {
+	addRPCRoute(handlers, endpointCertificateProviderSave, func(ctx context.Context, r *contract.ProviderWrite) (*contract.DNSProvider, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -95,7 +95,7 @@ func addCertificateRPCRoutes(handlers *v2Handlers, services V2Services) {
 		}
 		return &v, nil
 	})
-	addRPCRoute(handlers, v2CertificateProviderDelete, func(ctx context.Context, r *contract.RevisionRequest) (*emptyResponse, error) {
+	addRPCRoute(handlers, endpointCertificateProviderDelete, func(ctx context.Context, r *contract.RevisionRequest) (*emptyResponse, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err

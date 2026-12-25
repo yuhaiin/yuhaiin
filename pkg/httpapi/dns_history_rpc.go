@@ -19,16 +19,16 @@ type DNSHistoryController interface {
 	SaveSettings(context.Context, contractdnshistory.Settings) (contractdnshistory.Settings, error)
 }
 
-func registerDNSHistoryRoutes(handlers *v2Handlers, api v2API) {
-	addRPCRoute(handlers, v2DNSHistoryList, api.dnsHistoryList)
-	addRPCRoute(handlers, v2DNSHistoryGet, api.dnsHistoryGet)
-	addRPCRoute(handlers, v2DNSHistoryStats, api.dnsHistoryStats)
-	addRPCRoute(handlers, v2DNSHistoryClear, api.dnsHistoryClear)
-	addRPCRoute(handlers, v2DNSHistorySettingsGet, api.dnsHistorySettings)
-	addRPCRoute(handlers, v2DNSHistorySettingsPut, api.saveDNSHistorySettings)
+func registerDNSHistoryRoutes(handlers *handlerSet, api rpcAPI) {
+	addRPCRoute(handlers, endpointDNSHistoryList, api.dnsHistoryList)
+	addRPCRoute(handlers, endpointDNSHistoryGet, api.dnsHistoryGet)
+	addRPCRoute(handlers, endpointDNSHistoryStats, api.dnsHistoryStats)
+	addRPCRoute(handlers, endpointDNSHistoryClear, api.dnsHistoryClear)
+	addRPCRoute(handlers, endpointDNSHistorySettingsGet, api.dnsHistorySettings)
+	addRPCRoute(handlers, endpointDNSHistorySettingsPut, api.saveDNSHistorySettings)
 }
 
-func (a v2API) dnsHistory() (DNSHistoryController, error) {
+func (a rpcAPI) dnsHistory() (DNSHistoryController, error) {
 	if a.services.DNSHistory == nil {
 		return nil, unavailable("dns history is unavailable")
 	}
@@ -45,7 +45,7 @@ func dnsHistoryError(err error) error {
 	return err
 }
 
-func (a v2API) dnsHistoryList(ctx context.Context, request *contractdnshistory.ListRequest) (*contractdnshistory.ListResponse, error) {
+func (a rpcAPI) dnsHistoryList(ctx context.Context, request *contractdnshistory.ListRequest) (*contractdnshistory.ListResponse, error) {
 	h, err := a.dnsHistory()
 	if err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func (a v2API) dnsHistoryList(ctx context.Context, request *contractdnshistory.L
 	return pointer(out, dnsHistoryError(err))
 }
 
-func (a v2API) dnsHistoryGet(ctx context.Context, request *contractdnshistory.GetRequest) (*contractdnshistory.Record, error) {
+func (a rpcAPI) dnsHistoryGet(ctx context.Context, request *contractdnshistory.GetRequest) (*contractdnshistory.Record, error) {
 	h, err := a.dnsHistory()
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (a v2API) dnsHistoryGet(ctx context.Context, request *contractdnshistory.Ge
 	return pointer(out, dnsHistoryError(err))
 }
 
-func (a v2API) dnsHistoryStats(ctx context.Context, request *contractdnshistory.StatsRequest) (*contractdnshistory.Stats, error) {
+func (a rpcAPI) dnsHistoryStats(ctx context.Context, request *contractdnshistory.StatsRequest) (*contractdnshistory.Stats, error) {
 	h, err := a.dnsHistory()
 	if err != nil {
 		return nil, err
@@ -75,7 +75,7 @@ func (a v2API) dnsHistoryStats(ctx context.Context, request *contractdnshistory.
 	return pointer(out, dnsHistoryError(err))
 }
 
-func (a v2API) dnsHistoryClear(ctx context.Context, _ *emptyRequest) (*contractdnshistory.ClearResponse, error) {
+func (a rpcAPI) dnsHistoryClear(ctx context.Context, _ *emptyRequest) (*contractdnshistory.ClearResponse, error) {
 	h, err := a.dnsHistory()
 	if err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (a v2API) dnsHistoryClear(ctx context.Context, _ *emptyRequest) (*contractd
 	return pointer(h.Clear(ctx))
 }
 
-func (a v2API) dnsHistorySettings(context.Context, *emptyRequest) (*contractdnshistory.Settings, error) {
+func (a rpcAPI) dnsHistorySettings(context.Context, *emptyRequest) (*contractdnshistory.Settings, error) {
 	h, err := a.dnsHistory()
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (a v2API) dnsHistorySettings(context.Context, *emptyRequest) (*contractdnsh
 	return pointer(h.Settings(), nil)
 }
 
-func (a v2API) saveDNSHistorySettings(ctx context.Context, request *contractdnshistory.Settings) (*contractdnshistory.Settings, error) {
+func (a rpcAPI) saveDNSHistorySettings(ctx context.Context, request *contractdnshistory.Settings) (*contractdnshistory.Settings, error) {
 	h, err := a.dnsHistory()
 	if err != nil {
 		return nil, err

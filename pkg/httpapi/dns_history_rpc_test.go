@@ -48,9 +48,9 @@ func newTestDNSHistory(t *testing.T) *statistics.DNSHistory {
 func TestDNSHistoryRPC(t *testing.T) {
 	h := newTestDNSHistory(t)
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{DNSHistory: h})
+	}, Services{DNSHistory: h})
 	rpc := func(operation, body string, status int) []byte {
 		t.Helper()
 		response := httptest.NewRecorder()
@@ -92,9 +92,9 @@ func TestDNSHistoryRPC(t *testing.T) {
 	}
 
 	empty := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		empty.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{})
+	}, Services{})
 	response := httptest.NewRecorder()
 	empty.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/dns.history.list", strings.NewReader(`{}`)))
 	if response.Code != http.StatusServiceUnavailable {
@@ -110,7 +110,7 @@ func jsonNumber(v int64) string {
 // DNS history is privacy-sensitive: connections:read is not enough, and
 // clearing or reconfiguring requires the write permission.
 func TestDNSHistoryOperationPermissions(t *testing.T) {
-	ops := NewOperations(V2Services{DNSHistory: newTestDNSHistory(t)})
+	ops := NewOperations(Services{DNSHistory: newTestDNSHistory(t)})
 	as := func(p ...managementpermission.Permission) context.Context {
 		return managementpermission.WithGranted(t.Context(), p)
 	}
@@ -132,9 +132,9 @@ func TestDNSHistoryOperationPermissions(t *testing.T) {
 	if _, err := ops.Invoke(as(managementpermission.DNSHistoryWrite), "dns.history.clear", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, endpoint := range []v2Endpoint{v2DNSHistoryList, v2DNSHistoryGet, v2DNSHistoryStats, v2DNSHistorySettingsGet} {
-		if v2Permissions[endpoint] != managementpermission.DNSHistoryRead {
-			t.Errorf("%s = %s", endpoint, v2Permissions[endpoint])
+	for _, endpoint := range []endpointID{endpointDNSHistoryList, endpointDNSHistoryGet, endpointDNSHistoryStats, endpointDNSHistorySettingsGet} {
+		if endpointPermissions[endpoint] != managementpermission.DNSHistoryRead {
+			t.Errorf("%s = %s", endpoint, endpointPermissions[endpoint])
 		}
 	}
 }

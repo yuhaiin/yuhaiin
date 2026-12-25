@@ -15,7 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 
@@ -74,7 +74,7 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite failed: %v", err)
 	}
-	settings := plainstore.NewSettingsStore(sqliteStore.DB())
+	settings := store.NewSettingsStore(sqliteStore.DB())
 	if err := backupstore.New(sqliteStore.DB()).RecordRecoveryRuntime(t.Context(), contractrecovery.Runtime{ManagementTLS: "disabled", WorkingDirectory: dir}); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	shaping := trafficcontrol.Config{Enabled: true, Global: trafficcontrol.Profile{Upload: trafficcontrol.Rate{BytesPerSecond: 2048, BurstBytes: 2048}}}
-	if err := plainstore.NewInboundStore(sqliteStore.DB()).SaveTrafficControl(t.Context(), shaping); err != nil {
+	if err := store.NewInboundStore(sqliteStore.DB()).SaveTrafficControl(t.Context(), shaping); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sqliteStore.DB().Write().ExecContext(t.Context(), `INSERT INTO user_usage_settings(id,options_json) VALUES(1,'{"auditDays":30,"maxAuditRows":100000,"hourlyDays":30,"dailyDays":365}'); UPDATE route_configuration_state SET saved_revision=42,applied_revision=41,applied_rules_json='[]',applied_config_json='{}' WHERE id=1`); err != nil {
@@ -104,7 +104,7 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if err := storagesqlite.RestoreConfig(t.Context(), jsonTarget.DB().Write(), jsonConfiguration); err != nil {
 		t.Fatal("configuration JSON could not be restored into a fresh database", err)
 	}
-	jsonShaping, err := plainstore.NewInboundStore(jsonTarget.DB()).TrafficControl(t.Context())
+	jsonShaping, err := store.NewInboundStore(jsonTarget.DB()).TrafficControl(t.Context())
 	if err != nil || !jsonShaping.Enabled || jsonShaping.Global.Upload.BytesPerSecond != 2048 {
 		t.Fatal("configuration JSON lost traffic control", jsonShaping, err)
 	}
@@ -172,7 +172,7 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 		t.Fatalf("reopen sqlite failed: %v", err)
 	}
 	defer reopened.Close()
-	reopenedSettings := plainstore.NewSettingsStore(reopened.DB())
+	reopenedSettings := store.NewSettingsStore(reopened.DB())
 	var legacyURL string
 	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT url FROM route_registries WHERE id='old-private'`).Scan(&legacyURL); err != nil || legacyURL != "https://example.org/manifest?token=legacy-private-source" {
 		t.Fatal("local restoration changed the historical private source", err)
@@ -209,7 +209,7 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&subscriptions); err != nil || subscriptions != 0 {
 		t.Fatal("legacy configuration restore retained old subscriptions", subscriptions, err)
 	}
-	restoredShaping, err := plainstore.NewInboundStore(reopened.DB()).TrafficControl(t.Context())
+	restoredShaping, err := store.NewInboundStore(reopened.DB()).TrafficControl(t.Context())
 	if err != nil || !restoredShaping.Enabled || restoredShaping.Global.Upload.BytesPerSecond != 2048 {
 		t.Fatal("S3 configuration restore lost traffic control", restoredShaping, err)
 	}
@@ -253,7 +253,7 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 	}
 	defer sqliteStore.Close()
 
-	settings := plainstore.NewSettingsStore(sqliteStore.DB())
+	settings := store.NewSettingsStore(sqliteStore.DB())
 	if _, err := settings.Save(t.Context(), contractsettings.Settings{NetInterface: "before"}); err != nil {
 		t.Fatalf("write initial sqlite config failed: %v", err)
 	}

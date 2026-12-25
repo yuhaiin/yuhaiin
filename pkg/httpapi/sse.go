@@ -11,7 +11,7 @@ import (
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 )
 
-func toolsLogsV2(services V2Services) func(http.ResponseWriter, *http.Request) error {
+func toolsLogs(services Services) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if services.Tools == nil {
 			return writeError(w, http.StatusServiceUnavailable, "unavailable", "tools controller is unavailable")
@@ -27,7 +27,7 @@ func toolsLogsV2(services V2Services) func(http.ResponseWriter, *http.Request) e
 	}
 }
 
-func connectionsEventsV2(services V2Services) func(http.ResponseWriter, *http.Request) error {
+func connectionsEvents(services Services) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if services.Connections == nil {
 			return writeError(w, http.StatusServiceUnavailable, "unavailable", "connections controller is unavailable")

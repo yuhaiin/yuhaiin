@@ -11,7 +11,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func newTestRuntime(t *testing.T) *NodeRuntime {
@@ -153,8 +153,8 @@ func TestExtraInfoReadsOnlyCachedProxy(t *testing.T) {
 		len(got.GlobalProtect.AccessRoutesIPv4) != 1 || got.GlobalProtect.AccessRoutesIPv4[0] != "198.51.100.0/24" {
 		t.Fatalf("extra info = %+v, want %+v", got, want)
 	}
-	if _, err := runtime.ExtraInfo(t.Context(), "inactive-node"); !errors.Is(err, plainstore.ErrNotFound) {
-		t.Fatalf("inactive node error = %v, want %v", err, plainstore.ErrNotFound)
+	if _, err := runtime.ExtraInfo(t.Context(), "inactive-node"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("inactive node error = %v, want %v", err, store.ErrNotFound)
 	}
 }
 

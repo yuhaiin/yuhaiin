@@ -24,7 +24,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/unit"
 )
 
@@ -263,7 +263,7 @@ func (a *App) Start(opt *Opts) error {
 		_ = app.Close()
 		return err
 	}
-	contracts := inbound.NewContractStore(plainstore.NewInboundStore(stateDB), app.Inbound)
+	contracts := inbound.NewContractStore(store.NewInboundStore(stateDB), app.Inbound)
 	platform := newPlatformAPI(a, token)
 	server, serverListener := newAndroidHTTPServer(platform.wrap(app.Mux), lis)
 

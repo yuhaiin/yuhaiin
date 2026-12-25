@@ -10,7 +10,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 )
 
-func (a v2API) recoveryBackups(ctx context.Context, _ *emptyRequest) (*contractrecovery.BackupStatus, error) {
+func (a rpcAPI) recoveryBackups(ctx context.Context, _ *emptyRequest) (*contractrecovery.BackupStatus, error) {
 	owner, ok := a.services.Backup.(RecoveryBackupController)
 	if !ok {
 		return nil, unavailable("recovery backup controller is unavailable")
@@ -18,7 +18,7 @@ func (a v2API) recoveryBackups(ctx context.Context, _ *emptyRequest) (*contractr
 	return pointer(owner.RecoveryBackups(ctx))
 }
 
-func (a v2API) createRecoveryBackup(ctx context.Context, request *contractrecovery.BackupRequest) (*contractrecovery.Backup, error) {
+func (a rpcAPI) createRecoveryBackup(ctx context.Context, request *contractrecovery.BackupRequest) (*contractrecovery.Backup, error) {
 	owner, ok := a.services.Backup.(RecoveryBackupController)
 	if !ok {
 		return nil, unavailable("recovery backup controller is unavailable")
@@ -32,7 +32,7 @@ func (a v2API) createRecoveryBackup(ctx context.Context, request *contractrecove
 
 // Downloads stay outside JSON RPC and stream directly from a private managed
 // file. The route retains BackupManage authorization and never accepts a path.
-func recoveryBackupDownload(services V2Services) func(http.ResponseWriter, *http.Request) error {
+func recoveryBackupDownload(services Services) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		owner, ok := services.Backup.(RecoveryBackupController)
 		if !ok {
@@ -60,7 +60,7 @@ type recoveryBackupDeleteRequest struct {
 	Confirm bool   `json:"confirm"`
 }
 
-func (a v2API) deleteRecoveryBackup(ctx context.Context, request *recoveryBackupDeleteRequest) (*emptyResponse, error) {
+func (a rpcAPI) deleteRecoveryBackup(ctx context.Context, request *recoveryBackupDeleteRequest) (*emptyResponse, error) {
 	owner, ok := a.services.Backup.(RecoveryBackupController)
 	if !ok {
 		return nil, unavailable("recovery backup controller is unavailable")
@@ -74,7 +74,7 @@ func (a v2API) deleteRecoveryBackup(ctx context.Context, request *recoveryBackup
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) retryRecoveryBackup(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) retryRecoveryBackup(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	owner, ok := a.services.Backup.(RecoveryBackupController)
 	if !ok {
 		return nil, unavailable("recovery backup controller is unavailable")
@@ -85,7 +85,7 @@ func (a v2API) retryRecoveryBackup(ctx context.Context, request *idRequest) (*em
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) verifyRecoveryBackup(ctx context.Context, request *contractrecovery.VerifyRequest) (*contractrecovery.Manifest, error) {
+func (a rpcAPI) verifyRecoveryBackup(ctx context.Context, request *contractrecovery.VerifyRequest) (*contractrecovery.Manifest, error) {
 	owner, ok := a.services.Backup.(RecoveryBackupController)
 	if !ok {
 		return nil, unavailable("recovery backup controller is unavailable")
@@ -97,7 +97,7 @@ func (a v2API) verifyRecoveryBackup(ctx context.Context, request *contractrecove
 	return &manifest, nil
 }
 
-func (a v2API) retrieveRecoveryBackup(ctx context.Context, request *contractrecovery.RetrieveRequest) (*contractrecovery.Backup, error) {
+func (a rpcAPI) retrieveRecoveryBackup(ctx context.Context, request *contractrecovery.RetrieveRequest) (*contractrecovery.Backup, error) {
 	owner, ok := a.services.Backup.(RecoveryBackupRetriever)
 	if !ok {
 		return nil, unavailable("recovery retrieval is unavailable")

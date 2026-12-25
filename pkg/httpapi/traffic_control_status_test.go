@@ -32,13 +32,13 @@ func TestTrafficControlStatusRPCEncodesQueueSojourn(t *testing.T) {
 	for _, sojourn := range []time.Duration{0, 5*time.Millisecond + 123*time.Nanosecond} {
 		t.Run(sojourn.String(), func(t *testing.T) {
 			mux := http.NewServeMux()
-			RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+			Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 				mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 					if err := handler(w, r); err != nil {
 						t.Errorf("handler: %v", err)
 					}
 				})
-			}, V2Services{Inbounds: trafficControlStatusStub{queues: []trafficcontrol.QueueStatus{
+			}, Services{Inbounds: trafficControlStatusStub{queues: []trafficcontrol.QueueStatus{
 				{ID: "test", Counters: trafficcontrol.FairStats{MaxSojourn: int64(sojourn)}},
 			}}})
 			response := httptest.NewRecorder()
@@ -63,7 +63,7 @@ func TestTrafficControlStatusRPCEncodesQueueSojourn(t *testing.T) {
 }
 
 func TestTrafficControlStatusRPC(t *testing.T) {
-	api := v2API{services: V2Services{Inbounds: trafficControlStatusStub{}}}
+	api := rpcAPI{services: Services{Inbounds: trafficControlStatusStub{}}}
 	got, err := api.trafficControlStatus(context.Background(), &emptyRequest{})
 	if err != nil {
 		t.Fatal(err)
