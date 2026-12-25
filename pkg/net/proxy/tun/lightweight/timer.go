@@ -34,6 +34,10 @@ type scheduler struct {
 	jobs jobHeap
 	wake chan struct{}
 	done <-chan struct{}
+	// sleeping is set only while loop waits; until is its deadline, or zero
+	// without one. set needs to wake it only for an earlier head job.
+	sleeping bool
+	until    time.Time
 }
 
 func newScheduler(done <-chan struct{}) *scheduler {
@@ -53,10 +57,16 @@ func (q *scheduler) set(j *timerJob, at time.Time) {
 			heap.Push(&q.jobs, j)
 		}
 	}
+	wake := q.sleeping && len(q.jobs) > 0 && (q.until.IsZero() || q.jobs[0].at.Before(q.until))
+	if wake {
+		q.sleeping = false
+	}
 	q.mu.Unlock()
-	select {
-	case q.wake <- struct{}{}:
-	default:
+	if wake {
+		select {
+		case q.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 func (q *scheduler) loop() {
@@ -64,6 +74,7 @@ func (q *scheduler) loop() {
 	defer timer.Stop()
 	for {
 		q.mu.Lock()
+		q.sleeping, q.until = false, time.Time{}
 		var wait <-chan time.Time
 		if len(q.jobs) > 0 {
 			d := time.Until(q.jobs[0].at)
@@ -80,9 +91,11 @@ func (q *scheduler) loop() {
 			}
 			timer.Reset(d)
 			wait = timer.C
+			q.until = q.jobs[0].at
 		} else {
 			timer.Stop()
 		}
+		q.sleeping = true
 		q.mu.Unlock()
 		select {
 		case <-q.done:

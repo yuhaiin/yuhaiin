@@ -1,6 +1,7 @@
 package lightweight
 
 import (
+	"errors"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 	"io"
@@ -15,6 +16,13 @@ const segmentCharge = 256
 const receiveCharge = 128
 const maxSendSegments = 16384
 const maxReceiveChunks = 8192
+
+// Inactivity limit for a connection that has sent, or queued, its FIN.
+const teardownTimeout = 2 * time.Minute
+
+// Queued application data leaves this much of the memory budget unused, so
+// that packets carrying it, and the ACKs that release it, can still be built.
+const sendHeadroom = 128 << 10
 
 type sendSegment struct {
 	cacheNext                *sendSegment
@@ -60,6 +68,8 @@ type receivePiece struct {
 // No callback retains caller-owned read/write buffers. Queued bytes belong to
 // this connection until consumed/ACKed, or until finish releases them.
 type TCPConn struct {
+	timeWaitPrev, timeWaitNext                               *TCPConn
+	timeWaitQueued                                           bool
 	outputPrev, outputNext                                   *TCPConn
 	outputQueued                                             bool
 	outputWaiting                                            bool
@@ -131,6 +141,30 @@ func (c *TCPConn) errorLocked() error {
 	return net.ErrClosed
 }
 func (c *TCPConn) abort(err error) { c.mu.Lock(); defer c.mu.Unlock(); c.finish(err) }
+
+// orphaned reports that the application can neither read nor write any more.
+func (c *TCPConn) orphaned() bool { return c.readClosed && c.writeClosed }
+
+// refreshTeardown extends a running teardown deadline. A half-closed connection
+// lives as long as its peer is active. After a full close only acknowledged data
+// counts, so a peer that stops reading cannot keep the connection.
+func (c *TCPConn) refreshTeardown(now time.Time, acked bool) {
+	if !c.endAt.IsZero() && c.state != TimeWait && (acked || !c.orphaned()) {
+		c.endAt = now.Add(teardownTimeout)
+	}
+}
+
+// finishReset ends the connection but keeps data received in order before the
+// reset, which the application reads before it sees err.
+func (c *TCPConn) finishReset(err error) {
+	c.clearReordered()
+	if c.rxBytes > 0 {
+		c.finish(nil)
+		c.err = err
+		return
+	}
+	c.finish(err)
+}
 func (c *TCPConn) finish(err error) {
 	if c.state == Closed {
 		if err != nil {
@@ -140,6 +174,7 @@ func (c *TCPConn) finish(err error) {
 		return
 	}
 	c.state = Closed
+	c.stack.timeWait.remove(c)
 	c.cancelOutputWait()
 	c.err = err
 	for _, v := range c.tx.values() {
@@ -162,13 +197,17 @@ func (c *TCPConn) clearReceive() {
 		v.owner.release()
 		c.stack.release(receiveCharge)
 	}
+	c.clearReordered()
+	c.rx.reset()
+	c.rxBytes = 0
+}
+func (c *TCPConn) clearReordered() {
 	for _, v := range c.ooo {
+		c.rxBytes -= len(v.data)
 		v.owner.release()
 		c.stack.release(receiveCharge)
 	}
-	c.rx.reset()
 	c.ooo = nil
-	c.rxBytes = 0
 }
 func (c *TCPConn) Read(b []byte) (int, error) {
 	if len(b) == 0 {
@@ -218,7 +257,6 @@ func (c *TCPConn) ReadWithBuffer(get func() []byte) ([]byte, error) {
 			}
 			c.consumed += n
 			now := time.Now()
-			window := c.receiveWindow()
 			period := max(c.srtt, 10*time.Millisecond)
 			if c.consumed >= c.receiveLimit/2 {
 				if !c.growthAt.IsZero() && now.Sub(c.growthAt) <= 2*period {
@@ -227,7 +265,7 @@ func (c *TCPConn) ReadWithBuffer(get func() []byte) ([]byte, error) {
 				c.growthAt = now
 				c.consumed = 0
 			}
-			if uint32(c.receiveWindow()) > window && window < uint32(c.receiveLimit/2) || c.rcvAdv-c.rcvNxt < uint32(c.receiveLimit/2) {
+			if c.windowUpdateDue() {
 				c.sendACK()
 			}
 			c.schedule(now)
@@ -244,6 +282,28 @@ func (c *TCPConn) ReadWithBuffer(get func() []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
+}
+
+// windowUpdateDue avoids announcing every small read (RFC 9293 section
+// 3.8.6.2.2). An update must at least double what the peer may still send, so
+// draining a full buffer costs a logarithmic number of ACKs.
+func (c *TCPConn) windowUpdateDue() bool {
+	if c.state == Closed || c.recvFIN {
+		return false
+	}
+	remaining := c.rcvAdv - c.rcvNxt
+	limit := min(uint32(c.receiveLimit), 65535<<c.ownScale)
+	offer := min(c.receiveWindow()>>c.ownScale, 65535) << c.ownScale
+	return remaining < limit/2 && offer >= min(uint32(c.pathMSS), limit/2) && offer >= 2*remaining
+}
+
+// waitMemory blocks a writer until its own ACKs release queued data. Without
+// any there is nothing to wait for, and the caller reports the limit.
+func (c *TCPConn) waitMemory(err error) error {
+	if !errors.Is(err, ErrLimit) || c.tx.len() == 0 {
+		return err
+	}
+	return c.waitIO(true)
 }
 func (c *TCPConn) Write(b []byte) (int, error) {
 	c.writeMu.Lock()
@@ -278,16 +338,18 @@ func (c *TCPConn) Write(b []byte) (int, error) {
 			chunkSize = 65536
 		}
 		n := min(len(b)-written, available, chunkSize, (maxSendSegments-c.tx.len())*c.mss)
-		owner, err := c.stack.buffers.get(n)
+		owner, err := c.stack.buffers.getWithin(n, sendHeadroom)
 		if err != nil {
-			return written, err
+			if err = c.waitMemory(err); err != nil {
+				return written, err
+			}
+			continue
 		}
 		copy(owner.data, b[written:written+n])
 		for off := 0; off < n; {
 			if !c.stack.reserve(segmentCharge) {
-				owner.release()
-				c.pump(time.Now())
-				return written, ErrLimit
+				err = ErrLimit
+				break
 			}
 			end := min(n, off+c.mss)
 			owner.hold()
@@ -303,6 +365,11 @@ func (c *TCPConn) Write(b []byte) (int, error) {
 		owner.release()
 		c.writePending = written < len(b)
 		c.pump(time.Now())
+		if err != nil {
+			if err = c.waitMemory(err); err != nil {
+				return written, err
+			}
+		}
 	}
 	return written, nil
 }
@@ -333,7 +400,11 @@ func (c *TCPConn) CloseRead() error {
 	defer c.mu.Unlock()
 	c.readClosed = true
 	c.clearReceive()
-	c.sendACK()
+	if c.state == Closed {
+		c.stack.remove(c)
+	} else {
+		c.sendACK()
+	}
 	c.notifyAll()
 	return nil
 }
@@ -386,7 +457,7 @@ func (c *TCPConn) enqueueControl(flags uint8) {
 	c.tx.push(&sendSegment{seq: c.sndEnd, flags: flags})
 	c.sndEnd++
 	if flags&flagFIN != 0 {
-		c.endAt = time.Now().Add(2 * time.Minute)
+		c.endAt = time.Now().Add(teardownTimeout)
 	}
 }
 

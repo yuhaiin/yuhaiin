@@ -119,6 +119,9 @@ func (c *TCPConn) outputSegment(seq uint32, flags uint8, data []byte, segmentSiz
 	if err != nil {
 		if errors.Is(err, ErrLimit) {
 			c.waitOutput(ih + 20 + len(opts) + len(data))
+			if flags == flagACK && len(data) == 0 {
+				c.ackPending = max(c.ackPending, 1)
+			}
 		} else {
 			c.finish(err)
 		}
@@ -656,7 +659,10 @@ func (c *TCPConn) processAck(ack, wnd, seq uint32, o tcpOptions, now time.Time, 
 	} else {
 		c.rtoAt = now.Add(c.rto)
 	}
-	c.notifyWrite()
+	// Wake a blocked writer for a worthwhile chunk, not for every ACK.
+	if free := c.stack.config.SendBuffer - c.txBytes; free >= min(c.stack.config.SendBuffer/4, 65536) && c.tx.len() <= maxSendSegments*3/4 {
+		c.notifyWrite()
+	}
 }
 func (c *TCPConn) ackController(event congestion.AckEvent) {
 	event.BytesInFlight = c.flight()
@@ -685,7 +691,7 @@ func (c *TCPConn) finAcked(now time.Time) {
 			c.enterTimeWait(now)
 		} else {
 			c.state = FinWait2
-			c.endAt = now.Add(2 * time.Minute)
+			c.endAt = now.Add(teardownTimeout)
 		}
 	case Closing:
 		c.enterTimeWait(now)
@@ -695,6 +701,7 @@ func (c *TCPConn) finAcked(now time.Time) {
 }
 func (c *TCPConn) enterTimeWait(now time.Time) {
 	c.state = TimeWait
+	c.stack.timeWait.push(c)
 	c.endAt = now.Add(c.stack.config.TimeWait)
 	c.rtoAt = time.Time{}
 	c.persistAt = time.Time{}

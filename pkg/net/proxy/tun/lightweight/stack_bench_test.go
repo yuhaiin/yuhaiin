@@ -285,6 +285,59 @@ func BenchmarkTCP(b *testing.B) {
 	}
 }
 
+// Unlike BenchmarkTCP, writers never wait for a response, so the send buffer
+// stays full and blocked writers depend on ACK-driven wakeups.
+func BenchmarkTCPStream(b *testing.B) {
+	const chunk = 32768
+	for _, algorithm := range []string{"cubic", "bbr"} {
+		for _, flows := range []int{1, 8} {
+			b.Run(fmt.Sprintf("%s/flows=%d", algorithm, flows), func(b *testing.B) {
+				a, z := stackPairConfig(b, Config{CongestionControl: algorithm})
+				l, err := z.ListenTCP(netip.MustParseAddrPort("192.0.2.2:8080"))
+				if err != nil {
+					b.Fatal(err)
+				}
+				clients, servers := make([]net.Conn, flows), make([]net.Conn, flows)
+				for i := range flows {
+					if clients[i], err = a.DialContextTCP(b.Context(), netip.MustParseAddrPort("192.0.2.2:8080")); err != nil {
+						b.Fatal(err)
+					}
+					if servers[i], err = l.Accept(); err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.SetBytes(int64(chunk * flows))
+				b.ReportAllocs()
+				b.ResetTimer()
+				var wg sync.WaitGroup
+				for i := range flows {
+					wg.Go(func() {
+						buf := make([]byte, chunk)
+						for range b.N {
+							if _, err := clients[i].Write(buf); err != nil {
+								b.Error(err)
+								_ = servers[i].Close()
+								return
+							}
+						}
+					})
+					wg.Go(func() {
+						buf := make([]byte, chunk)
+						for range b.N {
+							if _, err := io.ReadFull(servers[i], buf); err != nil {
+								b.Error(err)
+								_ = clients[i].Close()
+								return
+							}
+						}
+					})
+				}
+				wg.Wait()
+			})
+		}
+	}
+}
+
 func BenchmarkIdleThousand(b *testing.B) {
 	for b.Loop() {
 		a, z := stackPair(b)

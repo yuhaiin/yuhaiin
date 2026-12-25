@@ -50,6 +50,12 @@ func (c *TCPConn) schedule(now time.Time) {
 			at = earliest(at, c.lastActive.Add(idle))
 		}
 	}
+	// A writer wakes only registered waiters, so an ordinary connection needs
+	// no stack-wide lock to update its own deadline.
+	if !c.outputWaiting {
+		c.stack.scheduler.set(&c.job, at)
+		return
+	}
 	// Serialize the readiness observation and heap update with writer wakeups.
 	// Otherwise a writer can install an immediate job after our observation,
 	// only for this stale deadline (possibly zero) to overwrite/remove it.

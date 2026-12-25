@@ -280,6 +280,9 @@ func (s *Stack) handleTCP(p Packet) {
 	wnd := uint32(binary.BigEndian.Uint16(b[14:16]))
 	data := b[off:]
 	c := s.find(k)
+	if c != nil && flags&(flagSYN|flagACK|flagFIN|flagRST) == flagSYN && c.yieldTuple(seq) {
+		c = nil
+	}
 	if c == nil {
 		if flags&flagRST != 0 {
 			return
@@ -291,6 +294,7 @@ func (s *Stack) handleTCP(p Packet) {
 		}
 		c, err = s.newTCP(k, SynReceived)
 		if err != nil {
+			s.drops.Add(1)
 			return
 		}
 		c.listener = l
@@ -303,6 +307,7 @@ func (s *Stack) handleTCP(p Packet) {
 			return
 		}
 		if err = s.add(c); err != nil {
+			s.drops.Add(1)
 			return
 		}
 		c.mu.Lock()
@@ -366,6 +371,17 @@ func (s *Stack) handleTCP(p Packet) {
 		return
 	}
 	if c.state == TimeWait {
+		if flags&flagRST != 0 {
+			// The peer rejects the ACK below when it is opening a new connection.
+			if seq == c.rcvNxt {
+				c.finish(nil)
+			}
+			return
+		}
+		if flags&flagSYN != 0 {
+			c.sendACK()
+			return
+		}
 		if flags&flagFIN != 0 && seq+uint32(len(data))+1 == c.rcvNxt {
 			c.sendACK()
 			c.endAt = now.Add(s.config.TimeWait)
@@ -377,7 +393,7 @@ func (s *Stack) handleTCP(p Packet) {
 	// an in-window reset gets a challenge ACK, and an out-of-window one is ignored.
 	if flags&flagRST != 0 {
 		if seq == c.rcvNxt {
-			c.finish(fmt.Errorf("lightweight: %w", syscall.ECONNRESET))
+			c.finishReset(fmt.Errorf("lightweight: %w", syscall.ECONNRESET))
 		} else if !before(seq, c.rcvNxt) && before(seq, c.rcvAdv) {
 			c.sendACK()
 		}
@@ -390,8 +406,10 @@ func (s *Stack) handleTCP(p Packet) {
 	acceptable := seq == c.rcvNxt
 	if segLen > 0 {
 		acceptable = before(seq, c.rcvAdv) && after(seq+uint32(segLen), c.rcvNxt) || len(data) == 0 && flags&flagFIN != 0 && seq == c.rcvNxt
-	} else if c.rcvAdv != c.rcvNxt {
-		acceptable = !before(seq, c.rcvNxt) && before(seq, c.rcvAdv)
+	} else if !acceptable {
+		// A peer that filled the window sends its ACKs from the right edge
+		// itself, possibly while an earlier segment is still missing.
+		acceptable = !before(seq, c.rcvNxt) && !after(seq, c.rcvAdv)
 	}
 	if !acceptable {
 		if c.sack && len(data) > 0 && before(seq, c.rcvNxt) {
@@ -408,6 +426,7 @@ func (s *Stack) handleTCP(p Packet) {
 	if flags&flagACK == 0 {
 		return
 	}
+	una := c.sndUna
 	if c.state == SynReceived {
 		if ack != c.iss+1 || ack != c.sndNxt {
 			s.reset(p)
@@ -431,6 +450,14 @@ func (s *Stack) handleTCP(p Packet) {
 	if c.state == Closed {
 		return
 	}
+	if c.orphaned() && len(data) > 0 && !c.recvFIN && after(seq+uint32(len(data)), c.rcvNxt) {
+		// Nobody can read this data any more. Stop the sender instead of
+		// acknowledging and discarding the rest of its stream.
+		c.sendReset()
+		c.finish(net.ErrClosed)
+		return
+	}
+	c.refreshTeardown(now, c.sndUna != una)
 	c.lastActive = now
 	c.keepaliveSent = 0
 	c.persistProbes = 0

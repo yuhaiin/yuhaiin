@@ -60,6 +60,7 @@ type Stack struct {
 	forwarded                                                 chan Datagram
 	pings                                                     chan *PingRequest
 	shards                                                    [32]flowShard
+	timeWait                                                  timeWaitQueue
 	mu                                                        sync.Mutex
 	listeners                                                 map[netip.AddrPort]*TCPListener
 	udp                                                       map[netip.AddrPort]*UDPConn
@@ -169,6 +170,11 @@ func (s *Stack) reserve(n int) bool {
 			return true
 		}
 	}
+}
+
+// fits ignores cached storage, which reserve evicts on demand.
+func (s *Stack) fits(n int) bool {
+	return s.memory.Load()-s.buffers.cached.Load()+int64(n) <= s.config.MemoryLimit
 }
 func (s *Stack) release(n int) { s.memory.Add(-int64(n)); s.wakeOutput() }
 func (s *Stack) shutdown() {
@@ -449,7 +455,18 @@ func (s *Stack) find(k flowKey) *TCPConn {
 	sh.Unlock()
 	return c
 }
+
+// add registers a flow. A connection in TIME-WAIT only guards against delayed
+// duplicates, so the oldest one yields its slot rather than refusing a new flow.
 func (s *Stack) add(c *TCPConn) error {
+	for {
+		err := s.tryAdd(c)
+		if !errors.Is(err, ErrLimit) || !s.evictTimeWait() {
+			return err
+		}
+	}
+}
+func (s *Stack) tryAdd(c *TCPConn) error {
 	sh := s.shard(c.key)
 	sh.Lock()
 	defer sh.Unlock()
