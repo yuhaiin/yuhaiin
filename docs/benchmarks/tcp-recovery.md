@@ -118,7 +118,7 @@ capabilities and fails if unavailable; it does not silently skip the cases.
 Podman is not required because the runner already isolates kernel networking.
 
 ```sh
-python3 scripts/benchmarks/tcp_recovery.py --kernel --output /tmp/tcp-recovery-results
+python3 scripts/bench/tcp_recovery.py --kernel --output /tmp/tcp-recovery-results
 ```
 
 Omit `--kernel` to run only portable detector/reference-peer measurements.

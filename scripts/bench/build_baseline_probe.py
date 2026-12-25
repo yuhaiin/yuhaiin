@@ -38,7 +38,7 @@ def main():
         mapping = Path(temporary) / "overlay.json"
         mapping.write_text(json.dumps({"Replace": overlay}))
         subprocess.run(["go", "build", "-overlay", str(mapping), "-o", str(args.output.resolve()),
-                        "./scripts/benchmarks/stackprobe"], cwd=root, check=True,
+                        "./scripts/bench/stackprobe"], cwd=root, check=True,
                        env=os.environ | {"CGO_ENABLED": "0"})
     print(f"Built core {ref} with the current plain-packet benchmark adapter: {args.output}")
 

@@ -25,7 +25,7 @@ its socket factory explicitly; otherwise a startup race can select the underlay.
 Build from the repository root (Linux SDK/NDK host, x86_64 AVD):
 
 ```sh
-python3 scripts/benchmarks/build_android_probe.py \
+python3 scripts/bench/build_android_probe.py \
   --sdk /path/to/Android/Sdk --ndk /path/to/android-ndk \
   --output /tmp/stackprobe.apk
 adb -s emulator-5560 install /tmp/stackprobe.apk

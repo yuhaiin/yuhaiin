@@ -162,7 +162,7 @@ func (s *handler) Close() error {
 }
 
 type controlSniffer struct {
-	sniffer *sniff.Sniffier
+	sniffer *sniff.Sniffer
 	enabled atomic.Bool
 }
 

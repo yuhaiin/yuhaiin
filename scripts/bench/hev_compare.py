@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent-process TCP/SOCKS/TUN comparison, in fresh user/net namespaces.
 
-Build stackprobe with `go build -o /tmp/stackprobe ./scripts/benchmarks/stackprobe`.
+Build stackprobe with `go build -o /tmp/stackprobe ./scripts/bench/stackprobe`.
 Build a pinned hev checkout with `make -j4 shared` (clean before switching targets).
 Requires Linux, unshare, ip, taskset, iperf3, /dev/net/tun, and Python 3.11+.
 No host routes, sysctls, or container images are changed.

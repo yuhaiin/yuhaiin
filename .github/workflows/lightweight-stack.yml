@@ -9,7 +9,7 @@ on:
       - 'internal/**'
       - 'go.mod'
       - 'go.sum'
-      - 'scripts/benchmarks/checksum_portable.py'
+      - 'scripts/bench/checksum_portable.py'
       - '.github/actions/setup-go/**'
       - '.github/workflows/lightweight-stack.yml'
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
       # Default race coverage is in tests.yml; exercise only the alternate
       # checksum implementation and privileged fixtures here.
       - name: Portable checksum fallback
-        run: python3 scripts/benchmarks/checksum_portable.py test ./pkg/net/proxy/tun/lightweight -run '^TestChecksum' -count=1
+        run: python3 scripts/bench/checksum_portable.py test ./pkg/net/proxy/tun/lightweight -run '^TestChecksum' -count=1
       - name: Build independent Linux kernel interoperability suite
         env:
           CGO_ENABLED: '1'

@@ -19,13 +19,13 @@ type entry struct {
 	enabled bool
 }
 
-type Sniffier struct {
+type Sniffer struct {
 	streamChecker []entry
 	packetChecker []entry
 }
 
-func New() *Sniffier {
-	return &Sniffier{
+func New() *Sniffer {
+	return &Sniffer{
 		streamChecker: []entry{
 			{
 				enabled: true,
@@ -86,7 +86,7 @@ func New() *Sniffier {
 	}
 }
 
-func (s *Sniffier) Packet(ctx *netapi.Context, b []byte) {
+func (s *Sniffer) Packet(ctx *netapi.Context, b []byte) {
 	for _, c := range s.packetChecker {
 		if !c.enabled {
 			continue
@@ -97,7 +97,7 @@ func (s *Sniffier) Packet(ctx *netapi.Context, b []byte) {
 	}
 }
 
-func (s *Sniffier) Stream(ctx *netapi.Context, cc net.Conn) net.Conn {
+func (s *Sniffer) Stream(ctx *netapi.Context, cc net.Conn) net.Conn {
 	c := pool.NewBufferedConnSize(cc, configuration.SnifferBufferSize)
 	_ = c.BufioRead(func(br *bufio.Reader) error {
 		_ = c.SetReadDeadline(time.Now().Add(time.Millisecond * 55))

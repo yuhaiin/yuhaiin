@@ -6,7 +6,6 @@ import (
 	"time"
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
-	"github.com/Asutorufa/yuhaiin/pkg/control"
 )
 
 type ConnectionMonitor struct {
@@ -120,7 +119,7 @@ func (s contractNotifyStream) Send(data *contractconnection.Event) error {
 
 func (s contractNotifyStream) Context() context.Context { return s.ctx }
 
-var _ control.ServerStream[contractconnection.Event] = contractNotifyStream{}
+var _ eventStream = contractNotifyStream{}
 
 // SessionSummary does not allocate the per-flow counter map or connection details.
 func (m ConnectionMonitor) SessionSummary() contractconnection.SessionSummary {
