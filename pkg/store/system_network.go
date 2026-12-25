@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 )
 
 // SystemNetworkStore persists the System Network configuration as one JSON

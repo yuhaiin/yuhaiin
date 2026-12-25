@@ -4,21 +4,22 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/actions/setup-go/**'
       - '.github/workflows/local-wrap.yml'
       - 'pkg/net/netapi/**'
       - 'pkg/net/netlink/**'
-      - 'pkg/net/proxy/processnet/**'
-      - 'pkg/net/proxy/localwrap/**'
+      - 'pkg/net/processnet/**'
+      - 'pkg/net/localwrap/**'
       - 'pkg/net/proxy/tun/*.go'
       - 'pkg/net/proxy/tun/lightweight/**'
       - 'pkg/inbound/**'
       - 'cmd/yuhaiin/**'
+      - '!**.md'
+  schedule:
+    - cron: '53 5 * * 0'
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -39,7 +40,7 @@ jobs:
           test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
           sudo mkdir -p /sys/fs/cgroup/yuhaiin-wrap-integration
       - name: Build integration tests
-        run: go test -c -o /tmp/yuhaiin-wrap.test ./pkg/net/proxy/localwrap
+        run: go test -c -o /tmp/yuhaiin-wrap.test ./pkg/net/localwrap
       - name: Verify local launches, isolated networking, resolver and containment
         run: |
           sudo YUH_WRAP_INTEGRATION=1 YUH_WRAP_CGROUP_ROOT=/sys/fs/cgroup/yuhaiin-wrap-integration \

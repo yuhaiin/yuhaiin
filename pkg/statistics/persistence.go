@@ -8,8 +8,8 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 func prepareStatisticStatement(db *sqldb.DB, query string) *sql.Stmt {

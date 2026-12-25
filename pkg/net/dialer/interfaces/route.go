@@ -39,26 +39,33 @@ func (r router) sameTrie(other router) bool {
 	if r.equal(other) {
 		return true
 	}
-	mapping := func(routes router) map[netip.Prefix]string {
-		result := make(map[netip.Prefix]string, len(routes.v4)+len(routes.v6))
-		for _, entry := range routes.v4 {
-			result[entry.Dst.Masked()] = entry.OutputIface
-		}
-		for _, entry := range routes.v6 {
-			result[entry.Dst.Masked()] = entry.OutputIface
-		}
-		return result
+	return maps.Equal(r.prefixes(), other.prefixes())
+}
+
+// prefixes maps every prefix to its interface. The last entry wins when a
+// prefix is duplicated.
+func (r router) prefixes() map[netip.Prefix]string {
+	result := make(map[netip.Prefix]string, len(r.v4)+len(r.v6))
+	for _, entry := range r.v4 {
+		result[entry.Dst.Masked()] = entry.OutputIface
 	}
-	return maps.Equal(mapping(r), mapping(other))
+	for _, entry := range r.v6 {
+		prefix := entry.Dst.Masked()
+		// The trie looks up IPv4-mapped addresses as IPv4 and would store
+		// ::ffff:0:0/96, which some systems route to loopback as unreachable,
+		// as the IPv4 default route.
+		if prefix.Addr().Is4In6() {
+			continue
+		}
+		result[prefix] = entry.OutputIface
+	}
+	return result
 }
 
 func (r router) ToTrie() *cidr.Cidr[string] {
-	c := cidr.NewTrie[string]()
-	for _, v := range r.v4 {
-		c.InsertCIDR(v.Dst, v.OutputIface)
-	}
-	for _, v := range r.v6 {
-		c.InsertCIDR(v.Dst, v.OutputIface)
+	c := cidr.NewCidr[string]()
+	for prefix, iface := range r.prefixes() {
+		c.InsertCIDR(prefix, iface)
 	}
 	return c
 }

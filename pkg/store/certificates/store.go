@@ -12,7 +12,7 @@ import (
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 )
 
 var (

@@ -8,7 +8,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func openShareFeedStore(t *testing.T) (*SubscriptionStore, *NodeStore) {

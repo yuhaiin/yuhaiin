@@ -8,7 +8,7 @@ import (
 	"errors"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/servicehost"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/startuphealth"
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
 	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 	"net"

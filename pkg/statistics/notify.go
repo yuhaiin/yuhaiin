@@ -11,7 +11,6 @@ import (
 	"time"
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
@@ -47,7 +46,7 @@ type notify struct {
 	notifyStore   *notifyStore
 	notifier      syncmap.SyncMap[uint64, *notifierEntry]
 
-	notifierIDSeed id.IDGenerator
+	notifierIDSeed atomic.Uint64
 	closed         atomic.Bool
 	subscribers    atomic.Int64
 }
@@ -65,7 +64,7 @@ func newNotify() *notify {
 }
 
 func (n *notify) register(s eventStream) (uint64, context.Context) {
-	id := n.notifierIDSeed.Generate()
+	id := n.notifierIDSeed.Add(1)
 	ctx, cancel := context.WithCancelCause(context.Background())
 	if n.closed.Load() {
 		cancel(context.Canceled)

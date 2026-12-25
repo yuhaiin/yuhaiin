@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestResolverConfigStoreRoundTrip(t *testing.T) {

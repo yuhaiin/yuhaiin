@@ -8,7 +8,7 @@ import (
 
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 

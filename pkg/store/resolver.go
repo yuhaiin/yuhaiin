@@ -10,8 +10,8 @@ import (
 	"time"
 
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type ResolverStore struct {

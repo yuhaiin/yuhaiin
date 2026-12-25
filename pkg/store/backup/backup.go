@@ -10,8 +10,8 @@ import (
 	"uuid"
 
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type Store struct {

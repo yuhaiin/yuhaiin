@@ -5,7 +5,7 @@ import (
 	"os"
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 

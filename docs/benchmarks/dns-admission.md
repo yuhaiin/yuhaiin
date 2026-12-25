@@ -11,11 +11,11 @@ request context, cancellation and a receipt-time deadline.
 
 ## Results
 
-Medians from [before.txt](data/dns-admission-2026-11-06/before.txt) (main) and
-[after.txt](data/dns-admission-2026-11-06/after.txt) (this branch). Logs are
+Medians from [before.txt](../archive/benchmarks/dns-admission-2026-11-06/before.txt) (main) and
+[after.txt](../archive/benchmarks/dns-admission-2026-11-06/after.txt) (this branch). Logs are
 removed from those files; benchmark samples and environment headers are retained.
 The complete numeric comparison is in
-[summary.json](data/dns-admission-2026-11-06/summary.json).
+[summary.json](../archive/benchmarks/dns-admission-2026-11-06/summary.json).
 
 | Case | Before | After | Latency change | Allocs before → after |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,7 +55,7 @@ evaluates every rule. "Routing evidence cached" queries a TXT record whose
 A/AAAA records (used by IP-based policy) are cached but whose own answer is not.
 "Cold" uses a new name per iteration, so routing itself needs upstream addresses.
 
-Before the routing fix ([before-routing-fix.txt](data/dns-admission-2026-11-06/before-routing-fix.txt),
+Before the routing fix ([before-routing-fix.txt](../archive/benchmarks/dns-admission-2026-11-06/before-routing-fix.txt),
 `0ea5b7b1`), a miss matched the route twice: once in the cache-only probe and
 again on the upstream path. Rule work and allocations roughly doubled.
 

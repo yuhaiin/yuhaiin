@@ -10,11 +10,11 @@ import (
 	"time"
 
 	usage "github.com/Asutorufa/yuhaiin/pkg/contract/usage"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 type usageDNSAgent struct{ request *netapi.DNSRawRequest }

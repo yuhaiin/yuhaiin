@@ -11,7 +11,7 @@ import (
 
 	"filippo.io/age"
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestBackupIdentifierInitializationPreservesConcurrentSettings(t *testing.T) {

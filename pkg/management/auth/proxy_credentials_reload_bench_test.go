@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 // An idle second used to cost one Reload; now it costs one changes() query.

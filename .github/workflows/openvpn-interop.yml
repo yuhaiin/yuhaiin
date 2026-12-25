@@ -3,9 +3,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "go.mod"
-      - "go.sum"
-      - ".github/actions/setup-go/**"
       - "pkg/net/netapi/**"
       - "pkg/net/proxy/internal/testutil/**"
       - "pkg/net/proxy/wireguard/**"
@@ -15,6 +12,9 @@ on:
       - "pkg/register/register.go"
       - "scripts/bench/openvpn/**"
       - ".github/workflows/openvpn-interop.yml"
+      - '!**.md'
+  schedule:
+    - cron: '13 5 * * 0'
   workflow_dispatch:
 
 # Drop superseded automatic checks; preserve explicitly dispatched runs.

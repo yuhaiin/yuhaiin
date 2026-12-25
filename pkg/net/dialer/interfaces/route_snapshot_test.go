@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"net"
 	"net/netip"
 	"testing"
 )
@@ -41,7 +42,7 @@ func TestRouteSnapshotKeepsLatestMetadata(t *testing.T) {
 	if defaultrouter.Load() == trie {
 		t.Fatal("interface update failed to publish a new trie")
 	}
-	if got, _ := defaultrouter.Load().Search("203.0.113.1"); got != "en1" {
+	if got, _ := defaultrouter.Load().LookupIP(net.ParseIP("203.0.113.1")); got != "en1" {
 		t.Fatalf("new route interface = %q", got)
 	}
 }

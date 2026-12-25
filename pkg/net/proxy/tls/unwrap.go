@@ -104,8 +104,9 @@ func ParseServerTLSConfig(config ServerConfig) (*ctls.Config, error) {
 		if searcher != nil {
 			addr, err := netapi.ParseAddressPort("tcp", chi.ServerName, 0)
 			if err == nil {
-				if cert, ok := searcher.SearchFqdn(addr); ok {
-					return cert, nil
+				// Matches are ordered from the least to the most specific.
+				if certs := searcher.SearchFqdn(addr); len(certs) != 0 {
+					return certs[len(certs)-1], nil
 				}
 			}
 		}

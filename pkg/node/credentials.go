@@ -9,7 +9,7 @@ import (
 	"time"
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/credential"
+	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 )
 
 func (r *NodeRuntime) SetCredentialResolver(resolver credential.Resolver) {

@@ -58,7 +58,7 @@ func TestDarwinRoutesIgnoreInterfaceScope(t *testing.T) {
 				{"198.18.0.1", "utun4"},
 				{"2001:2::1", "utun4"},
 			} {
-				if got, ok := trie.Search(tc.ip); !ok || got != tc.iface {
+				if got, ok := trie.LookupIP(net.ParseIP(tc.ip)); !ok || got != tc.iface {
 					t.Errorf("route for %s = (%q, %v), want %q", tc.ip, got, ok, tc.iface)
 				}
 			}
@@ -79,7 +79,7 @@ func TestDarwinScopedRoutesDoNotSupplyDefault(t *testing.T) {
 			unix.RTAX_NETMASK: &route.Inet6Addr{},
 		}},
 	}
-	if _, ok := routesFromMessages(msgs, ifaces).ToTrie().Search("2001:db8::1"); ok {
+	if _, ok := routesFromMessages(msgs, ifaces).ToTrie().LookupIP(net.ParseIP("2001:db8::1")); ok {
 		t.Fatal("a scoped-only default must leave automatic interface selection to the fallback")
 	}
 }

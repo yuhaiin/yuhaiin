@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'pkg/app/**'
+      - 'pkg/backup/**'
       - 'pkg/s3/**'
       - 'pkg/management/**'
       - 'pkg/inbound/**'
@@ -12,14 +13,13 @@ on:
       - 'pkg/cert/**'
       - 'pkg/gateway/**'
       - 'pkg/configuration/**'
-      - 'pkg/credential/**'
       - 'pkg/security/**'
       - 'pkg/paths/**'
       - 'internal/version/**'
       - 'pkg/contract/**'
       - 'pkg/utils/lockfile/**'
       - 'pkg/store/**'
-      - 'pkg/storage/**'
+      - 'pkg/db/**'
       - 'pkg/update/**'
       - 'cmd/yuhaiin/**'
       - 'scripts/build/release.sh'
@@ -30,6 +30,7 @@ on:
       - 'go.sum'
       - '.github/actions/setup-go/**'
       - '.github/workflows/reliability.yml'
+      - '!**.md'
   workflow_dispatch:
 
 concurrency:

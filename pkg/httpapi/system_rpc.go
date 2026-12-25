@@ -14,10 +14,10 @@ import (
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite/configbackup"
 	"github.com/Asutorufa/yuhaiin/pkg/diagnostics"
 	"github.com/Asutorufa/yuhaiin/pkg/frontend"
 	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite/configbackup"
 )
 
 type rpcAPI struct{ services Services }

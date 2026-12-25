@@ -14,6 +14,9 @@ inputs:
   build-cache:
     description: Restore compiler outputs; disable for CodeQL source extraction.
     default: 'true'
+  save-on-schedule:
+    description: Save compiler outputs from scheduled runs; set it for jobs that run on most pull requests but not on main pushes.
+    default: 'false'
 
 runs:
   using: composite
@@ -39,15 +42,20 @@ runs:
     # saved by a pull request is visible to that pull request alone, and each
     # push saved a full new set (one per scope), which overflowed the 10 GB
     # repository quota and evicted the default branch caches everyone shares.
+    # Weekly sweeps skip their compiler outputs by default for the same reason.
     - name: Decide whether to save caches
       id: policy
       shell: bash
       env:
         # Scheduled runs carry no repository payload; fall back to main.
         DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch || 'main' }}
+        SAVE_ON_SCHEDULE: ${{ inputs.save-on-schedule }}
       run: |
         if [[ "$GITHUB_REF" == "$DEFAULT_REF" && "$GITHUB_EVENT_NAME" != pull_request* ]]; then
           echo "save=true" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != schedule || "$SAVE_ON_SCHEDULE" == true ]]; then
+            echo "save-build=true" >> "$GITHUB_OUTPUT"
+          fi
         fi
 
     # Module archives are shared across targets, without duplicating them in
@@ -84,19 +92,19 @@ runs:
     # Installer/build-script changes invalidate the prefix, including CGO SDKs.
     # Go itself checks source, flags, dependencies and compiler compatibility.
     - name: Restore and save Go build cache
-      if: inputs.build-cache == 'true' && steps.policy.outputs.save == 'true'
+      if: inputs.build-cache == 'true' && steps.policy.outputs.save-build == 'true'
       uses: actions/cache@v6
       with:
         path: ${{ steps.go-env.outputs.build }}
-        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
+        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
         restore-keys: |
-          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-
+          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-
 
     - name: Restore Go build cache
-      if: inputs.build-cache == 'true' && steps.policy.outputs.save != 'true'
+      if: inputs.build-cache == 'true' && steps.policy.outputs.save-build != 'true'
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.go-env.outputs.build }}
-        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
+        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
         restore-keys: |
-          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-
+          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-

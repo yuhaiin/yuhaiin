@@ -14,8 +14,8 @@ import (
 
 	manager "github.com/Asutorufa/yuhaiin/pkg/cert/manager"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/management/permission"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 )
 

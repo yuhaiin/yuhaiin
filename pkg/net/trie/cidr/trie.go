@@ -1,64 +1,133 @@
 package cidr
 
-import "net"
+import (
+	"net"
+	"slices"
+)
 
-type Trie[T any] struct {
-	mark  T
-	left  *Trie[T] // 0
-	right *Trie[T] // 1
-	last  bool
+type Trie[T comparable] struct {
+	left  *Trie[T] // bit=0
+	right *Trie[T] // bit=1
+
+	marks []T
 }
 
-// Insert adds a CIDR prefix. Existing more-specific prefixes must survive
-// inserting or updating a parent prefix.
+func NewTrie[T comparable]() *Trie[T] {
+	return &Trie[T]{}
+}
+
+func validIP(ip net.IP) bool { return len(ip) == net.IPv4len || len(ip) == net.IPv6len }
+
 func (t *Trie[T]) Insert(ip net.IP, maskSize int, mark T) {
-	if (len(ip) != net.IPv4len && len(ip) != net.IPv6len) || maskSize < 0 || maskSize > len(ip)*8 {
+	if !validIP(ip) || maskSize < 0 || maskSize > len(ip)*8 {
 		return
 	}
-	node := t
-	for depth := range maskSize {
-		var child **Trie[T]
-		if ip[depth/8]&(0x80>>uint(depth%8)) != 0 {
-			child = &node.right
-		} else {
-			child = &node.left
+
+	r := t
+	bitCount := 0
+	for i := range ip {
+		for b := byte(128); b != 0 && bitCount < maskSize; b >>= 1 {
+			if ip[i]&b != 0 {
+				if r.right == nil {
+					r.right = NewTrie[T]()
+				}
+				r = r.right
+			} else {
+				if r.left == nil {
+					r.left = NewTrie[T]()
+				}
+				r = r.left
+			}
+			bitCount++
 		}
-		if *child == nil {
-			*child = new(Trie[T])
-		}
-		node = *child
 	}
-	node.mark = mark
-	node.last = true
+
+	if !slices.Contains(r.marks, mark) {
+		r.marks = append(r.marks, mark)
+	}
 }
 
-// Search performs longest-prefix matching, including /0 at the root.
-func (t *Trie[T]) Search(ip net.IP) (mark T, ok bool) {
-	if len(ip) != net.IPv4len && len(ip) != net.IPv6len {
-		return mark, false
+func (t *Trie[T]) Search(ip net.IP) []T {
+	if !validIP(ip) {
+		return nil
 	}
-	node := t
-	mark, ok = node.mark, node.last
-	for _, octet := range ip {
-		for bit := byte(128); bit != 0; bit >>= 1 {
-			if octet&bit != 0 {
-				node = node.right
+
+	r := t
+	var matched []T
+
+	for i := range ip {
+		for b := byte(128); b != 0; b >>= 1 {
+			if r == nil {
+				return matched
+			}
+
+			matched = append(matched, r.marks...)
+
+			if ip[i]&b != 0 {
+				r = r.right
 			} else {
-				node = node.left
-			}
-			if node == nil {
-				return mark, ok
-			}
-			if node.last {
-				mark, ok = node.mark, true
+				r = r.left
 			}
 		}
 	}
+	if r != nil {
+		matched = append(matched, r.marks...)
+	}
+
+	return matched
+}
+
+// Lookup performs longest-prefix matching, including /0 at the root. It returns
+// the last mark inserted for the matching prefix.
+func (t *Trie[T]) Lookup(ip net.IP) (mark T, ok bool) {
+	if !validIP(ip) {
+		return mark, false
+	}
+
+	r := t
+	for i := range ip {
+		for b := byte(128); b != 0; b >>= 1 {
+			if len(r.marks) != 0 {
+				mark, ok = r.marks[len(r.marks)-1], true
+			}
+
+			if ip[i]&b != 0 {
+				r = r.right
+			} else {
+				r = r.left
+			}
+			if r == nil {
+				return mark, ok
+			}
+		}
+	}
+	if len(r.marks) != 0 {
+		mark, ok = r.marks[len(r.marks)-1], true
+	}
+
 	return mark, ok
 }
 
-func (t *Trie[T]) Remove(ip net.IP) {
-	// TODO: implement removal.
-}
+func (t *Trie[T]) Remove(ip net.IP, maskSize int, mark T) {
+	r := t
+	bitCount := 0
+	for i := range ip {
+		for b := byte(128); b != 0 && bitCount < maskSize; b >>= 1 {
+			if r == nil {
+				return
+			}
+			if ip[i]&b != 0 {
+				r = r.right
+			} else {
+				r = r.left
+			}
+			bitCount++
+		}
+	}
 
-func NewTrieTree[T any]() Trie[T] { return Trie[T]{} }
+	if r != nil {
+		if index := slices.Index(r.marks, mark); index != -1 {
+			r.marks = append(r.marks[:index], r.marks[index+1:]...)
+		}
+	}
+}

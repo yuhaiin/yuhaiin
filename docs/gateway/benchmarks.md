@@ -53,7 +53,7 @@ GOMAXPROCS=2 go test ./pkg/inbound -run '^$' \
   -bench 'BenchmarkGatewayDisabledTCPForwarding/DisabledGateway$' -benchmem -benchtime=1s -count=5
 go test -race -count=1 -timeout=180s \
   ./pkg/gateway ./pkg/cert ./pkg/net/proxy/http \
-  ./pkg/net/proxy/tls ./pkg/inbound ./pkg/httpapi ./pkg/store ./pkg/storage/sqlite \
+  ./pkg/net/proxy/tls ./pkg/inbound ./pkg/httpapi ./pkg/store ./pkg/db/sqlite \
   ./pkg/route ./pkg/resolver ./pkg/statistics ./pkg/node ./pkg/app \
   ./pkg/contract/inbound ./pkg/contract/node
 golangci-lint run --timeout=5m

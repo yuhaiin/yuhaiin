@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite/configbackup"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite/configbackup"
 )
 
 type privateURLBackupStub struct{ BackupController }

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 // The periodic reload is skipped while the fingerprint is stable, so every

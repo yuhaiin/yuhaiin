@@ -6,7 +6,7 @@ import (
 	"flag"
 	"os"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/localwrap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/localwrap"
 	"golang.org/x/term"
 )
 

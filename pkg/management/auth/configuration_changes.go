@@ -7,9 +7,9 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type ConfigurationChanges struct {

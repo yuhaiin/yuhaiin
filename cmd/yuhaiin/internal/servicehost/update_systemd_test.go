@@ -20,8 +20,8 @@ import (
 	"filippo.io/age"
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"

@@ -4,7 +4,7 @@ This guide is for developers of applications that call the Yuhaiin management
 API or its MCP server on behalf of a Yuhaiin user. The model is described in
 [OAuth 2.1 Authorization Server](oauth.md).
 
-For your own scripts and CLI use, an [API token](MANAGEMENT_AUTH.md#sessions-tokens-and-browser-behavior)
+For your own scripts and CLI use, an [API token](management-auth.md#sessions-tokens-and-browser-behavior)
 is simpler and keeps working. OAuth is for third-party applications that should
 receive only the access a user approves, for a limited time, and that the user
 can revoke.
