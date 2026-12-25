@@ -14,13 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	backupapp "github.com/Asutorufa/yuhaiin/pkg/app/backup"
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
+	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 )
 
 func Run(args []string) error {

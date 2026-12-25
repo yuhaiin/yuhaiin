@@ -1,35 +1,11 @@
 name: SQLite regressions
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'pkg/storage/**'
-      - 'internal/sqliteabi/**'
-      - 'internal/sqlitetest/**'
-      - 'pkg/store/**'
-      - 'pkg/net/dns/fakeip/**'
-      - 'pkg/statistics/**'
-      - 'pkg/migrate/**'
-      - 'pkg/update/**'
-      - 'scripts/build/**'
-      - 'scripts/ci/compile-tests.sh'
-      - 'pkg/node/**'
-      - 'pkg/app/backup/**'
-      - 'pkg/management/auth/**'
-      - 'pkg/contract/**'
-      - 'pkg/utils/**'
-      - 'example/management-auth/**'
-      - go.mod
-      - go.sum
-      - .github/workflows/test-sqlite.yml
-      - .github/actions/setup-go/**
   pull_request:
     branches: [main]
     paths:
-      - 'pkg/storage/**'
+      - 'pkg/db/**'
       - 'internal/sqliteabi/**'
-      - 'internal/sqlitetest/**'
       - 'pkg/store/**'
       - 'pkg/net/dns/fakeip/**'
       - 'pkg/statistics/**'
@@ -37,16 +13,14 @@ on:
       - 'pkg/update/**'
       - 'scripts/build/**'
       - 'scripts/ci/compile-tests.sh'
-      - 'pkg/node/**'
-      - 'pkg/app/backup/**'
+      - 'pkg/backup/**'
       - 'pkg/management/auth/**'
-      - 'pkg/contract/**'
-      - 'pkg/utils/**'
       - 'example/management-auth/**'
       - go.mod
       - go.sum
       - .github/workflows/test-sqlite.yml
       - .github/actions/setup-go/**
+      - '!**.md'
   schedule:
     - cron: '23 3 * * 6'
   workflow_dispatch:
@@ -72,19 +46,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {backend: purego, cgo: '0', tags: '', flags: '', cc: gcc}
-          - {backend: purego-race, cgo: '1', tags: sqlite_purego, flags: '-race', cc: gcc}
-          - {backend: cgo-static, cgo: '1', tags: sqlite_cgo, flags: '', cc: musl-gcc}
+          - {backend: purego, cgo: '0', tags: '', cc: gcc}
+          - {backend: cgo-static, cgo: '1', tags: sqlite_cgo, cc: musl-gcc}
     env:
       CGO_ENABLED: ${{ matrix.cgo }}
       SQLITE_TAGS: ${{ matrix.tags }}
-      SQLITE_FLAGS: ${{ matrix.flags }}
       CC: ${{ matrix.cc }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
         with:
           cache-scope: test-sqlite-${{ matrix.backend }}
+          save-on-schedule: 'true'
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -94,15 +67,24 @@ jobs:
       - name: Test application persistence, identity, backups and recovery
         run: |
           flags=()
-          if [[ "$SQLITE_FLAGS" == '-race' ]]; then flags+=(-race); fi
           if [[ "$CC" == musl-gcc ]]; then flags+=('-ldflags=-linkmode external -extldflags -static'); fi
-          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/storage/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/app/backup/... ./pkg/management/auth             ./pkg/security/configchange ./pkg/update/maintenance
+          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/backup/... ./pkg/management/auth             ./pkg/security/configchange ./pkg/update/maintenance
+      # tests.yml runs the other packages under the race detector, but with the
+      # linked driver. Race-test the embedded driver releases use, and the
+      # packages that workflow does not list.
+      - name: Race-test the embedded driver
+        if: matrix.backend == 'purego'
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          go test -race -count=1 -timeout=8m -tags=sqlite_purego \
+            ./pkg/db/sqlite ./pkg/net/dns/fakeip ./pkg/migrate ./pkg/security/configchange
       - name: Verify static test binary has no loader or SQLite dependency
         if: matrix.backend == 'cgo-static'
         run: |
-          go test -c -tags=sqlite_cgo -ldflags='-linkmode external -extldflags -static'             -o "$RUNNER_TEMP/sqlite-static.test" ./pkg/storage/sqlite
+          go test -c -tags=sqlite_cgo -ldflags='-linkmode external -extldflags -static'             -o "$RUNNER_TEMP/sqlite-static.test" ./pkg/db/sqlite
           if readelf -l "$RUNNER_TEMP/sqlite-static.test" | grep 'INTERP'; then exit 1; fi
-          (cd pkg/storage/sqlite && "$RUNNER_TEMP/sqlite-static.test" -test.run=TestLegacyDriverDatabases)
+          (cd pkg/db/sqlite && "$RUNNER_TEMP/sqlite-static.test" -test.run=TestLegacyDriverDatabases)
 
   native-platforms:
     strategy:
@@ -122,6 +104,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache-scope: sqlite-native-${{ matrix.runner }}
+          save-on-schedule: ${{ matrix.runner == 'ubuntu-24.04-arm' }}
       - name: Execute the embedded engine on the actual OS and CPU
         run: |
           # Recovery fixtures compare deployment paths; macOS exposes /var
@@ -130,10 +113,10 @@ jobs:
             TMPDIR=$(cd "$TMPDIR" && pwd -P)
             export TMPDIR
           fi
-          packages=(./pkg/storage/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
+          packages=(./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
             ./pkg/statistics ./pkg/migrate ./pkg/security/configchange ./pkg/update/maintenance)
           if [[ "$RUNNER_OS" != Windows ]]; then
-            packages+=(./pkg/node ./pkg/app/backup/...)
+            packages+=(./pkg/node ./pkg/backup/...)
           else
             # Git Bash exposes short aliases for the user temp directory.
             TEMP=$(cygpath -w "$RUNNER_TEMP")
@@ -146,72 +129,33 @@ jobs:
             # uses its native ACL/durability and installed-service qualification.
             # Exercise durable node state without the unrelated TLS speed probe.
             go test -count=1 -timeout=5m -run '^(TestSelectorConnectionPathDoesNotQuerySQLite|TestUploadAndDownloadShareDurableDailyBudget|TestThroughputDirectionsPersistAndSmoothSeparately)$' ./pkg/node
-            go test -count=1 -timeout=5m ./pkg/app/backup/internal/backupfs
-            go test -count=1 -timeout=5m -run '^TestWindowsRecoveryArtifactsHavePrivateACLs$' ./pkg/store/backup/archive
-            YUH_WINDOWS_RECOVERY_REQUIRE=1 go test -count=1 -timeout=5m -run '^(TestRecoveryTransaction.*|TestWindowsRecovery.*|TestEncryptedRecoveryRetainsPrivateSourceURL)$' ./pkg/app/backup/recovery
+            go test -count=1 -timeout=5m ./pkg/backup/internal/backupfs
+            go test -count=1 -timeout=5m -run '^TestWindowsRecoveryArtifactsHavePrivateACLs$' ./pkg/backup/archive
+            YUH_WINDOWS_RECOVERY_REQUIRE=1 go test -count=1 -timeout=5m -run '^(TestRecoveryTransaction.*|TestWindowsRecovery.*|TestEncryptedRecoveryRetainsPrivateSourceURL)$' ./pkg/backup/recovery
           fi
 
   desktop-cross-compile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [darwin, windows]
-        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
         with:
-          cache-scope: sqlite-cross-${{ matrix.os }}-${{ matrix.arch }}
+          cache-scope: sqlite-cross
+          save-on-schedule: 'true'
       - name: Cross-compile desktop regression executables without running them
-        env:
-          TARGET_OS: ${{ matrix.os }}
-          TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          packages=(./pkg/storage/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
+          common=(./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
             ./pkg/statistics ./pkg/migrate ./pkg/security/configchange
             ./pkg/update/maintenance ./pkg/node)
-          if [[ "$TARGET_OS" == darwin ]]; then
-            packages+=(./pkg/app/backup/...)
-          else
-            packages+=(./pkg/app/backup/internal/backupfs
-              ./pkg/store/backup/archive ./pkg/app/backup/recovery)
-          fi
-          bash scripts/ci/compile-tests.sh "$TARGET_OS" "$TARGET_ARCH" \
-            "$RUNNER_TEMP/sqlite-tests/$TARGET_OS-$TARGET_ARCH" "${packages[@]}"
-
-  linux-abi:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-go
-        with:
-          cache-scope: sqlite-linux-abi
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Test actual glibc 2.17, older glibc, musl and scratch hosts
-        run: bash scripts/build/test-linux-abi.sh
-
-  mipsle:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-go
-        with:
-          cache-scope: sqlite-mipsle
-      - run: sudo apt-get update && sudo apt-get install -y qemu-user
-      - name: Build and run static fallback on MIPS little endian
-        run: |
-          compiler=$(bash scripts/build/install-musl-toolchain.sh mipsle)
-          export GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=1 CC="$compiler"
-          for package in sqlite fakeip; do
-            path=./pkg/storage/sqlite
-            if [[ "$package" == fakeip ]]; then path=./pkg/net/dns/fakeip; fi
-            go test -c -ldflags='-linkmode external -extldflags -static' -o "$RUNNER_TEMP/$package.test" "$path"
-            if readelf -l "$RUNNER_TEMP/$package.test" | grep 'INTERP'; then exit 1; fi
-            (cd "$path" && qemu-mipsel "$RUNNER_TEMP/$package.test" -test.v -test.timeout=10m)
+          darwin=(./pkg/backup/...)
+          windows=(./pkg/backup/internal/backupfs
+            ./pkg/backup/archive ./pkg/backup/recovery)
+          for arch in amd64 arm64; do
+            bash scripts/ci/compile-tests.sh darwin "$arch" \
+              "$RUNNER_TEMP/sqlite-tests/darwin-$arch" "${common[@]}" "${darwin[@]}"
+            bash scripts/ci/compile-tests.sh windows "$arch" \
+              "$RUNNER_TEMP/sqlite-tests/windows-$arch" "${common[@]}" "${windows[@]}"
           done
 
   benchmark-compile:

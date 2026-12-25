@@ -27,6 +27,8 @@ The `data/` directory retains the summary datasets needed to inspect the documen
 | [dns-responses.summary.json](data/dns-responses.summary.json) | Custom DNS reply pipeline, source-only optimization comparison and profiles |
 | [checksum-native.summary.json](data/checksum-native.summary.json) | `lightweight-results/checksum-native-20261017/ab.summary.json` |
 
+Raw output of dated experiments is in [`docs/archive/benchmarks/`](../archive/benchmarks/).
+
 The full historical records, including intermediate stages, unsuccessful trials, JSONL samples, profiles, local device logs and protocol JSON, remain accessible through the repository's Git history. Removing a file here does **not** turn its old measurements into current benchmark results.
 
 ## Interpretation and maintenance

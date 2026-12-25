@@ -21,7 +21,7 @@ including empty ones; column names and order must match the supported local
 schema. A future or incompatible version is rejected rather than partially
 restored. The reader and writer limit files to 32 MiB.
 
-The table allowlist in `pkg/storage/sqlite/config_backup.go` includes native and
+The table allowlist in `pkg/db/sqlite/config_backup.go` includes native and
 legacy configuration, Android preferences, nodes, publish settings, DNS, inbounds,
 routing rules/lists/registries and backup settings. Only the selected TCP/UDP node
 IDs are exported from metadata. Runtime counters, traffic/history, fake IP data,
@@ -71,7 +71,7 @@ reachability of the default nodes to the probe targets, not all tagged routes.
 
 Validation:
 
-- `go test ./cmd/android ./pkg/storage/sqlite ./pkg/statistics`
+- `go test ./cmd/android ./pkg/db/sqlite ./pkg/statistics`
 - Build the matching JNI AAR with `make yuhaiin_android_aar` before Android Gradle.
 - Android `BackupStatusTest` exercises real JNI/file-provider export, preview,
   atomic restore through an already-open preference handle, running-core import

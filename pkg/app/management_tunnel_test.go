@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 // Use the actual app registrations and outer identity middleware: a Tunnel

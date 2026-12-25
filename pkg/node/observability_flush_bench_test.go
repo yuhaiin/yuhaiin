@@ -7,7 +7,7 @@ import (
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 // BenchmarkNodeObserverFlush measures one periodic flush with 200 nodes that

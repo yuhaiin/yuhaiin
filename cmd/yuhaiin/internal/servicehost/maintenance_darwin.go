@@ -20,7 +20,7 @@ import (
 	"time"
 	"uuid"
 
-	backupapp "github.com/Asutorufa/yuhaiin/pkg/app/backup"
+	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicfile"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"

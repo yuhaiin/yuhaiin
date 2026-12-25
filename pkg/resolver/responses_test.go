@@ -14,9 +14,9 @@ import (
 
 	"codeberg.org/miekg/dns"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/response"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 

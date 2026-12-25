@@ -12,10 +12,10 @@ import (
 
 	"codeberg.org/miekg/dns"
 	contractdnshistory "github.com/Asutorufa/yuhaiin/pkg/contract/dnshistory"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 func newTestDNSHistory(t *testing.T) *statistics.DNSHistory {

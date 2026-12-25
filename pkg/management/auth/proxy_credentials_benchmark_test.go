@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func BenchmarkProxyCredentialVerification(b *testing.B) {

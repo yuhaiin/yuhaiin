@@ -21,11 +21,11 @@ import (
 	gatewaycontract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	inboundcontract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	routecontract "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 

@@ -16,7 +16,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/servicehost"
 	"github.com/Asutorufa/yuhaiin/internal/version"
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"

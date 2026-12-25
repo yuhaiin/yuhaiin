@@ -3,7 +3,7 @@ package inbound
 import (
 	"io"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/localwrap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/localwrap"
 )
 
 // StartLocalWrap connects a CLI-only endpoint to normal routing, DNS and policy.

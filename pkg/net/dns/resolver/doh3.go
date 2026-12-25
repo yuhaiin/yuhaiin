@@ -45,7 +45,7 @@ func NewDoH3(config Config) (Transport, error) {
 				return nil, err
 			}
 
-			c := &DOQBufferWrapConn{direct.NewBufferPacketConn(conn), fmt.Sprint(doqIgGenerate.Generate())}
+			c := &DOQBufferWrapConn{direct.NewBufferPacketConn(conn), fmt.Sprint(doqConnID.Add(1))}
 			return quic.Dial(ctx, c, ad, tlsCfg, cfg)
 		},
 		TLSClientConfig: tlsConfig,

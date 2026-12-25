@@ -103,14 +103,14 @@ process environment. Install IANA zoneinfo data (usually `tzdata`) to support
 regional time zones and daylight saving transitions.
 
 Run `yuhaiin wrap -socket /your/socket.sock -- <program> [args...]` when using
-a nondefault socket path. See [the design notes](research-cli-netns-wrap.md)
+a nondefault socket path. See [the design notes](archive/research-cli-netns-wrap.md)
 for sources and alternatives.
 
 ## Validation and benchmarks
 
 ```sh
-go test -race -count=1 ./pkg/net/proxy/localwrap ./pkg/net/proxy/processnet ./pkg/net/proxy/sshserver ./pkg/inbound ./cmd/yuhaiin
-go test -run '^$' -bench 'Benchmark(LaunchProtocol|LocalCommand)$' -benchmem -count=3 ./pkg/net/proxy/localwrap
+go test -race -count=1 ./pkg/net/localwrap ./pkg/net/processnet ./pkg/net/proxy/sshserver ./pkg/inbound ./cmd/yuhaiin
+go test -run '^$' -bench 'Benchmark(LaunchProtocol|LocalCommand)$' -benchmem -count=3 ./pkg/net/localwrap
 ```
 
 Privileged integration exercises real client credential dropping, namespace
@@ -118,7 +118,7 @@ inheritance, IPv4/IPv6 TCP and UDP, namespace-scoped process lookup, DNS over
 UDP/TCP, libc `getent`, signal forwarding, detached descendants and shutdown:
 
 ```sh
-go test -c -o /tmp/yuhaiin-wrap.test ./pkg/net/proxy/localwrap
+go test -c -o /tmp/yuhaiin-wrap.test ./pkg/net/localwrap
 sudo mkdir -p /sys/fs/cgroup/yuhaiin-wrap-test
 sudo YUH_WRAP_INTEGRATION=1 YUH_WRAP_CGROUP_ROOT=/sys/fs/cgroup/yuhaiin-wrap-test \
   /tmp/yuhaiin-wrap.test -test.v -test.timeout=120s -test.run '^TestLocalWrap.*Integration$'

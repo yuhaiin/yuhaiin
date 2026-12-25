@@ -48,7 +48,7 @@ def main():
         executable, test = Path(tmp, 'yuhaiin'), Path(tmp, 'drill.test')
         environment = dict(os.environ, CGO_ENABLED='0')
         run(['go', 'build', '-o', str(executable), './cmd/yuhaiin'], env=environment)
-        run(['go', 'run', './cmd/update-metadata', '-binary', str(executable),
+        run(['go', 'run', './tools/update-metadata', '-binary', str(executable),
              '-os', 'linux', '-arch', 'amd64'], env=environment)
         catalog = json.loads(Path(str(executable) + '.update.json').read_text())
         next_schema = catalog['schemas']['configuration'][-1]['version'] + 1
@@ -56,7 +56,7 @@ def main():
         # Build real future-schema executables and their matching descriptors.
         # Go overlays keep fault injection out of all production source files.
         fixtures = []
-        migration_path = root / 'pkg/storage/sqlite/migrations.go'
+        migration_path = root / 'pkg/db/sqlite/migrations.go'
         migrated = migration_path.read_text().rsplit('\n}', 1)[0] + (
             '\n{Version: ' + str(next_schema) + ', Name: "protected_update_drill", '
             'Statements: []string{`INSERT INTO metadata(key,value) '
@@ -75,7 +75,7 @@ def main():
             overlay.write_text(json.dumps({'Replace': replacements}))
             binary = Path(tmp, fixture_name)
             run(['go', 'build', '-overlay', str(overlay), '-o', str(binary), './cmd/yuhaiin'], env=environment)
-            run(['go', 'run', '-overlay', str(overlay), './cmd/update-metadata',
+            run(['go', 'run', '-overlay', str(overlay), './tools/update-metadata',
                  '-binary', str(binary), '-os', 'linux', '-arch', 'amd64'], env=environment)
             fixtures.extend([binary, Path(str(binary) + '.update.json')])
         user_args = []

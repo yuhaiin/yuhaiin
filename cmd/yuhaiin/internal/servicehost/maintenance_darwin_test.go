@@ -21,11 +21,11 @@ import (
 	"uuid"
 
 	"filippo.io/age"
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 

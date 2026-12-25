@@ -19,9 +19,9 @@ import (
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/startuphealth"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	inboundcontract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )

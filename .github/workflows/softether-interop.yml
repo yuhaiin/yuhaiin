@@ -3,15 +3,15 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "go.mod"
-      - "go.sum"
-      - ".github/actions/setup-go/**"
       - "pkg/net/netapi/**"
       - "pkg/net/proxy/internal/testutil/**"
       - "pkg/net/proxy/wireguard/**"
       - "pkg/net/proxy/tun/lightweight/**"
       - "pkg/net/proxy/softether/**"
       - ".github/workflows/softether-interop.yml"
+      - '!**.md'
+  schedule:
+    - cron: '19 5 * * 0'
   workflow_dispatch:
 
 # Drop superseded automatic checks; preserve explicitly dispatched runs.

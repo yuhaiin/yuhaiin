@@ -121,8 +121,8 @@ three samples of 500 ms per case, using the same deterministic transport:
 | SelectorNewFlow/weighted/udp | 590.40 | 573.40 | 344 / 9 |
 | ObservedPacketSend | 9.10 | 4.28 | 0 / 0 |
 
-[Parent output](benchmarks/data/selector-2026-10-26/policy-baseline.txt) and
-[current output](benchmarks/data/selector-2026-10-26/policy-current.txt) include
+[Parent output](archive/benchmarks/selector-2026-10-26/policy-baseline.txt) and
+[current output](archive/benchmarks/selector-2026-10-26/policy-current.txt) include
 repetitions and allocation counts. Ordinary UDP sends remain allocation-free.
 The policy adapters are installed only for measurement traffic. These are CPU
 overhead measurements, not physical link throughput.
@@ -180,8 +180,8 @@ median of three 300 ms samples compared with consolidated parent `56892747`:
 | NativeSelectionAvailability/1000 | n/a | 32837.00 | 9368 / 11 |
 | ObservedPacketSend | 4.29 | 4.02 | 0 / 0 |
 
-[Parent output](benchmarks/data/selector-2026-10-26/native-parent.txt) and
-[current output](benchmarks/data/selector-2026-10-26/native-current.txt) retain all
+[Parent output](archive/benchmarks/selector-2026-10-26/native-parent.txt) and
+[current output](archive/benchmarks/selector-2026-10-26/native-current.txt) retain all
 repetitions. Native availability measures one scan of 100/1,000 cached session
 providers, with 10% unavailable; that work runs during snapshot compilation,
 not per connection or packet. The flow/send cases use deterministic transports

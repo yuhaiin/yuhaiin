@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestSystemNetworkStoreRoundTripAndRestart(t *testing.T) {

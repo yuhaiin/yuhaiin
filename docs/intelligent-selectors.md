@@ -322,11 +322,11 @@ compression/redirect rejection, time/byte truncation, and durable daily budgets.
 Run:
 
 ```sh
-go test -race ./pkg/node ./pkg/store ./pkg/net/latency ./pkg/httpapi ./pkg/storage/sqlite
+go test -race ./pkg/node ./pkg/store ./pkg/net/latency ./pkg/httpapi ./pkg/db/sqlite
 go test ./pkg/node -run '^$' -bench BenchmarkSelector -benchmem -benchtime=300ms -count=2
 ```
 
-See [measured results](benchmarks/data/selector-2026-10-25/ranking-and-target.txt).
+See [measured results](archive/benchmarks/selector-2026-10-25/ranking-and-target.txt).
 These are Go selection microbenchmarks, not real-link throughput or TCP/VPN
 handshake measurements. On the recorded Ryzen 5 5600G run, ranking 1,000
 candidates took roughly 0.1–0.14 ms depending on strategy. Target resolution
@@ -450,7 +450,7 @@ jobs, the sixteen-worker hard limit, cancellation/replacement, deduplication,
 independent group limits, deadlines and failure cooldowns without live Internet.
 Local listeners verify actual candidate transport and evidence separation.
 
-[Scheduler reconfiguration measurements](benchmarks/data/selector-2026-10-25/probe-scheduler.txt)
+[Scheduler reconfiguration measurements](archive/benchmarks/selector-2026-10-25/probe-scheduler.txt)
 showed roughly 13–14 microseconds for 100 unchanged jobs and 135–140 microseconds
 for 1,000 jobs, with five owned goroutines (four workers and one coordinator)
 in both cases. This is queue reconfiguration cost, outside the forwarding path.
@@ -559,8 +559,8 @@ than physical network latency.
 | failover | 865.5 | 548.2 | 328 / 8 | 344 / 9 |
 | weighted | 909.0 | 587.3 | 328 / 8 | 344 / 9 |
 
-[Raw new-flow and cached-proxy results](benchmarks/data/selector-2026-10-25/circuit-new-flow.txt)
-and [ranking/target/loopback results](benchmarks/data/selector-2026-10-25/circuit-ranking-and-loopback.txt)
+[Raw new-flow and cached-proxy results](archive/benchmarks/selector-2026-10-25/circuit-new-flow.txt)
+and [ranking/target/loopback results](archive/benchmarks/selector-2026-10-25/circuit-ranking-and-loopback.txt)
 include allocations and repeated samples. Loopback TCP varied from roughly
 73 microseconds to 1.1 milliseconds across repetitions; kernel scheduling and
 socket churn dominate that run, so it is not evidence of a stable mode-to-mode
@@ -579,7 +579,7 @@ schema 19 is required.
 
 ## Upload resource measurements
 
-Raw results: `docs/benchmarks/data/upload-measurement-2026-10-27/local.txt`.
+Raw results: `docs/archive/benchmarks/upload-measurement-2026-10-27/local.txt`.
 Reproduce with:
 
 ```sh
@@ -645,7 +645,7 @@ statistics/native status. EN/JA/KO unit and real-browser fixtures cover both old
 servers with absent fields and separate observed/active metrics at 1440/360/320 px.
 
 Raw resource results:
-`docs/benchmarks/data/passive-window-2026-10-28/local.txt`. Reproduce with:
+`docs/archive/benchmarks/passive-window-2026-10-28/local.txt`. Reproduce with:
 
 ```sh
 go test ./pkg/node -run '^$' \
@@ -690,7 +690,7 @@ UDP sends retain 0 B/op and 0 allocations. Ranking is snapshot work, separate
 from these connection/packet paths. These measurements compare configurations
 of this implementation, not before/after commits, maximum-history workloads,
 peak process resources, physical VPN speed or remote latency. Commands and
-[raw output](benchmarks/data/preferred-recovery-2026-10-28/local.txt) are retained.
+[raw output](archive/benchmarks/preferred-recovery-2026-10-28/local.txt) are retained.
 
 
 ## Runtime heap and lifecycle qualification
@@ -753,9 +753,9 @@ not prove zero process memory retention. Forwarding allocation counts remain
 admission, 272 B/5 and 288 B/6 for automatic failover/weighted admission, and zero
 for observed UDP sends. Timing and full logs are retained.
 
-[Before](benchmarks/data/selector-resources-2026-10-28/before.txt),
-[after and shared Selectors](benchmarks/data/selector-resources-2026-10-28/after.txt)
-and [forwarding](benchmarks/data/selector-resources-2026-10-28/forwarding.txt)
+[Before](archive/benchmarks/selector-resources-2026-10-28/before.txt),
+[after and shared Selectors](archive/benchmarks/selector-resources-2026-10-28/after.txt)
+and [forwarding](archive/benchmarks/selector-resources-2026-10-28/forwarding.txt)
 outputs retain fixture provenance. The before/after single-Selector comparison
 uses the same fixture; the 10-Selector cases have no measured pre-change baseline.
 These are Go heap/goroutine and cumulative-allocation measurements of an
@@ -830,9 +830,9 @@ go test ./pkg/node -run '^$' \
 go test ./pkg/node -run '^$' -bench '^BenchmarkSelectorRuntimeResources$' -benchmem -benchtime=1x -count=1
 ```
 
-[Ranking/packet](benchmarks/data/selector-qualification-2026-10-28/ranking.txt),
-[admission](benchmarks/data/selector-qualification-2026-10-28/admission.txt),
-[resource recheck](benchmarks/data/selector-qualification-2026-10-28/resources.txt).
+[Ranking/packet](archive/benchmarks/selector-qualification-2026-10-28/ranking.txt),
+[admission](archive/benchmarks/selector-qualification-2026-10-28/admission.txt),
+[resource recheck](archive/benchmarks/selector-qualification-2026-10-28/resources.txt).
 
 ### Snapshot allocation after preallocation and scratch reuse
 
@@ -864,9 +864,9 @@ throughput or a production capacity guarantee. All cases still used four extra
 runtime goroutines and returned to baseline after Close. Separate three-run
 new-flow checks measured manual/failover TCP medians of 692/864 ns and UDP of
 448/558 ns, with the same allocation counts as the preceding qualification.
-[Before](benchmarks/data/selector-preallocation-2026-10-28/before.txt),
-[after preallocation](benchmarks/data/selector-preallocation-2026-10-28/resources.txt),
-[after scratch reuse](benchmarks/data/selector-scratch-2026-10-28/resources.txt), and
-[new-flow results](benchmarks/data/selector-preallocation-2026-10-28/admission.txt)
+[Before](archive/benchmarks/selector-preallocation-2026-10-28/before.txt),
+[after preallocation](archive/benchmarks/selector-preallocation-2026-10-28/resources.txt),
+[after scratch reuse](archive/benchmarks/selector-scratch-2026-10-28/resources.txt), and
+[new-flow results](archive/benchmarks/selector-preallocation-2026-10-28/admission.txt)
 contain the complete output and are reproducible using the commands above and
 `go test ./pkg/node -run '^$' -bench '^BenchmarkSelectorNewFlow$' -benchmem -benchtime=300ms -count=3`.

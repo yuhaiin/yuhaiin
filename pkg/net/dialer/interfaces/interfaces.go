@@ -598,7 +598,7 @@ func DefaultRouter() *cidr.Cidr[string] {
 	rs, err := routes()
 	if err != nil {
 		log.Error("get default router failed", "err", err)
-		return cidr.NewTrie[string]()
+		return cidr.NewCidr[string]()
 	}
 
 	trie := rs.ToTrie()

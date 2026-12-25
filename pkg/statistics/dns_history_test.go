@@ -13,8 +13,8 @@ import (
 
 	"codeberg.org/miekg/dns"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/dnshistory"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 func openDNSHistory(t *testing.T, options DNSHistoryOptions) (*DNSHistory, *storagesqlite.Store) {

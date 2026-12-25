@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestStateDBRequiresInitialization(t *testing.T) {

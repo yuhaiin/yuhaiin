@@ -120,7 +120,7 @@ The usque comparison added the datagram-only H2 behavior and restored default QU
 
 The send queue reserves 16 bytes of packet headroom, allowing CONNECT-IP to prepend its context/capsule header without an extra payload copy/allocation. Bounds, IPv4 options/checksum, IPv6 hop limit and the insufficient-headroom fallback are covered by regressions. QUIC and HTTP/2 still perform their own transport copies; this is not an end-to-end zero-copy claim.
 
-Apple M4 / Go 1.27.2, `-cpu=1 -count=5 -benchtime=500ms`: a 1200-byte encoding fixture measured median **133.0 ns, 1280 B and 1 allocation** with the copying API versus **23.73 ns, 0 B and 0 allocations** with headroom. This excludes encryption, sockets and live Cloudflare endpoints. [Raw samples](benchmarks/data/native-hy2-masque-2026-10-18/masque-headroom-after.txt).
+Apple M4 / Go 1.27.2, `-cpu=1 -count=5 -benchtime=500ms`: a 1200-byte encoding fixture measured median **133.0 ns, 1280 B and 1 allocation** with the copying API versus **23.73 ns, 0 B and 0 allocations** with headroom. This excludes encryption, sockets and live Cloudflare endpoints. [Raw samples](archive/benchmarks/native-hy2-masque-2026-10-18/masque-headroom-after.txt).
 
 ## Development
 

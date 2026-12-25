@@ -1,10 +1,15 @@
 name: Lint and Fix
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'assets/**'
+  schedule:
+    - cron: '37 4 * * 6'
+  workflow_dispatch:
 
 # Cancel stale checks after newer commits arrive.
 concurrency:
@@ -17,24 +22,14 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
         with:
-          cache-scope: golangci-lint
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v10.0.0
-        with:
-          version: v2.16.0
-          args: --timeout=5m
-
-  go-fix:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-go
-        with:
-          cache-scope: go-fix
+          cache-scope: lint
+          save-on-schedule: 'true'
+      # Later checks still run after a failure, so one run reports everything.
       - name: gofmt check
         run: |
           unformatted="$(git ls-files -z -- '*.go' | xargs -0 gofmt -l)"
@@ -42,11 +37,20 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
-      - name: go fix check
-        run: |
-          go fix ./...
-          git diff --exit-code
       - name: Check workflows and build scripts
+        if: ${{ !cancelled() }}
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           shellcheck scripts/build/*.sh scripts/ci/*.sh
+      - name: golangci-lint
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16.0
+          args: --timeout=5m
+      # Last, because it rewrites the checkout.
+      - name: go fix check
+        if: ${{ !cancelled() }}
+        run: |
+          go fix ./...
+          git diff --exit-code

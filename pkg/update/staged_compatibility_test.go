@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
 )
 

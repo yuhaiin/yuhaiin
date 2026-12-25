@@ -50,7 +50,7 @@ podman info >/dev/null 2>&1 || { echo "podman is not usable here" >&2; exit 2; }
 log "build Cores ($BASE_REF -> working tree)"
 mkdir -p "$WORK/base"
 git -C "$ROOT" archive "$BASE_REF" | tar -x -C "$WORK/base" || { echo "cannot read $BASE_REF" >&2; exit 2; }
-TAGS="$(cd "$ROOT" && go run ./cmd/buildtags/...),stdlibjson,fts5" || { echo "cannot compute build tags" >&2; exit 1; }
+TAGS="$(cd "$ROOT" && go run ./tools/buildtags/...),stdlibjson,fts5" || { echo "cannot compute build tags" >&2; exit 1; }
 build() { (cd "$1" && CGO_ENABLED=0 GOOS=linux go build -trimpath -tags="$TAGS" -o "$2" ./cmd/yuhaiin); }
 build "$WORK/base" "$WORK/yuhaiin-old" && build "$ROOT" "$WORK/yuhaiin-new" || { echo "build failed" >&2; exit 1; }
 

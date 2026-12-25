@@ -353,7 +353,7 @@ func TlsAutoConfigMulti(cas []*cert.Ca, nextProto []string, servername []string,
 				return nil, fmt.Errorf("tls server name is empty")
 			}
 
-			sc, ok := store.SearchString(chi.ServerName)
+			sc, ok := store.Lookup(chi.ServerName)
 			if !ok {
 				return nil, fmt.Errorf("tls server name not found")
 			}

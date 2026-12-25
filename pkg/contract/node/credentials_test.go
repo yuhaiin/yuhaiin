@@ -1,7 +1,7 @@
 package node
 
 import (
-	"github.com/Asutorufa/yuhaiin/pkg/credential"
+	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 	"testing"
 )
 

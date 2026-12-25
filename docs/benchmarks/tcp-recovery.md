@@ -3,7 +3,7 @@
 Measurement date: **2026-11-03**. These measurements compare `classic` with
 `rack-tlp` on the same working tree. Raw samples, medians, Go-source SHA-256,
 base revision and environment are retained in
-[data/tcp-recovery-2026-11-03](data/tcp-recovery-2026-11-03/metadata.json).
+[data/tcp-recovery-2026-11-03](../archive/benchmarks/tcp-recovery-2026-11-03/metadata.json).
 
 ## Environment and scope
 
@@ -29,7 +29,7 @@ latency distribution or a promise about arbitrary paths.
 | classic | 1000ms |
 | rack-tlp | 220ms |
 
-[Raw virtual-time test](data/tcp-recovery-2026-11-03/tail-latency.txt).
+[Raw virtual-time test](../archive/benchmarks/tcp-recovery-2026-11-03/tail-latency.txt).
 
 ## Independent Linux TCP throughput
 
@@ -49,8 +49,8 @@ Both modes reported zero rounded allocations per operation in this workload.
 | BBR | upload | 401.79 | 401.47 | -0.1% |
 | BBR | download | 375.54 | 391.65 | +4.3% |
 
-[Classic raw samples](data/tcp-recovery-2026-11-03/kernel-classic.txt) and
-[RACK-TLP raw samples](data/tcp-recovery-2026-11-03/kernel-rack-tlp.txt).
+[Classic raw samples](../archive/benchmarks/tcp-recovery-2026-11-03/kernel-classic.txt) and
+[RACK-TLP raw samples](../archive/benchmarks/tcp-recovery-2026-11-03/kernel-rack-tlp.txt).
 
 ## Detector CPU cost
 
@@ -67,7 +67,7 @@ does not imply negligible CPU cost on large bandwidth-delay-product paths.
 | 256 | 37.49 | 6006.00 | 0 / 0 |
 | 4096 | 37.52 | 95372.00 | 0 / 0 |
 
-[Raw detector samples](data/tcp-recovery-2026-11-03/detector.txt).
+[Raw detector samples](../archive/benchmarks/tcp-recovery-2026-11-03/detector.txt).
 
 ## Impaired gVisor peer
 
@@ -91,8 +91,8 @@ records before interpreting throughput differences.
 | rtt50ms-loss0.1pct | CUBIC | 0.15 | 0.59 | 507.68 / 302.61 |
 | rtt50ms-loss0.1pct | BBR | 0.66 | 0.64 | 178.63 / 177.32 |
 
-[Raw impaired samples](data/tcp-recovery-2026-11-03/impaired.txt) and
-[all samples and computed medians](data/tcp-recovery-2026-11-03/summary.json).
+[Raw impaired samples](../archive/benchmarks/tcp-recovery-2026-11-03/impaired.txt) and
+[all samples and computed medians](../archive/benchmarks/tcp-recovery-2026-11-03/summary.json).
 
 ## Correctness coverage
 

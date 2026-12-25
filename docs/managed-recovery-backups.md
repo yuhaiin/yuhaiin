@@ -192,7 +192,7 @@ On Linux/amd64, Go 1.27.3, Ryzen 5 5600G, median 100/1,000-record reads take
 about 0.34/3.20 ms and cumulatively allocate 187 kB/2.03 MB. Database fixture
 population is excluded; there is no equivalent parent history operation. These
 are warm local SQLite control-plane measurements, not transfer memory, peak RSS,
-forwarding latency or restore performance. [Raw data](benchmarks/data/recovery-2026-10-26/history.txt)
+forwarding latency or restore performance. [Raw data](archive/benchmarks/recovery-2026-10-26/history.txt)
 is retained. Existing streaming archive/transfer resource measurements remain
 scoped to their recorded fixtures and revisions.
 
@@ -318,7 +318,7 @@ On Linux/amd64, Go 1.27.3, Ryzen 5 5600G, median 1/16/64 MiB operations take
 This is local file staging including SQLite and cleanup. It excludes HTTPS,
 archive authentication and source-fixture allocation, and does not measure peak
 RSS or WAN throughput. The parent has no equivalent import operation.
-[Raw results](benchmarks/data/recovery-2026-10-27/import-staging.txt) are retained;
+[Raw results](archive/benchmarks/recovery-2026-10-27/import-staging.txt) are retained;
 the benchmark is also run by the existing reliability workflow.
 
 The Web import publisher and retrieval owner use the same native durability
@@ -452,7 +452,7 @@ authentication and actual original/clone service restoration.
 Run the loopback resource benchmark with:
 
 ```sh
-go test ./pkg/app/backup -run '^$' -bench '^BenchmarkRecoveryArchiveRetrieval$' \
+go test ./pkg/backup -run '^$' -bench '^BenchmarkRecoveryArchiveRetrieval$' \
   -benchmem -benchtime=300ms -count=2
 ```
 
@@ -462,7 +462,7 @@ and 704–728 allocations/operation. Both sizes include client creation, S3 sign
 disk writes, hashing and synchronized publication. The immutable HTTP fixture is
 allocated before measurement; B/op is not peak RSS. There is no equivalent parent
 operation for a before/after comparison, and these are local filesystem/loopback
-results, not a WAN speed claim. [Raw results](benchmarks/data/s3-retrieval-2026-10-27/retrieval.txt).
+results, not a WAN speed claim. [Raw results](archive/benchmarks/s3-retrieval-2026-10-27/retrieval.txt).
 
 ## Local rollback-copy retention
 
@@ -522,11 +522,11 @@ payload reads or deletion. It is not a large-backup deletion/downtime benchmark.
 There is no preceding implementation to compare. Reproduce with:
 
 ```sh
-go test ./pkg/app/backup/recovery -run '^$' \
+go test ./pkg/backup/recovery -run '^$' \
   -bench '^BenchmarkPointRetentionPlan$' -benchmem -benchtime=200ms -count=3
 ```
 
-[Raw measurement](benchmarks/data/local-point-retention-2026-10-28/local.txt).
+[Raw measurement](archive/benchmarks/local-point-retention-2026-10-28/local.txt).
 
 ## Capture space and real maintenance measurements
 
@@ -591,7 +591,7 @@ The ordinary/full run also exercises actual 24→25 update migration, failed
 readiness after migration, helper SIGKILL and explicit paired CLI recovery.
 CI runs the full drill with the 256 MiB resource case. `--recovery-only` omits
 repeating the independent update scenarios while profiling sizes.
-[Raw measurements and exact scope](benchmarks/data/recovery-2026-10-28/maintenance.json).
+[Raw measurements and exact scope](archive/benchmarks/recovery-2026-10-28/maintenance.json).
 
 ### Capture failures and recovery obligations
 

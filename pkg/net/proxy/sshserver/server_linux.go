@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
+	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/yuhaiin/sessionnet"
 	gossh "golang.org/x/crypto/ssh"

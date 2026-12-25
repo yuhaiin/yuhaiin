@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
+	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 )
 
 const hostLoopbackHelperEnv = "YUH_SSH_HOST_LOOPBACK_PROBES"

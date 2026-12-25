@@ -3,8 +3,8 @@ package resolver
 import (
 	"errors"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"path/filepath"
 	"strings"
