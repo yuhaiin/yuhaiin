@@ -25,7 +25,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/unit"
 )
 
 var savepath string
@@ -493,11 +492,17 @@ func (a *App) Stop() error {
 
 func (a *App) Running() bool { return a.started.Load() }
 
-var emptyRate = fmt.Sprintf("%.2f %v", 0.00, unit.B)
+var byteUnits = [...]string{"B", "KB", "MB", "GB", "TB", "PB"}
+
+var emptyRate = fmt.Sprintf("%.2f %v", 0.00, byteUnits[0])
 
 func reduceUnit(v uint64) string {
-	x, unit := unit.ReducedUnit(float64(v))
-	return fmt.Sprintf("%.2f %v", x, unit)
+	x, unit := float64(v), 0
+	for x >= 1024 && unit < len(byteUnits)-1 {
+		x /= 1024
+		unit++
+	}
+	return fmt.Sprintf("%.2f %s", x, byteUnits[unit])
 }
 
 func flowString(download, upload, ur, dr string) string {

@@ -18,8 +18,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/slice"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
 
@@ -49,7 +47,7 @@ type Connections struct {
 	// Live-only sidecar: template pointers only; never pins leaf history arrays.
 	traceStore syncmap.SyncMap[uint64, []*contractconnection.MatchTraceTemplate]
 
-	idSeed            id.IDGenerator
+	idSeed            atomic.Uint64
 	openedConnections atomic.Uint64
 	failedConnections atomic.Uint64
 }
@@ -112,19 +110,25 @@ func NewSQLiteConnStore(path string, dialer netapi.Proxy) *Connections {
 
 func (c *Connections) allInfos() []contractconnection.Connection {
 	if store, ok := c.infoStore.(*sqliteInfoStore); ok {
-		ids := slice.CollectTo(c.connStore.RangeValues, func(x connection) uint64 { return x.ID() })
+		ids := []uint64{}
+		for x := range c.connStore.RangeValues {
+			ids = append(ids, x.ID())
+		}
 		if c.persistence != nil {
 			return c.persistence.loadMany(ids, store.loadMany)
 		}
 		return store.loadMany(ids)
 	}
-	return slice.CollectTo(c.connStore.RangeValues, func(x connection) contractconnection.Connection {
+
+	infos := []contractconnection.Connection{}
+	for x := range c.connStore.RangeValues {
 		info, ok := c.infoStore.Load(x.ID())
 		if !ok {
-			return contractconnection.Connection{ID: formatUint64(x.ID())}
+			info = contractconnection.Connection{ID: formatUint64(x.ID())}
 		}
-		return info
-	})
+		infos = append(infos, info)
+	}
+	return infos
 }
 
 func (c *Connections) Notify(s eventStream) error {
@@ -315,7 +319,7 @@ func (c *Connections) PacketConnWithProxy(ctx context.Context, addr netapi.Addre
 		return nil, err
 	}
 
-	id := c.idSeed.Generate()
+	id := c.idSeed.Add(1)
 	info := c.getConnection(ctx, con, addr, id)
 	counter := newCounter(c.Cache, c.telemetry.Register(c.telemetryConnection(ctx, info)))
 	counter.usage = c.userUsage.register(info, counter, trafficIdentityContext(ctx))
@@ -343,7 +347,7 @@ func (c *Connections) Ping(ctx context.Context, addr netapi.Address) (uint64, er
 		return 0, err
 	}
 
-	conn := c.getConnection(ctx, nil, addr, c.idSeed.Generate())
+	conn := c.getConnection(ctx, nil, addr, c.idSeed.Add(1))
 	conn.Network.ConnType = "ip"
 	conn.Network.UnderlyingType = "ip"
 
@@ -523,7 +527,7 @@ func (c *Connections) ConnWithProxy(ctx context.Context, addr netapi.Address, pr
 		return nil, err
 	}
 
-	id := c.idSeed.Generate()
+	id := c.idSeed.Add(1)
 	info := c.getConnection(ctx, con, addr, id)
 	counter := newCounter(c.Cache, c.telemetry.Register(c.telemetryConnection(ctx, info)))
 	counter.usage = c.userUsage.register(info, counter, trafficIdentityContext(ctx))
