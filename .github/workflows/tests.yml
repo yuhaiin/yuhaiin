@@ -7,6 +7,7 @@ on:
       - '**.go'
       - 'pkg/**'
       - 'cmd/**'
+      - 'tools/**'
       - 'internal/**'
       - go.mod
       - go.sum
@@ -19,6 +20,7 @@ on:
       - '**.go'
       - 'pkg/**'
       - 'cmd/**'
+      - 'tools/**'
       - 'internal/**'
       - go.mod
       - go.sum
@@ -74,7 +76,7 @@ jobs:
           - group: application
             packages: >-
               ./pkg/node ./pkg/net/latency ./cmd/speed-test-server
-              ./pkg/s3 ./pkg/frontend ./pkg/update/... ./cmd/update-metadata
+              ./pkg/s3 ./pkg/frontend ./pkg/update/... ./tools/update-metadata
               ./pkg/management/auth ./cmd/android ./cmd/yuhaiin/...
               ./pkg/utils/lockfile ./pkg/app ./pkg/app/backup/...
     steps:
@@ -112,8 +114,8 @@ jobs:
           cache-scope: release-configuration-tests
       - name: Check release feature tags and native lightweight stack
         run: |
-          go test ./cmd/buildtags
-          tags="$(go run ./cmd/buildtags/...)"
+          go test ./tools/buildtags
+          tags="$(go run ./tools/buildtags/...)"
           if [[ ",$tags," == *",ts_omit_dns,"* || ",$tags," == *",ts_omit_netstack,"* ]]; then
             echo "tsnet build disables required DNS or netstack feature" >&2
             exit 1

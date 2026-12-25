@@ -179,7 +179,7 @@ might interpret an unknown flag as an ordinary server start. The tool can be run
 manually after building the correctly named asset:
 
 ```sh
-go run ./cmd/update-metadata -binary /artifacts/yuhaiin-linux-amd64 \
+go run ./tools/update-metadata -binary /artifacts/yuhaiin-linux-amd64 \
   -os linux -arch amd64
 ```
 

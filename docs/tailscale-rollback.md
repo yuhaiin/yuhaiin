@@ -48,9 +48,9 @@ The old and new state files must not be concurrently opened by two runtimes.
 ## Validation / release gate
 
 ```sh
-go test ./cmd/buildtags ./pkg/net/proxy/tailscale/...
+go test ./tools/buildtags ./pkg/net/proxy/tailscale/...
 go test -count=1 -run 'TestLocalTailnet' ./pkg/net/proxy/tailscale
-tags="$(go run ./cmd/buildtags/...)"
+tags="$(go run ./tools/buildtags/...)"
 go test -count=1 -tags="$tags" -run 'Test(DNSPacket.*|TailscaleDNSManagerMissing|UnavailableTailscaleDialer)$' ./pkg/net/proxy/tailscale
 go build -tags="$tags" ./cmd/yuhaiin
 ```

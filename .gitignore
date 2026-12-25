@@ -8,8 +8,8 @@
 /internal/http/out
 /internal/statics/bypass.conf
 /internal/statics/bypass.gz
-/cmd/socat/socat
-/cmd/benchmark/benchmark
+/tools/debug/socat/socat
+/tools/debug/benchmark/benchmark
 /copy_front.sh
 /output
 /cmd/nat_test
