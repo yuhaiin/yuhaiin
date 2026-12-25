@@ -56,7 +56,7 @@ func TestRecoveryCLIKeyGenerationAndOfflineVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('archive_fixture','private snapshot fixture')"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('archive_fixture','private snapshot fixture')"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

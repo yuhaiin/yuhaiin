@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
@@ -19,7 +20,7 @@ type value struct {
 	Name     string `json:"name"`
 }
 type fixture struct {
-	db     *sql.DB
+	db     *sqldb.DB
 	j      *configchange.Journal
 	active atomic.Uint64
 }
@@ -31,7 +32,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err = db.DB().ExecContext(t.Context(), `CREATE TABLE example_policy(id INTEGER PRIMARY KEY,revision INTEGER,name TEXT);INSERT INTO example_policy VALUES(1,1,'old')`); err != nil {
+	if _, err = db.DB().Write().ExecContext(t.Context(), `CREATE TABLE example_policy(id INTEGER PRIMARY KEY,revision INTEGER,name TEXT);INSERT INTO example_policy VALUES(1,1,'old')`); err != nil {
 		t.Fatal(err)
 	}
 	return &fixture{db: db.DB(), j: configchange.New(db.DB())}
@@ -81,7 +82,7 @@ func TestStageValidateCommitAtomicHistoryAndActivation(t *testing.T) {
 		t.Fatal("staging activated the policy")
 	}
 	var name string
-	if err = f.db.QueryRowContext(ctx, `SELECT name FROM example_policy`).Scan(&name); err != nil || name != "old" {
+	if err = f.db.Read().QueryRowContext(ctx, `SELECT name FROM example_policy`).Scan(&name); err != nil || name != "old" {
 		t.Fatalf("staging persisted %s: %v", name, err)
 	}
 	if err = f.j.Validate(ctx, staged.ID, f.apply(1, "new")); err != nil {
@@ -103,7 +104,7 @@ func TestJournalFailureRollsBackTargetAndKeepsDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.db.ExecContext(ctx, `CREATE TRIGGER break_history BEFORE UPDATE ON configuration_changes BEGIN SELECT RAISE(FAIL,'history unavailable');END`); err != nil {
+	if _, err = f.db.Write().ExecContext(ctx, `CREATE TRIGGER break_history BEFORE UPDATE ON configuration_changes BEGIN SELECT RAISE(FAIL,'history unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.j.Commit(ctx, staged.ID, f.apply(1, "new")); err == nil {
@@ -114,7 +115,7 @@ func TestJournalFailureRollsBackTargetAndKeepsDraft(t *testing.T) {
 		t.Fatalf("draft=%+v active=%d err=%v", current, f.active.Load(), err)
 	}
 	var revision int
-	if err = f.db.QueryRowContext(ctx, `SELECT revision FROM example_policy`).Scan(&revision); err != nil || revision != 1 {
+	if err = f.db.Read().QueryRowContext(ctx, `SELECT revision FROM example_policy`).Scan(&revision); err != nil || revision != 1 {
 		t.Fatalf("partial target revision=%d err=%v", revision, err)
 	}
 }
@@ -135,7 +136,7 @@ func TestStageConflictAndAuthorizationRevalidation(t *testing.T) {
 		t.Fatalf("stale commit %v", err)
 	}
 	denied := errors.New("authority revoked")
-	ctx = configchange.WithActor(t.Context(), configchange.Actor{ID: "operator", Authorize: func(context.Context, *sql.DB, *sql.Tx, string) error { return denied }})
+	ctx = configchange.WithActor(t.Context(), configchange.Actor{ID: "operator", Authorize: func(context.Context, *sqldb.DB, *sql.Tx, string) error { return denied }})
 	if _, err = f.j.Stage(ctx, "example", "", "", f.apply(2, "denied")); !errors.Is(err, denied) {
 		t.Fatalf("authority: %v", err)
 	}
@@ -154,7 +155,7 @@ func TestBoundsExpiryAndPublicHistoryOmitsPrivatePayloads(t *testing.T) {
 	if _, err := f.j.Stage(ctx, "example", "", "", f.apply(1, "overflow")); !errors.Is(err, configchange.ErrLimit) {
 		t.Fatalf("unbounded stages: %v", err)
 	}
-	if _, err := f.db.ExecContext(ctx, `UPDATE configuration_changes SET expires_at=1`); err != nil {
+	if _, err := f.db.Write().ExecContext(ctx, `UPDATE configuration_changes SET expires_at=1`); err != nil {
 		t.Fatal(err)
 	}
 	for i := range configchange.MaxHistory + 3 {

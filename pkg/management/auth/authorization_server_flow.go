@@ -91,7 +91,7 @@ func (a *AuthorizationServer) StartAuthorization(ctx context.Context, values url
 	if err := singleValues(values, "response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"); err != nil {
 		return authorizationRequest{}, err
 	}
-	client, err := a.client(ctx, a.store.db, values.Get("client_id"))
+	client, err := a.client(ctx, a.store.db.Read(), values.Get("client_id"))
 	if err != nil || client.Disabled {
 		return authorizationRequest{}, oauth.InvalidClient("unknown or disabled client")
 	}
@@ -239,16 +239,16 @@ func (a *AuthorizationServer) Authorization(ctx context.Context, actor Principal
 		return AuthorizationDetails{}, err
 	}
 	var role string
-	if err := a.store.db.QueryRowContext(ctx, `SELECT role FROM management_users WHERE id=? AND disabled=0`, actor.UserID).Scan(&role); err != nil {
+	if err := a.store.db.Read().QueryRowContext(ctx, `SELECT role FROM management_users WHERE id=? AND disabled=0`, actor.UserID).Scan(&role); err != nil {
 		return AuthorizationDetails{}, ErrForbidden
 	}
-	effective, err := effectivePermissions(ctx, a.store.db, actor.UserID, role)
+	effective, err := effectivePermissions(ctx, a.store.db.Read(), actor.UserID, role)
 	if err != nil {
 		return AuthorizationDetails{}, err
 	}
 	previous := map[Permission]bool{}
 	existing := false
-	rows, err := a.store.db.QueryContext(ctx, `SELECT scopes FROM management_oauth_grants WHERE user_id=? AND client_id=? AND resource=? AND revoked=0 AND expires_at>unixepoch()`, actor.UserID, request.Client.ID, request.ResourceURI)
+	rows, err := a.store.db.Read().QueryContext(ctx, `SELECT scopes FROM management_oauth_grants WHERE user_id=? AND client_id=? AND resource=? AND revoked=0 AND expires_at>unixepoch()`, actor.UserID, request.Client.ID, request.ResourceURI)
 	if err != nil {
 		return AuthorizationDetails{}, err
 	}
@@ -289,7 +289,7 @@ func (a *AuthorizationServer) Decide(ctx context.Context, actor Principal, id st
 		}
 		return authorizationResponse(request.RedirectURI, request.Issuer, url.Values{"error": {"access_denied"}, "error_description": {"the user denied the request"}}, request.State), nil
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
@@ -342,7 +342,7 @@ func scopeStrings(scopes []Permission) []string {
 }
 
 func (a *AuthorizationServer) audit(ctx context.Context, event, actor, subject string, details oauthDetails) error {
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -381,9 +381,9 @@ func (a *AuthorizationServer) authenticateClient(ctx context.Context, r *http.Re
 		return OAuthClient{}, oauth.InvalidClient("client authentication is required")
 	}
 	var hash []byte
-	client, err := a.client(ctx, a.store.db, id)
+	client, err := a.client(ctx, a.store.db.Read(), id)
 	if err == nil {
-		err = a.store.db.QueryRowContext(ctx, `SELECT secret_hash FROM management_oauth_clients WHERE id=?`, id).Scan(&hash)
+		err = a.store.db.Read().QueryRowContext(ctx, `SELECT secret_hash FROM management_oauth_clients WHERE id=?`, id).Scan(&hash)
 	}
 	if err != nil || client.Disabled || client.TokenEndpointAuthMethod != method {
 		return OAuthClient{}, oauth.InvalidClient("client authentication failed")
@@ -451,7 +451,7 @@ func (a *AuthorizationServer) exchangeCode(ctx context.Context, settings OAuthSe
 	if !oauth.WellFormedSecret(code, oauth.AuthorizationCodePrefix) {
 		return TokenResponse{}, oauth.InvalidGrant("invalid authorization code")
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -591,7 +591,7 @@ func (a *AuthorizationServer) refresh(ctx context.Context, settings OAuthServerS
 	if !oauth.WellFormedSecret(token, oauth.RefreshTokenPrefix) {
 		return TokenResponse{}, oauth.InvalidGrant("invalid refresh token")
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -725,7 +725,7 @@ func (a *AuthorizationServer) Revoke(ctx context.Context, r *http.Request, form 
 	default:
 		return nil
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

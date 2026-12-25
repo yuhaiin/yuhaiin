@@ -98,7 +98,7 @@ func TestPassiveRateUpdatesDoNotCauseIdleSQLiteWrites(t *testing.T) {
 	}
 	changes := func() int {
 		var count int
-		if err := r.sqlite.DB().QueryRowContext(t.Context(), "SELECT total_changes()").Scan(&count); err != nil {
+		if err := r.sqlite.DB().Read().QueryRowContext(t.Context(), "SELECT total_changes()").Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		return count

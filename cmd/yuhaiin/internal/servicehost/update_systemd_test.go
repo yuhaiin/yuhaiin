@@ -20,6 +20,7 @@ import (
 	"filippo.io/age"
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
@@ -128,9 +129,9 @@ func TestInstalledProtectedUpdate(t *testing.T) {
 			if _, err := db.ExecContext(t.Context(), "PRAGMA busy_timeout=5000"); err != nil {
 				t.Fatal(err)
 			}
-			owner := backupstore.New(db)
+			owner := backupstore.New(sqldb.Single(db))
 			wait(t, "source inputs recorded", func() bool {
-				value, err := backupstore.LoadRecoveryRuntime(t.Context(), db)
+				value, err := backupstore.LoadRecoveryRuntime(t.Context(), sqldb.Single(db))
 				return err == nil && value != nil
 			})
 			key, err := age.GenerateHybridIdentity()

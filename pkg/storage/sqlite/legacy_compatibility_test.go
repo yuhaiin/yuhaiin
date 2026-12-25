@@ -49,20 +49,20 @@ func TestLegacyDriverDatabases(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer store.Close()
-				checkLegacyValues(t, store.DB())
+				checkLegacyValues(t, store.DB().Write())
 				var integrity string
-				if err := store.DB().QueryRowContext(t.Context(), "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+				if err := store.DB().Write().QueryRowContext(t.Context(), "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 					t.Fatalf("integrity: %q, %v", integrity, err)
 				}
 				catalog, err := InspectStoreCatalog(t.Context(), path, kind)
 				if err != nil || len(catalog) == 0 {
 					t.Fatalf("live WAL catalog: %v", err)
 				}
-				if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('native_roundtrip',?)", []byte{1, 0, 2}); err != nil {
+				if _, err := store.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('native_roundtrip',?)", []byte{1, 0, 2}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot := filepath.Join(t.TempDir(), "snapshot.db")
-				if _, err := store.DB().ExecContext(t.Context(), "VACUUM INTO ?", snapshot); err != nil {
+				if _, err := store.DB().Write().ExecContext(t.Context(), "VACUUM INTO ?", snapshot); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := InspectBackupSnapshot(t.Context(), snapshot, kind); err != nil {
@@ -87,9 +87,9 @@ func TestLegacyDriverDatabases(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer reopened.Close()
-				checkLegacyValues(t, reopened.DB())
+				checkLegacyValues(t, reopened.DB().Write())
 				var value []byte
-				if err := reopened.DB().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='native_roundtrip'").Scan(&value); err != nil || !bytes.Equal(value, []byte{1, 0, 2}) {
+				if err := reopened.DB().Read().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='native_roundtrip'").Scan(&value); err != nil || !bytes.Equal(value, []byte{1, 0, 2}) {
 					t.Fatalf("persisted write: %v, %v", value, err)
 				}
 			})

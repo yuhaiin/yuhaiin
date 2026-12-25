@@ -43,7 +43,7 @@ func (f *FakeDNS) ListEntries(ctx context.Context, page, size int, query string)
 	union := `SELECT family, domain, ip FROM fakeip_entries ` + where + ` UNION ALL SELECT family, domain, ip FROM fakeip_entries ` + where
 	second := append([]any{6, ranges[1].String()}, args[2:]...)
 	args = append(args, second...)
-	tx, err := p.db.BeginTx(ctx, nil)
+	tx, err := p.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -98,7 +98,7 @@ func (f *FakeDNS) DeleteEntry(ctx context.Context, entry contractresolver.FakeIP
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	result, err := p.db.ExecContext(ctx, `DELETE FROM fakeip_entries WHERE family = ? AND prefix = ? AND domain = ? AND ip = ?`, p.family, p.key, entry.Domain, ip.AsSlice())
+	result, err := p.db.Write().ExecContext(ctx, `DELETE FROM fakeip_entries WHERE family = ? AND prefix = ? AND domain = ? AND ip = ?`, p.family, p.key, entry.Domain, ip.AsSlice())
 	if err != nil {
 		return contractresolver.FakeIPDeleteResponse{}, err
 	}

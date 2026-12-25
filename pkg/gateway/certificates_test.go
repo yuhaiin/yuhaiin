@@ -100,7 +100,7 @@ func TestManagedGatewayCertificateHotUpdateAndReferenceProtection(t *testing.T) 
 	if err := m.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `DELETE FROM certificate_references WHERE kind='gateway'`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `DELETE FROM certificate_references WHERE kind='gateway'`); err != nil {
 		t.Fatal(err)
 	}
 	m, err = NewManager(t.Context(), store.NewGatewayStore(db.DB()), nil, nil, WithManagedCertificates(controller.TLSConfig))

@@ -143,11 +143,11 @@ func TestConfigurationHistoryFailureAndRevisionConflict(t *testing.T) {
 	desired = role
 	desired.Name = "must roll back"
 	second := parseConfigurationResponse(t, f.request(t, "POST", "/changes", f.proof, stageBody("role", role.ID, "save", desired), 200))
-	if _, err = f.s.db.ExecContext(t.Context(), `CREATE TRIGGER break_configuration_history BEFORE UPDATE ON configuration_changes BEGIN SELECT RAISE(FAIL,'history unavailable');END`); err != nil {
+	if _, err = f.s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER break_configuration_history BEFORE UPDATE ON configuration_changes BEGIN SELECT RAISE(FAIL,'history unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	f.request(t, "POST", "/changes/identity/"+second.ID+"/commit", f.proof, struct{}{}, 500)
-	tx, err := f.s.db.BeginTx(t.Context(), nil)
+	tx, err := f.s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestConfigurationOIDCRevocationAndPrivateHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, err := f.s.db.BeginTx(t.Context(), nil)
+	tx, err := f.s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

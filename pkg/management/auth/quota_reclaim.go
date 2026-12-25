@@ -8,7 +8,7 @@ import (
 )
 
 func (s quotaStore) Reclaim(ctx context.Context, requests []quota.Reclaim) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

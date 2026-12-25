@@ -44,7 +44,7 @@ func (s *Store) Sessions(ctx context.Context, p Principal) ([]Session, error) {
 	if p.CredentialType != "session" {
 		return nil, ErrForbidden
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.created_at,c.expires_at,c.last_seen,c.user_agent,c.remote_addr,c.auth_method
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT c.id,c.created_at,c.expires_at,c.last_seen,c.user_agent,c.remote_addr,c.auth_method
         FROM management_credentials c JOIN management_users u ON u.id=c.user_id
         WHERE c.user_id=? AND c.kind='session' AND c.revoked=0 AND c.generation=u.generation AND u.disabled=0
         AND (c.expires_at=0 OR c.expires_at>?) ORDER BY c.created_at DESC,c.id`, p.UserID, time.Now().Unix())
@@ -68,7 +68,7 @@ func (s *Store) RevokeSession(ctx context.Context, p Principal, id string) error
 	if p.CredentialType != "session" {
 		return ErrForbidden
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

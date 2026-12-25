@@ -201,7 +201,7 @@ func TestPreparationFailureStartupByInstalledExecutable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = db.DB().ExecContext(t.Context(), "INSERT INTO migrate(version,name,applied_at) VALUES (100000,'future_migration',0)")
+		_, err = db.DB().Write().ExecContext(t.Context(), "INSERT INTO migrate(version,name,applied_at) VALUES (100000,'future_migration',0)")
 		_ = db.Close()
 		if err != nil {
 			t.Fatal(err)
@@ -228,7 +228,7 @@ func TestPreparationFailureStartupByInstalledExecutable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = db.DB().ExecContext(t.Context(), "DELETE FROM migrate WHERE version=(SELECT max(version) FROM migrate); UPDATE metadata SET value=(SELECT CAST(max(version) AS TEXT) FROM migrate) WHERE key='schema_version'")
+		_, err = db.DB().Write().ExecContext(t.Context(), "DELETE FROM migrate WHERE version=(SELECT max(version) FROM migrate); UPDATE metadata SET value=(SELECT CAST(max(version) AS TEXT) FROM migrate) WHERE key='schema_version'")
 		_ = db.Close()
 		if err != nil {
 			t.Fatal(err)
@@ -255,7 +255,7 @@ func TestPreparationFailureStartupByInstalledExecutable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = db.DB().ExecContext(t.Context(), "INSERT INTO migrate(version,name,applied_at) VALUES (100000,'future_migration',0)")
+		_, err = db.DB().Write().ExecContext(t.Context(), "INSERT INTO migrate(version,name,applied_at) VALUES (100000,'future_migration',0)")
 		_ = db.Close()
 		if err != nil {
 			t.Fatal(err)

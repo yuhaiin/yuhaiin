@@ -99,7 +99,7 @@ func TestSQLiteDefaultsNeverReappearAfterUserDeletesInbound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM inbounds_v2 WHERE id = 'mixed'"); err != nil {
+	if _, err := db.Write().ExecContext(ctx, "DELETE FROM inbounds_v2 WHERE id = 'mixed'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := state.Close(); err != nil {
@@ -116,7 +116,7 @@ func TestSQLiteDefaultsNeverReappearAfterUserDeletesInbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2 WHERE id = 'mixed'").Scan(&count); err != nil {
+	if err := db.Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2 WHERE id = 'mixed'").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
@@ -131,7 +131,7 @@ func TestSQLiteDefaultsDoNotOverwriteMigratedEmptyDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx,
+	if _, err := store.DB().Write().ExecContext(ctx,
 		"INSERT INTO metadata(key, value) VALUES ('plain_model_migration_done','1')"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSQLiteDefaultsDoNotOverwriteMigratedEmptyDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2").Scan(&count); err != nil {
+	if err := db.Read().QueryRowContext(ctx, "SELECT COUNT(*) FROM inbounds_v2").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {

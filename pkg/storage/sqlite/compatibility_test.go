@@ -41,10 +41,10 @@ func TestOpenRejectsIncompatibleHistoryBeforeChangingDatabase(t *testing.T) {
 				opener = Open
 			}
 			if statement != "" {
-				if _, err := store.DB().ExecContext(t.Context(), statement); err != nil {
+				if _, err := store.DB().Write().ExecContext(t.Context(), statement); err != nil {
 					t.Fatal(err)
 				}
-				if err := checkStoreCompatibility(t.Context(), store.DB(), kind); !errors.Is(err, ErrIncompatibleSchema) {
+				if err := checkStoreCompatibility(t.Context(), store.DB().Write(), kind); !errors.Is(err, ErrIncompatibleSchema) {
 					t.Fatalf("incompatible direct bootstrap preflight: %v", err)
 				}
 			}

@@ -87,7 +87,7 @@ func (h *hostFixture) Start(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		_, err = db.DB().ExecContext(ctx, "UPDATE metadata SET value='999' WHERE key='schema_version'; UPDATE metadata SET value='after-target-start' WHERE key='business_value'")
+		_, err = db.DB().Write().ExecContext(ctx, "UPDATE metadata SET value='999' WHERE key='schema_version'; UPDATE metadata SET value='after-target-start' WHERE key='business_value'")
 		_ = db.Close()
 		if err != nil {
 			return err
@@ -165,7 +165,7 @@ func deployment(t testing.TB, source, target string) (string, Record, *hostFixtu
 	if err := owner.RecordRecoveryRuntime(t.Context(), contractrecovery.Runtime{ManagementTLS: "disabled", WorkingDirectory: directory}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value)VALUES('business_value','before')"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value)VALUES('business_value','before')"); err != nil {
 		t.Fatal(err)
 	}
 	key, err := age.GenerateHybridIdentity()
@@ -219,7 +219,7 @@ func TestProtectedUpdatePreservesEncryptedPointAndRequiresActualReadiness(t *tes
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := identity.DB().ExecContext(t.Context(), "DROP TABLE management_oauth_codes; DROP TABLE management_oauth_grants; DROP TABLE management_oauth_clients; DROP TABLE management_oauth_server; ALTER TABLE management_users DROP COLUMN password_kdf; DELETE FROM migrate WHERE version>=16; UPDATE metadata SET value='15' WHERE key='schema_version'"); err != nil {
+				if _, err := identity.DB().Write().ExecContext(t.Context(), "DROP TABLE management_oauth_codes; DROP TABLE management_oauth_grants; DROP TABLE management_oauth_clients; DROP TABLE management_oauth_server; ALTER TABLE management_users DROP COLUMN password_kdf; DELETE FROM migrate WHERE version>=16; UPDATE metadata SET value='15' WHERE key='schema_version'"); err != nil {
 					t.Fatal(err)
 				}
 				if err := identity.Close(); err != nil {
@@ -349,7 +349,7 @@ func TestProtectedUpdatePreservesEncryptedPointAndRequiresActualReadiness(t *tes
 					t.Fatal(err)
 				}
 				var value string
-				err = db.DB().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='business_value'").Scan(&value)
+				err = db.DB().Read().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='business_value'").Scan(&value)
 				if closeErr := db.Close(); err != nil || closeErr != nil || value != "before" {
 					t.Fatal("original data did not recover", value, err, closeErr)
 				}

@@ -75,7 +75,7 @@ func (s *Server) registerSessionRestore(register func(string, Permission, http.H
 			return
 		}
 		var expiresAt int64
-		err = s.Store.db.QueryRowContext(r.Context(), `SELECT expires_at FROM management_credentials WHERE id=? AND user_id=? AND kind='session'`, p.CredentialID, p.UserID).Scan(&expiresAt)
+		err = s.Store.db.Read().QueryRowContext(r.Context(), `SELECT expires_at FROM management_credentials WHERE id=? AND user_id=? AND kind='session'`, p.CredentialID, p.UserID).Scan(&expiresAt)
 		respond(w, struct {
 			Principal Principal `json:"principal"`
 			ExpiresAt int64     `json:"expiresAt"`

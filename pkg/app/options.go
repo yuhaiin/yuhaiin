@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +36,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/node"
 	routepkg "github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
@@ -304,7 +304,7 @@ func compactStateStore(ctx context.Context, store SQLStore) error {
 	}
 
 	log.Info("compact state database")
-	return storagesqlite.Compact(ctx, db)
+	return storagesqlite.Compact(ctx, db.Write())
 }
 
 type StartOptions struct {
@@ -341,7 +341,7 @@ type StartOptions struct {
 }
 
 type SQLStore interface {
-	SQLDB(context.Context) (*sql.DB, error)
+	SQLDB(context.Context) (*sqldb.DB, error)
 }
 
 type MigrationStore interface {

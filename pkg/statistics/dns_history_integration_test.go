@@ -138,7 +138,7 @@ func TestDNSHistoryDisabledRecordsNothing(t *testing.T) {
 
 func TestDNSHistoryStorageFailureDoesNotAffectDNS(t *testing.T) {
 	l := startLiveDNS(t)
-	if _, err := l.store.DB().ExecContext(t.Context(), `DROP TABLE dns_query_history`); err != nil {
+	if _, err := l.store.DB().Write().ExecContext(t.Context(), `DROP TABLE dns_query_history`); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"one.example.", "two.example.", "three.example."} {

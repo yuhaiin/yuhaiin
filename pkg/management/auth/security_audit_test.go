@@ -15,7 +15,7 @@ import (
 
 func enableTestAudit(t *testing.T, s *Store, limit int) AuditSettings {
 	t.Helper()
-	_, err := s.db.ExecContext(t.Context(), `UPDATE management_audit_settings SET forward_enabled=1,forward_endpoint='https://siem.example/events',outbox_limit=? WHERE id=1`, limit)
+	_, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_audit_settings SET forward_enabled=1,forward_endpoint='https://siem.example/events',outbox_limit=? WHERE id=1`, limit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func enableTestAudit(t *testing.T, s *Store, limit int) AuditSettings {
 func appendTestAudit(t *testing.T, s *Store, event, subject string) {
 	t.Helper()
 	ctx := WithPrincipal(context.WithValue(t.Context(), auditMonitorKey{}, s), Principal{UserID: "actor", CredentialID: "credential", CredentialType: "token", AuthMethod: "password"})
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,10 +42,10 @@ func appendTestAudit(t *testing.T, s *Store, event, subject string) {
 }
 func TestAuditCursorExactIDsFiltersAndPinnedUpper(t *testing.T) {
 	s := testStore(t)
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_audit_settings SET max_age_days=0`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_audit_settings SET max_age_days=0`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO management_security_events(id,occurred_at,event,actor_id,subject_id) VALUES(9007199254740993,100,'policy.updated','a','100%_resource'),(9007199254740995,200,'policy.updated','b','ordinary'),(9007199254740998,300,'policy.denied','a','100%_resource')`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `INSERT INTO management_security_events(id,occurred_at,event,actor_id,subject_id) VALUES(9007199254740993,100,'policy.updated','a','100%_resource'),(9007199254740995,200,'policy.updated','b','ordinary'),(9007199254740998,300,'policy.denied','a','100%_resource')`); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.AuditPage(t.Context(), AuditQuery{Limit: 1})
@@ -66,7 +66,7 @@ func TestAuditCursorExactIDsFiltersAndPinnedUpper(t *testing.T) {
 			t.Fatalf("accepted %+v: %v", q, err)
 		}
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_audit_settings SET instance_id='other'`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_audit_settings SET instance_id='other'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AuditPage(t.Context(), AuditQuery{Cursor: page.NextCursor}); !errors.Is(err, ErrInvalid) {
@@ -87,7 +87,7 @@ func TestAuditQueueOverflowRetentionAndMetadata(t *testing.T) {
 	if err != nil || len(events) != 66 || events[0].AuthMethod != "token" || events[0].Reason != "permission.denied" || events[0].CredentialID != "credential" {
 		t.Fatalf("events=%+v err=%v", events, err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_security_events SET occurred_at=1; UPDATE management_audit_outbox SET created_at=1`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_security_events SET occurred_at=1; UPDATE management_audit_outbox SET created_at=1`); err != nil {
 		t.Fatal(err)
 	}
 	appendTestAudit(t, s, "local.updated", "new")
@@ -100,10 +100,10 @@ func TestAuditQueueOverflowRetentionAndMetadata(t *testing.T) {
 		t.Fatalf("retained=%d err=%v", len(events), err)
 	}
 	// Count retention counts actual rows even when IDs have large gaps.
-	if _, err = s.db.ExecContext(t.Context(), `UPDATE management_audit_settings SET max_events=1000,forward_enabled=0`); err != nil {
+	if _, err = s.db.Write().ExecContext(t.Context(), `UPDATE management_audit_settings SET max_events=1000,forward_enabled=0`); err != nil {
 		t.Fatal(err)
 	}
-	tx, err := s.db.BeginTx(t.Context(), nil)
+	tx, err := s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestAuditQueueOverflowRetentionAndMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err = s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events`).Scan(&count); err != nil || count != 1000 {
+	if err = s.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events`).Scan(&count); err != nil || count != 1000 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 }
@@ -155,7 +155,7 @@ func TestAuditSettingsScopesConflictSecretAndFailureRollback(t *testing.T) {
 	if _, err = s.SaveAuditSettings(t.Context(), p, AuditSettingsRequest{AuditSettings: cfg}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale revision: %v", err)
 	}
-	if _, err = s.db.ExecContext(t.Context(), `CREATE TRIGGER audit_break BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(FAIL,'test audit failure'); END`); err != nil {
+	if _, err = s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER audit_break BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(FAIL,'test audit failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	changed := saved
@@ -200,7 +200,7 @@ func TestAuditForwarderRetriesRestartAndRevisionAck(t *testing.T) {
 		if len(records) != 1 || records[0].SubjectID != "policy" {
 			t.Fatalf("records=%+v", records)
 		}
-		_, err := s.db.ExecContext(ctx, `UPDATE management_audit_settings SET revision=revision+1`)
+		_, err := s.db.Write().ExecContext(ctx, `UPDATE management_audit_settings SET revision=revision+1`)
 		return err
 	})}
 	if _, err := f.drain(t.Context()); err != nil {
@@ -268,7 +268,7 @@ func TestAuditOutboxFailureRollsBackRoleChange(t *testing.T) {
 	s := testStore(t)
 	admin := testUser(t, s, "admin", Admin)
 	enableTestAudit(t, s, 64)
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER outbox_break BEFORE INSERT ON management_audit_outbox BEGIN SELECT RAISE(FAIL,'test outbox failure'); END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER outbox_break BEFORE INSERT ON management_audit_outbox BEGIN SELECT RAISE(FAIL,'test outbox failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	p := principal(admin)
@@ -277,7 +277,7 @@ func TestAuditOutboxFailureRollsBackRoleChange(t *testing.T) {
 		t.Fatal("role persisted without audit outbox")
 	}
 	var count int
-	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM management_roles`).Scan(&count); err != nil || count != 0 {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_roles`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("role count=%d err=%v", count, err)
 	}
 	status, _ := s.AuditStatus(t.Context())
@@ -327,7 +327,7 @@ func TestAuditLargeDiffIsBoundedAndRevisionCaptured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestAuditEndpointValidation(t *testing.T) {
 func TestAuditSessionAuthenticationMethodComesFromCredential(t *testing.T) {
 	s := testStore(t)
 	u := testUser(t, s, "sso-user", ReadOnly)
-	tx, err := s.db.BeginTx(t.Context(), nil)
+	tx, err := s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

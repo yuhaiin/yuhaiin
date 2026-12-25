@@ -12,11 +12,12 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type ConfigurationChanges struct {
-	db       *sql.DB
+	db       *sqldb.DB
 	journal  *configchange.Journal
 	runtime  ConfigurationRuntime
 	editor   *plainstore.RouteEditorStore
@@ -25,7 +26,7 @@ type ConfigurationChanges struct {
 	settings *plainstore.RouteSettingsStore
 }
 
-func NewConfigurationChanges(db *sql.DB, runtime ConfigurationRuntime) *ConfigurationChanges {
+func NewConfigurationChanges(db *sqldb.DB, runtime ConfigurationRuntime) *ConfigurationChanges {
 	return &ConfigurationChanges{db: db, journal: configchange.New(db), runtime: runtime, editor: plainstore.NewRouteEditorStore(db), rules: plainstore.NewRouteRuleStore(db), lists: plainstore.NewRouteListStore(db), settings: plainstore.NewRouteSettingsStore(db)}
 }
 func (c *ConfigurationChanges) Journal() *configchange.Journal { return c.journal }
@@ -34,11 +35,11 @@ func (c *ConfigurationChanges) Enable(ctx context.Context) error {
 		return errors.New("configuration runtime is unavailable")
 	}
 	var count int
-	if err := c.db.QueryRowContext(ctx, `SELECT count(*) FROM configuration_changes`).Scan(&count); err != nil {
+	if err := c.db.Read().QueryRowContext(ctx, `SELECT count(*) FROM configuration_changes`).Scan(&count); err != nil {
 		return err
 	}
-	_, err := c.db.ExecContext(ctx, `PRAGMA synchronous=FULL`)
-	return err
+	// A journaled change must survive power loss once it is reported committed.
+	return c.db.RequireFullSync(ctx)
 }
 func decodeConfiguration(value jsontext.Value, out any) error {
 	if len(value) == 0 || string(value) == "null" || len(value) > configchange.MaxPayload || json.Unmarshal(value, out, json.RejectUnknownMembers(true)) != nil {

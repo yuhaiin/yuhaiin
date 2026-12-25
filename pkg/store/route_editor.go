@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"strings"
 	"time"
 	"uuid"
@@ -30,12 +31,12 @@ func (e *ResourceInUseError) Error() string {
 
 // RouteEditorStore owns rule/list lifecycle and transactions. It deliberately
 // has no dependency on matching indexes or proxy implementations.
-type RouteEditorStore struct{ db *sql.DB }
+type RouteEditorStore struct{ db *sqldb.DB }
 
-func NewRouteEditorStore(db *sql.DB) *RouteEditorStore { return &RouteEditorStore{db: db} }
+func NewRouteEditorStore(db *sqldb.DB) *RouteEditorStore { return &RouteEditorStore{db: db} }
 
 func (s *RouteEditorStore) Get(ctx context.Context, id string) (contractroute.RuleDraft, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return contractroute.RuleDraft{}, err
 	}

@@ -2,7 +2,6 @@ package recovery
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/nebula"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/zerotier"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
@@ -40,7 +40,7 @@ func newRecoveryInventory(ctx context.Context, source, snapshot string, inputs *
 	return &recoveryInventory{ctx: ctx, source: source, snapshot: snapshot, runtime: inputs, manifest: manifest, copied: map[string]string{}, requirements: map[contractrecovery.Requirement]bool{}}
 }
 
-func (c *recoveryInventory) collect(db *sql.DB) error {
+func (c *recoveryInventory) collect(db *sqldb.DB) error {
 	if err := backuparchive.ValidateRuntime(*c.runtime); err != nil {
 		return err
 	}

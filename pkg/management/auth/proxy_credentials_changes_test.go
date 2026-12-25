@@ -37,7 +37,7 @@ func TestStoreChangesTracksCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	if _, err := other.DB().ExecContext(t.Context(), `UPDATE management_users SET disabled=1 WHERE id=?`, user.ID); err != nil {
+	if _, err := other.DB().Write().ExecContext(t.Context(), `UPDATE management_users SET disabled=1 WHERE id=?`, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	external, err := s.changes(t.Context())

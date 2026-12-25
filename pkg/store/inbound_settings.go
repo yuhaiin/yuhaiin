@@ -18,7 +18,7 @@ func (s *InboundStore) Settings(ctx context.Context) (InboundSettings, error) {
 	}
 	var settings InboundSettings
 	var hijackDNS, hijackDNSFakeIP, sniff int
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db.Read().QueryRowContext(ctx, `
 		SELECT hijack_dns, hijack_dns_fakeip, sniff_enabled
 		FROM inbound_settings
 		WHERE id = 1
@@ -36,7 +36,7 @@ func (s *InboundStore) SaveSettings(ctx context.Context, settings InboundSetting
 	if s == nil || s.db == nil {
 		return errors.New("inbound store database is nil")
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := s.db.Write().ExecContext(ctx, `
 		INSERT INTO inbound_settings(id, hijack_dns, hijack_dns_fakeip, sniff_enabled)
 		VALUES (1, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET

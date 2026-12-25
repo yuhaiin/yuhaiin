@@ -49,7 +49,7 @@ func TestFakeIPGatewaySelectedConnectionRetainsOriginalLease(t *testing.T) {
 			}
 			age := func() {
 				t.Helper()
-				if _, err := db.DB().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
+				if _, err := db.DB().Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ?`, time.Now().Add(-2*time.Hour).UnixNano()); err != nil {
 					t.Fatal(err)
 				}
 			}

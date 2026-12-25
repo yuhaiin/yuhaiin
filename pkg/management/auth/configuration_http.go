@@ -62,13 +62,13 @@ func (c *ConfigurationChanges) response(ctx context.Context, store string, chang
 		}
 		revision = c.server.Resources.Control.ResourceConfig().Revision
 	case "role":
-		err = c.server.Store.db.QueryRowContext(ctx, `SELECT revision FROM management_roles WHERE id=?`, change.ResourceID).Scan(&revision)
+		err = c.server.Store.db.Read().QueryRowContext(ctx, `SELECT revision FROM management_roles WHERE id=?`, change.ResourceID).Scan(&revision)
 	case "role-assignment":
-		err = c.server.Store.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM management_role_assignments WHERE user_id=?),0)`, change.ResourceID).Scan(&revision)
+		err = c.server.Store.db.Read().QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM management_role_assignments WHERE user_id=?),0)`, change.ResourceID).Scan(&revision)
 	case "oidc-provider":
-		err = c.server.Store.db.QueryRowContext(ctx, `SELECT revision FROM management_oauth_providers WHERE provider=?`, change.ResourceID).Scan(&revision)
+		err = c.server.Store.db.Read().QueryRowContext(ctx, `SELECT revision FROM management_oauth_providers WHERE provider=?`, change.ResourceID).Scan(&revision)
 	case "audit-settings":
-		err = c.server.Store.db.QueryRowContext(ctx, `SELECT revision FROM management_audit_settings WHERE id=1`).Scan(&revision)
+		err = c.server.Store.db.Read().QueryRowContext(ctx, `SELECT revision FROM management_audit_settings WHERE id=1`).Scan(&revision)
 	default:
 		out.Activation = "unavailable"
 		return out

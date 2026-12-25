@@ -79,10 +79,7 @@ func TestOutboundMetricsScrapeNeverNeedsSQLiteAndSurvivesDelete(t *testing.T) {
 	}
 	reg := prometheus.NewPedanticRegistry()
 	reg.MustRegister(r.Metrics())
-	lease, err := r.sqlite.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := reserveDatabase(t, r.sqlite.DB())
 	done := make(chan error, 1)
 	go func() { _, err := reg.Gather(); done <- err }()
 	select {
@@ -93,7 +90,7 @@ func TestOutboundMetricsScrapeNeverNeedsSQLiteAndSurvivesDelete(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Error("metrics queried SQLite")
 	}
-	_ = lease.Close()
+	release()
 	// Scrapes race with snapshot publication and metric observation.
 	var wg sync.WaitGroup
 	wg.Go(func() {

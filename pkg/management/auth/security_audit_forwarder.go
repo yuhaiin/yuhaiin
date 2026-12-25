@@ -30,7 +30,7 @@ type AuditForwarder struct {
 }
 
 func newAuditForwarder(ctx context.Context, s *Store, sender auditSender) (*AuditForwarder, error) {
-	cfg, err := readAuditConfiguration(ctx, s.db)
+	cfg, err := readAuditConfiguration(ctx, s.db.Read())
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (f *AuditForwarder) localFailure(err error) (bool, error) {
 
 func (f *AuditForwarder) drain(ctx context.Context) (bool, error) {
 	epoch := f.epoch.Load()
-	tx, err := f.store.db.BeginTx(ctx, nil)
+	tx, err := f.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return f.localFailure(err)
 	}
@@ -168,7 +168,7 @@ func (f *AuditForwarder) drain(ctx context.Context) (bool, error) {
 	if epoch != f.epoch.Load() {
 		return true, nil
 	}
-	ack, ackErr := f.store.db.BeginTx(ctx, nil)
+	ack, ackErr := f.store.db.Write().BeginTx(ctx, nil)
 	if ackErr != nil {
 		return f.localFailure(ackErr)
 	}

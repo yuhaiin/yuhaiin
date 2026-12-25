@@ -10,7 +10,7 @@ import (
 )
 
 func (s *GatewayStore) LoadStatistics(ctx context.Context) (map[string]contract.StatisticsTotals, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT gateway_id,requests,blocked,forwarded,errors,tls_failures,protocol_failures,duration_ns FROM gateway_statistics`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT gateway_id,requests,blocked,forwarded,errors,tls_failures,protocol_failures,duration_ns FROM gateway_statistics`)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (s *GatewayStore) SaveStatistics(ctx context.Context, values map[string]con
 	if len(values) == 0 {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -78,9 +78,9 @@ func (s *GatewayStore) SaveStatistics(ctx context.Context, values map[string]con
 
 func (s *GatewayStore) ResetStatistics(ctx context.Context, id string) error {
 	if id == "" {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM gateway_statistics`)
+		_, err := s.db.Write().ExecContext(ctx, `DELETE FROM gateway_statistics`)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM gateway_statistics WHERE gateway_id=?`, id)
+	_, err := s.db.Write().ExecContext(ctx, `DELETE FROM gateway_statistics WHERE gateway_id=?`, id)
 	return err
 }

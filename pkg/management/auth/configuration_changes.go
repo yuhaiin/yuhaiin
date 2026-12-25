@@ -9,6 +9,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type ConfigurationChanges struct {
@@ -54,7 +55,7 @@ func allowedChangeKind(p Principal, kind string, write bool) bool {
 	return true
 }
 func (c *ConfigurationChanges) actorContext(ctx context.Context, p Principal) context.Context {
-	return configchange.WithActor(ctx, configchange.Actor{ID: p.UserID, Authorize: func(ctx context.Context, db *sql.DB, tx *sql.Tx, kind string) error {
+	return configchange.WithActor(ctx, configchange.Actor{ID: p.UserID, Authorize: func(ctx context.Context, db *sqldb.DB, tx *sql.Tx, kind string) error {
 		authorize := func(identityTX *sql.Tx) error {
 			current, err := freshRoleActor(ctx, identityTX, p)
 			if err != nil {
@@ -71,7 +72,7 @@ func (c *ConfigurationChanges) actorContext(ctx context.Context, p Principal) co
 		if configchange.Workflow(ctx) && (c.configuration == nil || db != c.configuration.Journal().Database()) || kind != "route-rule" && kind != "route-defaults" && kind != "route-list" && kind != "route-order" {
 			return ErrForbidden
 		}
-		privateTX, err := c.server.Store.db.BeginTx(ctx, nil)
+		privateTX, err := c.server.Store.db.Write().BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}

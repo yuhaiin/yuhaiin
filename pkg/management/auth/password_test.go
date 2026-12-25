@@ -150,7 +150,7 @@ func TestEnrollmentLoginChangeAndSessionRevocation(t *testing.T) {
 		t.Fatalf("enrollment reused: %v", err)
 	}
 	var verifier, salt []byte
-	if err := s.db.QueryRowContext(t.Context(), `SELECT credential,server_salt FROM management_users WHERE id=?`, u.ID).Scan(&verifier, &salt); err != nil {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT credential,server_salt FROM management_users WHERE id=?`, u.ID).Scan(&verifier, &salt); err != nil {
 		t.Fatal(err)
 	}
 	decoded, _ := base64.RawURLEncoding.DecodeString(credential)
@@ -260,7 +260,7 @@ func TestLegacyServerKDFUpgradesOnLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var kdf string
-	if err := s.db.QueryRowContext(t.Context(), `SELECT password_kdf FROM management_users WHERE id=?`, u.ID).Scan(&kdf); err != nil || kdf != currentServerKDF {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT password_kdf FROM management_users WHERE id=?`, u.ID).Scan(&kdf); err != nil || kdf != currentServerKDF {
 		t.Fatalf("enrollment kdf = %q, %v", kdf, err)
 	}
 	// Rewrite the verifier as a pre-v2 database would have stored it.
@@ -269,17 +269,17 @@ func TestLegacyServerKDFUpgradesOnLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_users SET credential=?,server_salt=?,password_kdf=? WHERE id=?`, legacy, legacySalt, serverKDFv1, u.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_users SET credential=?,server_salt=?,password_kdf=? WHERE id=?`, legacy, legacySalt, serverKDFv1, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	var generation int64
-	if err := s.db.QueryRowContext(t.Context(), `SELECT generation FROM management_users WHERE id=?`, u.ID).Scan(&generation); err != nil {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT generation FROM management_users WHERE id=?`, u.ID).Scan(&generation); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Login(t.Context(), "admin", clientCredential(t, "wrong password", params)); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("wrong legacy login: %v", err)
 	}
-	if err := s.db.QueryRowContext(t.Context(), `SELECT password_kdf FROM management_users WHERE id=?`, u.ID).Scan(&kdf); err != nil || kdf != serverKDFv1 {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT password_kdf FROM management_users WHERE id=?`, u.ID).Scan(&kdf); err != nil || kdf != serverKDFv1 {
 		t.Fatalf("failed login upgraded kdf: %q, %v", kdf, err)
 	}
 	if _, err := p.Login(t.Context(), "admin", credential); err != nil {
@@ -287,7 +287,7 @@ func TestLegacyServerKDFUpgradesOnLogin(t *testing.T) {
 	}
 	var verifier, salt []byte
 	var after int64
-	if err := s.db.QueryRowContext(t.Context(), `SELECT credential,server_salt,password_kdf,generation FROM management_users WHERE id=?`, u.ID).Scan(&verifier, &salt, &kdf, &after); err != nil {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT credential,server_salt,password_kdf,generation FROM management_users WHERE id=?`, u.ID).Scan(&verifier, &salt, &kdf, &after); err != nil {
 		t.Fatal(err)
 	}
 	if kdf != currentServerKDF || bytes.Equal(verifier, legacy) || bytes.Equal(salt, legacySalt) || after != generation {

@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	backupsnapshot "github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/snapshot"
 	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
@@ -157,7 +156,7 @@ func (b *Backup) snapshotStateDB(ctx context.Context) (_ *backupSnapshot, result
 	}
 	defer store.Close()
 
-	if _, err := store.DB().ExecContext(ctx, "VACUUM INTO '"+sqliteStringLiteral(tmpPath)+"'"); err != nil {
+	if err := store.VacuumInto(ctx, tmpPath); err != nil {
 		return nil, fmt.Errorf("snapshot sqlite backup failed: %w", err)
 	}
 
@@ -177,9 +176,6 @@ func (b *Backup) snapshotStateDB(ctx context.Context) (_ *backupSnapshot, result
 }
 func (b *Backup) restoreStateDB(ctx context.Context, data []byte) error {
 	return recovery.RestoreConfiguration(ctx, b.dir, data)
-}
-func sqliteStringLiteral(path string) string {
-	return strings.ReplaceAll(path, "'", "''")
 }
 func calculateBytesHash(content []byte, options contractbackup.S3) string {
 	s3bytes, err := json.Marshal(options)

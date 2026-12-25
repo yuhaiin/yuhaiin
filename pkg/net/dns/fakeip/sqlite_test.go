@@ -1,17 +1,17 @@
 package fakeip
 
 import (
-	"database/sql"
 	"fmt"
 	"net/netip"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
-func newTestSQLiteFakeIPPool(tb testing.TB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPool, *sql.DB) {
+func newTestSQLiteFakeIPPool(tb testing.TB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPool, *sqldb.DB) {
 	tb.Helper()
 
 	store, err := storagesqlite.Open(tb.Context(), filepath.Join(tb.TempDir(), "state.db"))
@@ -68,7 +68,7 @@ func TestSQLiteFakeIPPoolLRUEviction(t *testing.T) {
 		t.Fatalf("unexpected initial allocation a=%s b=%s", ipA, ipB)
 	}
 
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries
 		SET last_used_at = CASE domain
 			WHEN 'a.com' THEN 300
@@ -116,7 +116,7 @@ func TestSQLiteFakeIPPoolLeasedAddressNotReused(t *testing.T) {
 	a := pool.GetFakeIPForDomain("pinned.example")
 	b := pool.GetFakeIPForDomain("evictable.example")
 	stale := time.Now().Add(-2 * fakeIPReuseGrace).UnixNano()
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries SET last_used_at = ?
 		WHERE domain IN ('pinned.example', 'evictable.example')
 	`, stale); err != nil {
@@ -139,7 +139,7 @@ func TestSQLiteFakeIPPoolLeasedAddressNotReused(t *testing.T) {
 	if err := pool.flushTouches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries SET last_used_at = ? WHERE domain = 'pinned.example'
 	`, stale); err != nil {
 		t.Fatal(err)
@@ -176,7 +176,7 @@ func TestSQLiteFakeIPPoolEvictsBeyondLeasedCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := time.Now().Add(-2 * fakeIPReuseGrace).UnixNano()
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries
 		SET last_used_at = CASE domain
 			WHEN 'evictable.example' THEN ?
@@ -207,7 +207,7 @@ func TestSQLiteFakeIPPoolReleaseRefreshesReuseGrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Model a connection that stays active long after its initial lookup.
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries SET last_used_at = ? WHERE domain = 'long-lived.example'
 	`, time.Now().Add(-2*fakeIPReuseGrace).UnixNano()); err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestSQLiteFakeIPPoolReuseIncludesTouchInterval(t *testing.T) {
 	ip := pool.GetFakeIPForDomain("batched.example")
 	// Persisted timestamps can precede actual use by the touch interval. This
 	// row may have been used less than one grace period ago despite its age.
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries SET last_used_at = ? WHERE domain = 'batched.example'
 	`, time.Now().Add(-fakeIPReuseGrace-sqliteFakeIPTouchInterval/2).UnixNano()); err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestSQLiteFakeIPPoolReuseIncludesTouchInterval(t *testing.T) {
 	if got := pool.GetFakeIPForDomain("replacement.example"); got.IsValid() {
 		t.Fatalf("mapping within the batching safety window was recycled as %v", got)
 	}
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries SET last_used_at = ? WHERE domain = 'batched.example'
 	`, time.Now().Add(-fakeIPReuseGrace-sqliteFakeIPTouchInterval-time.Second).UnixNano()); err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestSQLiteFakeIPPoolLazyTouch(t *testing.T) {
 	}
 
 	stale := first - sqliteFakeIPTouchInterval.Nanoseconds() - 1
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries
 		SET last_used_at = ?
 		WHERE domain = 'a.com'
@@ -294,7 +294,7 @@ func TestSQLiteFakeIPPoolTouchRetryPreservesPendingUpdates(t *testing.T) {
 	ip := pool.GetFakeIPForDomain("retry.example")
 	first := sqliteFakeIPLastUsed(t, db, "retry.example")
 	stale := first - sqliteFakeIPTouchInterval.Nanoseconds() - 1
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		UPDATE fakeip_entries SET last_used_at = ? WHERE domain = 'retry.example'
 	`, stale); err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestSQLiteFakeIPPoolTouchRetryPreservesPendingUpdates(t *testing.T) {
 		t.Fatalf("expected cached %s, got %s", ip, got)
 	}
 
-	if _, err := db.ExecContext(t.Context(), `
+	if _, err := db.Write().ExecContext(t.Context(), `
 		CREATE TRIGGER fail_fakeip_touch BEFORE UPDATE OF last_used_at ON fakeip_entries
 		BEGIN SELECT RAISE(ABORT, 'touch failure'); END
 	`); err != nil {
@@ -315,7 +315,7 @@ func TestSQLiteFakeIPPoolTouchRetryPreservesPendingUpdates(t *testing.T) {
 	if err := pool.flushTouches(t.Context()); err == nil {
 		t.Fatal("failed fakeip touch flush accepted")
 	}
-	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER fail_fakeip_touch`); err != nil {
+	if _, err := db.Write().ExecContext(t.Context(), `DROP TRIGGER fail_fakeip_touch`); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.flushTouches(t.Context()); err != nil {
@@ -374,10 +374,10 @@ func TestSQLiteFakeIPPoolPersistence(t *testing.T) {
 	}
 }
 
-func sqliteFakeIPLastUsed(tb testing.TB, db *sql.DB, domain string) int64 {
+func sqliteFakeIPLastUsed(tb testing.TB, db *sqldb.DB, domain string) int64 {
 	tb.Helper()
 	var lastUsedAt int64
-	if err := db.QueryRowContext(tb.Context(), `
+	if err := db.Read().QueryRowContext(tb.Context(), `
 		SELECT last_used_at
 		FROM fakeip_entries
 		WHERE domain = ?

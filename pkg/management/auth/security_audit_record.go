@@ -98,7 +98,7 @@ func recordEvent(ctx context.Context, tx *sql.Tx, event, actor, subject string) 
 
 func (s *Store) audit(ctx context.Context, event, actor, subject string) {
 	ctx = context.WithValue(ctx, auditMonitorKey{}, s)
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		s.auditFailures.Add(1)
 		return
