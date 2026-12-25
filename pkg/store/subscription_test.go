@@ -35,7 +35,7 @@ func TestSubscriptionStoreSaveListDeleteLinks(t *testing.T) {
 	}
 
 	var dataJSON string
-	if err := sqliteStore.DB().QueryRowContext(ctx, `SELECT data_json FROM subscriptions WHERE name = 'remote'`).Scan(&dataJSON); err != nil {
+	if err := sqliteStore.DB().Read().QueryRowContext(ctx, `SELECT data_json FROM subscriptions WHERE name = 'remote'`).Scan(&dataJSON); err != nil {
 		t.Fatal(err)
 	}
 	var stored contractsubscription.Link

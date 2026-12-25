@@ -60,7 +60,7 @@ func TestGroupAtomicMembershipsConflictAndAudit(t *testing.T) {
 		t.Fatalf("reused group identity: %+v, %v", replacement, err)
 	}
 	var count int
-	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM traffic_group_members`).Scan(&count); err != nil || count != 0 {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM traffic_group_members`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("orphan members: %d, %v", count, err)
 	}
 	events, err := s.Events(t.Context())

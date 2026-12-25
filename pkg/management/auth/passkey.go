@@ -132,13 +132,13 @@ func (p *PasskeyService) take(id, origin, rpID string) (passkeyFlow, error) {
 
 func (p *PasskeyService) user(ctx context.Context, id, rpID string) (*passkeyUser, error) {
 	var login string
-	err := p.store.db.QueryRowContext(ctx, `SELECT login FROM management_users
+	err := p.store.db.Read().QueryRowContext(ctx, `SELECT login FROM management_users
         WHERE id=? AND disabled=0 AND credential IS NOT NULL`, id).Scan(&login)
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
 	user := &passkeyUser{id: id, login: login}
-	rows, err := p.store.db.QueryContext(ctx, `SELECT data FROM management_passkeys
+	rows, err := p.store.db.Read().QueryContext(ctx, `SELECT data FROM management_passkeys
         WHERE user_id=? AND rp_id=?`, id, rpID)
 	if err != nil {
 		return nil, err
@@ -161,7 +161,7 @@ func (p *PasskeyService) user(ctx context.Context, id, rpID string) (*passkeyUse
 func (p *PasskeyService) userForCredential(ctx context.Context, rpID string, rawID, handle []byte) (*passkeyUser, []byte, error) {
 	var owner string
 	var data []byte
-	err := p.store.db.QueryRowContext(ctx, `SELECT user_id,data FROM management_passkeys
+	err := p.store.db.Read().QueryRowContext(ctx, `SELECT user_id,data FROM management_passkeys
         WHERE credential_id=? AND rp_id=?`, rawID, rpID).Scan(&owner, &data)
 	if err != nil || !bytes.Equal(handle, []byte(owner)) {
 		return nil, nil, ErrUnauthorized
@@ -174,7 +174,7 @@ func (p *PasskeyService) userForCredential(ctx context.Context, rpID string, raw
 }
 
 func (p *PasskeyService) list(ctx context.Context, owner string) ([]PasskeyInfo, error) {
-	rows, err := p.store.db.QueryContext(ctx, `SELECT credential_id,name,rp_id,created_at,last_used_at
+	rows, err := p.store.db.Read().QueryContext(ctx, `SELECT credential_id,name,rp_id,created_at,last_used_at
         FROM management_passkeys WHERE user_id=? ORDER BY created_at DESC`, owner)
 	if err != nil {
 		return nil, err
@@ -198,7 +198,7 @@ func (p *PasskeyService) remove(ctx context.Context, owner, id string) error {
 	if err != nil || len(raw) == 0 || len(raw) > 1024 {
 		return ErrInvalid
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -353,7 +353,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			respond(w, nil, err)
 			return
 		}
-		tx, err := p.store.db.BeginTx(r.Context(), nil)
+		tx, err := p.store.db.Write().BeginTx(r.Context(), nil)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -445,7 +445,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			respond(w, nil, err)
 			return
 		}
-		tx, err := p.store.db.BeginTx(r.Context(), nil)
+		tx, err := p.store.db.Write().BeginTx(r.Context(), nil)
 		if err != nil {
 			respond(w, nil, err)
 			return

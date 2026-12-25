@@ -7,7 +7,7 @@ import (
 // BindManagement records the CLI-owned listener's actual reference. The host
 // startup inputs remain authoritative; this is only a private deletion guard.
 func (s *Store) BindManagement(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

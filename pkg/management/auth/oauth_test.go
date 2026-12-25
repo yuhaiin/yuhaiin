@@ -20,7 +20,7 @@ func (f oauthTransport) RoundTrip(r *http.Request) (*http.Response, error) { ret
 
 func testSession(t *testing.T, s *Store, u User) IssuedCredential {
 	t.Helper()
-	tx, err := s.db.BeginTx(t.Context(), nil)
+	tx, err := s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestOAuthPendingGrantBoundsAndOrigin(t *testing.T) {
 func TestSuspendingBuiltInProviderKeepsLinksAndDeletingRemovesThem(t *testing.T) {
 	s := testStore(t)
 	admin := testUser(t, s, "admin", Admin)
-	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO management_oauth_links(provider,subject,user_id,display_name,created_at,issuer) VALUES('github','42',?,'name',1,'https://github.com')`, admin.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `INSERT INTO management_oauth_links(provider,subject,user_id,display_name,created_at,issuer) VALUES('github','42',?,'name',1,'https://github.com')`, admin.ID); err != nil {
 		t.Fatal(err)
 	}
 	config := OAuthProvider{Provider: "github", ClientID: "client", ClientSecret: "keep-secret", RedirectURL: "https://controller.example/api/v2/auth/oauth/github/callback"}
@@ -337,7 +337,7 @@ func TestSuspendingBuiltInProviderKeepsLinksAndDeletingRemovesThem(t *testing.T)
 		t.Fatal("deletion retained account links", links, err)
 	}
 	var event string
-	if err := s.db.QueryRowContext(t.Context(), `SELECT event FROM management_security_events WHERE subject_id='github' ORDER BY id DESC LIMIT 1`).Scan(&event); err != nil || event != "oauth.provider_deleted" {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT event FROM management_security_events WHERE subject_id='github' ORDER BY id DESC LIMIT 1`).Scan(&event); err != nil || event != "oauth.provider_deleted" {
 		t.Fatal("deletion audit event", event, err)
 	}
 }

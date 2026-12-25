@@ -33,7 +33,7 @@ type GroupRequest struct {
 }
 
 func (s *Store) Groups(ctx context.Context) ([]Group, error) {
-	return readGroups(ctx, s.db, "")
+	return readGroups(ctx, s.db.Read(), "")
 }
 
 type groupReader interface {
@@ -67,7 +67,7 @@ func readGroups(ctx context.Context, db groupReader, id string) ([]Group, error)
 }
 
 func (s *Store) Group(ctx context.Context, id string) (Group, error) {
-	groups, err := readGroups(ctx, s.db, id)
+	groups, err := readGroups(ctx, s.db.Read(), id)
 	if err != nil {
 		return Group{}, err
 	}

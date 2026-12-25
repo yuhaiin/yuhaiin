@@ -13,7 +13,7 @@ import (
 const secretAccessHeader = "X-Yuhaiin-Secret-Access"
 
 func (s *Store) authorizeSecretRetrieval(ctx context.Context, actor Principal, resource string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func rawSecretAccess(r *http.Request, pattern string) bool {
 // This is durable intent, never a claim that the separate configuration commit
 // succeeded. Unified configuration history supplies final commit outcomes.
 func (s *Store) authorizeSensitiveChange(ctx context.Context, actor Principal, change secret.Change) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

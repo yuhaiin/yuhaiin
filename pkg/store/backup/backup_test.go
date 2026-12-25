@@ -20,7 +20,7 @@ func TestBackupIdentifierInitializationPreservesConcurrentSettings(t *testing.T)
 	defer db.Close()
 	store := New(db.DB())
 	for range 20 {
-		if _, err := db.DB().ExecContext(t.Context(), "DELETE FROM backup_settings"); err != nil {
+		if _, err := db.DB().Write().ExecContext(t.Context(), "DELETE FROM backup_settings"); err != nil {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup

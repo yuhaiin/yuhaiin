@@ -57,7 +57,7 @@ func TestConnectionHistoryAggregatesAndRetries(t *testing.T) {
 		c.storeConnection(performanceConnection(id), performanceInfo(id))
 		c.Remove(id)
 	}
-	if _, err := c.sqliteDB.Exec(`CREATE TRIGGER fail_history BEFORE INSERT ON connection_history BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+	if _, err := c.sqliteDB.Write().Exec(`CREATE TRIGGER fail_history BEFORE INSERT ON connection_history BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.persistence.flush(); err == nil {
@@ -71,7 +71,7 @@ func TestConnectionHistoryAggregatesAndRetries(t *testing.T) {
 	if entries != 1 {
 		t.Fatal("duplicate histories were not aggregated")
 	}
-	if _, err := c.sqliteDB.Exec(`DROP TRIGGER fail_history`); err != nil {
+	if _, err := c.sqliteDB.Write().Exec(`DROP TRIGGER fail_history`); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.persistence.flush(); err != nil {

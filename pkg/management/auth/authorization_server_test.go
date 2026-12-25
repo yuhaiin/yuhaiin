@@ -188,7 +188,7 @@ func (o *oauthTest) tokens(user User, client, resource, scope string) (string, s
 
 func (o *oauthTest) events(event string) int {
 	var n int
-	if err := o.store.db.QueryRowContext(o.t.Context(), `SELECT count(*) FROM management_security_events WHERE event=?`, event).Scan(&n); err != nil {
+	if err := o.store.db.Read().QueryRowContext(o.t.Context(), `SELECT count(*) FROM management_security_events WHERE event=?`, event).Scan(&n); err != nil {
 		o.t.Fatal(err)
 	}
 	return n
@@ -288,7 +288,7 @@ func TestOAuthAuthorizationCodeFlowAndResourceBinding(t *testing.T) {
 		}
 	}
 	var leaked int
-	_ = o.store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events WHERE instr(changes_json,?)>0 OR instr(changes_json,?)>0 OR instr(changes_json,?)>0`, access, refresh, testVerifier).Scan(&leaked)
+	_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events WHERE instr(changes_json,?)>0 OR instr(changes_json,?)>0 OR instr(changes_json,?)>0`, access, refresh, testVerifier).Scan(&leaked)
 	if leaked != 0 {
 		t.Fatal("audit contains a secret")
 	}
@@ -436,7 +436,7 @@ func TestOAuthCodeExchangeValidation(t *testing.T) {
 		t.Fatal("confidential client has no secret")
 	}
 	var stored []byte
-	_ = o.store.db.QueryRowContext(t.Context(), `SELECT secret_hash FROM management_oauth_clients WHERE id=?`, confidential.ID).Scan(&stored)
+	_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT secret_hash FROM management_oauth_clients WHERE id=?`, confidential.ID).Scan(&stored)
 	if string(stored) == confidential.Secret || len(stored) != 32 {
 		t.Fatal("client secret stored in plaintext")
 	}
@@ -466,7 +466,7 @@ func TestOAuthCodeExchangeValidation(t *testing.T) {
 	}
 	t.Run("expired", func(t *testing.T) {
 		code := o.code(o.admin, values(), nil)
-		_, _ = o.store.db.ExecContext(t.Context(), `UPDATE management_oauth_codes SET expires_at=1 WHERE verifier=?`, oauth.Hash(code))
+		_, _ = o.store.db.Write().ExecContext(t.Context(), `UPDATE management_oauth_codes SET expires_at=1 WHERE verifier=?`, oauth.Hash(code))
 		if status, body := o.exchange(public.ID, code, nil, [2]string{}); status != 400 || body["error"] != "invalid_grant" {
 			t.Fatal(status, body)
 		}
@@ -515,7 +515,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 	}
 	t.Run("access token expiry", func(t *testing.T) {
 		access, _ := o.tokens(o.admin, client.ID, "/api", "nodes:read")
-		_, _ = o.store.db.ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=1 WHERE verifier=?`, oauth.Hash(access))
+		_, _ = o.store.db.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=1 WHERE verifier=?`, oauth.Hash(access))
 		if active(access) {
 			t.Fatal("expired access token accepted")
 		}
@@ -545,7 +545,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 	t.Run("grant revocation", func(t *testing.T) {
 		access, refresh := o.tokens(o.admin, client.ID, "/api", "nodes:read")
 		var grant string
-		_ = o.store.db.QueryRowContext(t.Context(), `SELECT grant_id FROM management_credentials WHERE verifier=?`, oauth.Hash(access)).Scan(&grant)
+		_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT grant_id FROM management_credentials WHERE verifier=?`, oauth.Hash(access)).Scan(&grant)
 		other := testUser(t, o.store, "not-owner", ReadOnly)
 		if err := o.as.RevokeGrant(t.Context(), principal(other), grant); err != ErrForbidden {
 			t.Fatal("another user revoked a grant", err)
@@ -622,7 +622,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 		if _, err := o.store.ResetEnrollment(t.Context(), o.admin.ID, u.ID); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = o.store.db.ExecContext(t.Context(), `UPDATE management_users SET credential='again' WHERE id=?`, u.ID)
+		_, _ = o.store.db.Write().ExecContext(t.Context(), `UPDATE management_users SET credential='again' WHERE id=?`, u.ID)
 		if active(access) {
 			t.Fatal("credential reset left the token valid")
 		}
@@ -709,7 +709,7 @@ func TestOAuthHTTPAPIAuthorizationParity(t *testing.T) {
 	o := newOAuthTest(t)
 	reader := testUser(t, o.store, "parity", ReadOnly)
 	client := o.client("public", []string{"api"}, nil)
-	tx, _ := o.store.db.BeginTx(t.Context(), nil)
+	tx, _ := o.store.db.Write().BeginTx(t.Context(), nil)
 	session, err := issueCredential(t.Context(), tx, reader.ID, "session", nil, time.Now().Add(time.Hour).Unix())
 	if err != nil {
 		t.Fatal(err)
@@ -726,7 +726,7 @@ func TestOAuthHTTPAPIAuthorizationParity(t *testing.T) {
 		}
 	}
 	var methods []string
-	rows, _ := o.store.db.QueryContext(t.Context(), `SELECT DISTINCT auth_method FROM management_security_events WHERE event IN ('permission.denied','oauth.permission.denied') ORDER BY auth_method`)
+	rows, _ := o.store.db.Read().QueryContext(t.Context(), `SELECT DISTINCT auth_method FROM management_security_events WHERE event IN ('permission.denied','oauth.permission.denied') ORDER BY auth_method`)
 	for rows.Next() {
 		var m string
 		_ = rows.Scan(&m)
@@ -869,7 +869,7 @@ func TestOAuthConcurrentExchangeRefreshAndRevocation(t *testing.T) {
 		t.Fatalf("one authorization code was exchanged %d times", n)
 	}
 	var grants int
-	_ = o.store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM management_oauth_grants WHERE revoked=0`).Scan(&grants)
+	_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_oauth_grants WHERE revoked=0`).Scan(&grants)
 	if grants != 0 {
 		t.Fatal("a replayed code left an active grant")
 	}

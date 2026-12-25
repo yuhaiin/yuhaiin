@@ -54,7 +54,7 @@ func (u *UpstreamCredentials) snapshot(ctx context.Context) (*upstreamSnapshot, 
 		if s := u.cache.Load(); s != nil && s.epoch == epoch {
 			return s, nil
 		}
-		rows, err := u.store.db.QueryContext(ctx, `SELECT id,type,username,password,revision FROM upstream_credentials`)
+		rows, err := u.store.db.Read().QueryContext(ctx, `SELECT id,type,username,password,revision FROM upstream_credentials`)
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +95,7 @@ type UpstreamCredentialRequest struct {
 }
 
 func (u *UpstreamCredentials) List(ctx context.Context) ([]credential.Metadata, error) {
-	rows, err := u.store.db.QueryContext(ctx, `SELECT id,name,type,revision FROM upstream_credentials ORDER BY name,id`)
+	rows, err := u.store.db.Read().QueryContext(ctx, `SELECT id,name,type,revision FROM upstream_credentials ORDER BY name,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (u *UpstreamCredentials) Save(ctx context.Context, actor Principal, id stri
 		(r.Type != credential.Password && r.Type != credential.UsernamePassword) || (r.Type == credential.Password && r.Username != "") {
 		return credential.Metadata{}, ErrInvalid
 	}
-	tx, err := u.store.db.BeginTx(ctx, nil)
+	tx, err := u.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return credential.Metadata{}, err
 	}
@@ -176,7 +176,7 @@ func (u *UpstreamCredentials) Delete(ctx context.Context, actor Principal, id st
 	if !actor.Allows(UpstreamCredentialsManage) {
 		return ErrForbidden
 	}
-	tx, err := u.store.db.BeginTx(ctx, nil)
+	tx, err := u.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

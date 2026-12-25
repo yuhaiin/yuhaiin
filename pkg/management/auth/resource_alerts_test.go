@@ -24,7 +24,7 @@ func TestQuotaAlertRetentionAndHistoricalCredentialOwner(t *testing.T) {
 	l := quota.New(quotaStore{db: s.db})
 	defer l.Close(context.Background())
 	r := &ResourcePolicies{store: s, Ledger: l}
-	tx, err := s.db.BeginTx(t.Context(), nil)
+	tx, err := s.db.Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestQuotaAlertRetentionAndHistoricalCredentialOwner(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `DELETE FROM proxy_credentials WHERE id=?`, credential.ID); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `DELETE FROM proxy_credentials WHERE id=?`, credential.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.pendingAlerts = []quota.Event{{OwnerUserID: alice.ID, Key: quota.Key{Scope: "credential", ScopeID: credential.ID, QuotaID: "latest", Period: "daily"}, At: time.Now().Unix(), Threshold: 100}}
@@ -50,7 +50,7 @@ func TestQuotaAlertRetentionAndHistoricalCredentialOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count, oldest int
-	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*),min(id) FROM quota_alerts`).Scan(&count, &oldest); err != nil || count != quotaAlertRetention || oldest != 7 {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT count(*),min(id) FROM quota_alerts`).Scan(&count, &oldest); err != nil || count != quotaAlertRetention || oldest != 7 {
 		t.Fatalf("unbounded alert history: count=%d oldest=%d err=%v", count, oldest, err)
 	}
 	page, err := r.Alerts(t.Context(), alice.ID, "", 1)

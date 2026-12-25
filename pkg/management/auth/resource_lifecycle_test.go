@@ -138,7 +138,7 @@ func TestQuotaAlertsRetryDurablyWithoutDuplicatingThresholds(t *testing.T) {
 	if _, err := r.Save(t.Context(), principal(admin), config); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_quota_alert BEFORE INSERT ON quota_alerts BEGIN SELECT RAISE(ABORT,'alert storage unavailable'); END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_quota_alert BEFORE INSERT ON quota_alerts BEGIN SELECT RAISE(ABORT,'alert storage unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	policy := r.Control.ResolveIdentity("entry", "", alice.ID, credential.ID)
@@ -155,7 +155,7 @@ func TestQuotaAlertsRetryDurablyWithoutDuplicatingThresholds(t *testing.T) {
 	if r.Status().PendingAlerts != 3 {
 		t.Fatal("failed alert batch was discarded")
 	}
-	if _, err := s.db.ExecContext(t.Context(), `DROP TRIGGER fail_quota_alert`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `DROP TRIGGER fail_quota_alert`); err != nil {
 		t.Fatal(err)
 	}
 	for {

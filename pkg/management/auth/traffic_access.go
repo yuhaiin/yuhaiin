@@ -34,7 +34,7 @@ func NewAccessPolicies(ctx context.Context, store *Store) (*AccessPolicies, erro
 	service := &AccessPolicies{store: store, Controller: accesscontrol.New()}
 	var data string
 	var revision uint64
-	err := store.db.QueryRowContext(ctx, `SELECT revision,data FROM traffic_access_config WHERE id=1`).Scan(&revision, &data)
+	err := store.db.Read().QueryRowContext(ctx, `SELECT revision,data FROM traffic_access_config WHERE id=1`).Scan(&revision, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service, nil
 	}
@@ -60,7 +60,7 @@ func (a *AccessPolicies) Validate(ctx context.Context, config contract.Config) A
 	if _, err := accesscontrol.Prepare(config); err != nil {
 		return AccessValidation{Errors: []string{err.Error()}}
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return AccessValidation{Errors: []string{"cannot validate policy references"}}
 	}

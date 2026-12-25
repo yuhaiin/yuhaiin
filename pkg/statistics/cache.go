@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
@@ -25,7 +26,7 @@ type TotalCache struct {
 	triggerUpload   chan struct{}
 
 	cancel           context.CancelFunc
-	sqliteDB         *sql.DB
+	sqliteDB         *sqldb.DB
 	closeDB          func() error
 	wg               sync.WaitGroup
 	lastDownload     atomic.Uint64
@@ -49,7 +50,7 @@ func NewSQLiteTotalCache(path string) *TotalCache {
 	return newSQLiteTotalCache(store.DB(), store.Close)
 }
 
-func newSQLiteTotalCache(db *sql.DB, closeDB func() error) *TotalCache {
+func newSQLiteTotalCache(db *sqldb.DB, closeDB func() error) *TotalCache {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &TotalCache{
 		ctx:              ctx,
@@ -155,14 +156,14 @@ func (c *TotalCache) Close() {
 	}
 }
 
-func loadSQLiteTotal(ctx context.Context, db *sql.DB) (download uint64, upload uint64, err error) {
+func loadSQLiteTotal(ctx context.Context, db *sqldb.DB) (download uint64, upload uint64, err error) {
 	if db == nil {
 		return 0, 0, nil
 	}
 
 	load := func(key string) (uint64, error) {
 		var value uint64
-		err := db.QueryRowContext(ctx, `
+		err := db.Read().QueryRowContext(ctx, `
 			SELECT value_int
 			FROM statistics_kv
 			WHERE key = ?
@@ -188,12 +189,12 @@ func loadSQLiteTotal(ctx context.Context, db *sql.DB) (download uint64, upload u
 	return download, upload, nil
 }
 
-func persistSQLiteTotal(ctx context.Context, db *sql.DB, downloadDelta, uploadDelta, totalDownload, totalUpload uint64) error {
+func persistSQLiteTotal(ctx context.Context, db *sqldb.DB, downloadDelta, uploadDelta, totalDownload, totalUpload uint64) error {
 	if db == nil {
 		return nil
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

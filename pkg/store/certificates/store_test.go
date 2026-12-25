@@ -107,7 +107,7 @@ func TestReferenceProtectionAndConfigurationExport(t *testing.T) {
 	if _, err = s.AccountKey(t.Context(), c.DirectoryURL, c.Email, accountKey); err != nil {
 		t.Fatal(err)
 	}
-	tx, err := db.DB().BeginTx(t.Context(), nil)
+	tx, err := db.DB().Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestReferenceProtectionAndConfigurationExport(t *testing.T) {
 	if err != nil || len(refs) != 1 || refs[0].Name != "Public HTTPS" {
 		t.Fatal(refs, err)
 	}
-	export, err := sqlite.ExportConfig(t.Context(), db.DB())
+	export, err := sqlite.ExportConfig(t.Context(), db.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}

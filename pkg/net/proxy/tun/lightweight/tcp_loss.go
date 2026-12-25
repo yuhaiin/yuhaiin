@@ -38,7 +38,7 @@ func (c *TCPConn) detectLoss(kind recovery.Kind, now time.Time, acked uint64, ha
 	e := recovery.Event{Kind: kind, Now: now, Una: c.sndUna, Next: c.sndNxt, MSS: uint32(c.mss),
 		Acked: acked, SRTT: c.srtt, RTOAt: c.rtoAt, SACK: c.sack,
 		InRecovery: c.recovering, RecoveryDone: c.recovering && !before(c.sndUna, c.recover), HasSACK: hasSACK,
-		CanProbe: (c.state == Established || c.state == CloseWait) && c.peerWindow > 0 && !c.outputWaiting}
+		CanProbe: c.mayProbe() && c.peerWindow > 0 && !c.outputWaiting}
 	if duplicateACK {
 		e.DupACKs = c.dupACKs
 	}
@@ -101,6 +101,17 @@ func (c *TCPConn) detectLoss(kind recovery.Kind, now time.Time, acked uint64, ha
 		c.controller.OnLoss(congestion.LossEvent{Now: now, BytesInFlight: priorFlight, LostBytes: uint64(c.mss)})
 	}
 	return newLoss
+}
+
+// mayProbe reports whether queued data can still have a lost tail. Closing the
+// write side leaves accepted data in flight, often all of a short response.
+func (c *TCPConn) mayProbe() bool {
+	switch c.state {
+	case Established, CloseWait, FinWait1, Closing, LastAck:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *TCPConn) beginRecovery(now time.Time) {

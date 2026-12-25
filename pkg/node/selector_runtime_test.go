@@ -119,15 +119,12 @@ func TestSelectorRuntimeNoDatabaseOnConnectionPathAndLiveReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reserve the only DB connection. A selector target must still resolve.
-	lease, err := r.sqlite.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Reserve every DB connection. A selector target must still resolve.
+	release := reserveDatabase(t, r.sqlite.DB())
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	p, err := r.GetTarget(ctx, "tcp", "proxy", contractroute.Target{Type: "selector", ID: s.ID})
 	cancel()
-	_ = lease.Close()
+	release()
 	if err != nil || p == nil {
 		t.Fatal("selector attempted SQLite access on connection path", err)
 	}
@@ -384,7 +381,7 @@ func TestSpeedBudgetSurvivesReopenAndChargesCancelledTests(t *testing.T) {
 		t.Fatalf("first test must attempt the closed endpoint, got %v", err)
 	}
 	var reserved, version int64
-	if err := r.sqlite.DB().QueryRowContext(t.Context(), `SELECT reserved_bytes,accounting_version FROM node_speed_budget`).Scan(&reserved, &version); err != nil || reserved != request.DailyBudgetBytes || version != 2 {
+	if err := r.sqlite.DB().Read().QueryRowContext(t.Context(), `SELECT reserved_bytes,accounting_version FROM node_speed_budget`).Scan(&reserved, &version); err != nil || reserved != request.DailyBudgetBytes || version != 2 {
 		t.Fatalf("reservation=%d version=%d err=%v", reserved, version, err)
 	}
 	if _, err := r.Speed(t.Context(), node.ID, request); err == nil || err.Error() != "daily speed test traffic budget exhausted" {
@@ -399,11 +396,11 @@ func TestSpeedBudgetSurvivesReopenAndChargesCancelledTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The configuration export cannot reset the instance-wide traffic budget.
-	data, err := storagesqlite.ExportConfig(t.Context(), r2.sqlite.DB())
+	data, err := storagesqlite.ExportConfig(t.Context(), r2.sqlite.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := storagesqlite.RestoreConfig(t.Context(), r2.sqlite.DB(), data); err != nil {
+	if err := storagesqlite.RestoreConfig(t.Context(), r2.sqlite.DB().Write(), data); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r2.Speed(t.Context(), node.ID, request); err == nil || err.Error() != "daily speed test traffic budget exhausted" {
@@ -418,7 +415,7 @@ func TestSpeedBudgetUpgradeRefusesLegacyUsageUntilUTCReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := time.Now().UTC().Unix() / 86400
-	if _, err := r.sqlite.DB().ExecContext(t.Context(), `INSERT INTO node_speed_budget(id,day,reserved_bytes,accounting_version) VALUES(1,?,1024,1)`, day); err != nil {
+	if _, err := r.sqlite.DB().Write().ExecContext(t.Context(), `INSERT INTO node_speed_budget(id,day,reserved_bytes,accounting_version) VALUES(1,?,1024,1)`, day); err != nil {
 		t.Fatal(err)
 	}
 	req := contract.SpeedTestRequest{URL: "https://127.0.0.1:1", MaxBytes: 1024, DailyBudgetBytes: 1 << 20, DurationMS: 100, TimeoutMS: 100}
@@ -428,7 +425,7 @@ func TestSpeedBudgetUpgradeRefusesLegacyUsageUntilUTCReset(t *testing.T) {
 	if _, ok := r.proxies.store.Load(n.ID); ok {
 		t.Fatal("legacy budget rejection constructed outbound")
 	}
-	if _, err := r.sqlite.DB().ExecContext(t.Context(), `UPDATE node_speed_budget SET day=?`, day-1); err != nil {
+	if _, err := r.sqlite.DB().Write().ExecContext(t.Context(), `UPDATE node_speed_budget SET day=?`, day-1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Speed(t.Context(), n.ID, req); err == nil || errors.Is(err, errSpeedBudget) {
@@ -436,7 +433,7 @@ func TestSpeedBudgetUpgradeRefusesLegacyUsageUntilUTCReset(t *testing.T) {
 	}
 	var version int
 	var reserved int64
-	if err := r.sqlite.DB().QueryRowContext(t.Context(), `SELECT accounting_version,reserved_bytes FROM node_speed_budget`).Scan(&version, &reserved); err != nil || version != 2 || reserved != req.MaxBytes+contract.SpeedTransportAllowance {
+	if err := r.sqlite.DB().Read().QueryRowContext(t.Context(), `SELECT accounting_version,reserved_bytes FROM node_speed_budget`).Scan(&version, &reserved); err != nil || version != 2 || reserved != req.MaxBytes+contract.SpeedTransportAllowance {
 		t.Fatal(version, reserved, err)
 	}
 }

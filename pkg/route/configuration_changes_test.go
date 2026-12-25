@@ -87,7 +87,7 @@ func TestConfigurationDefaultsAtomicActivationAndPersistenceFailure(t *testing.T
 	if got := f.router.ms.Match(netapi.WithContext(f.ctx), addr); got.Mode() == ModeBlock {
 		t.Fatal("staging changed active routing")
 	}
-	if _, err = f.db.DB().ExecContext(f.ctx, `CREATE TRIGGER break_activation BEFORE UPDATE OF applied_revision ON route_configuration_state BEGIN SELECT RAISE(FAIL,'activation persistence unavailable');END`); err != nil {
+	if _, err = f.db.DB().Write().ExecContext(f.ctx, `CREATE TRIGGER break_activation BEFORE UPDATE OF applied_revision ON route_configuration_state BEGIN SELECT RAISE(FAIL,'activation persistence unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	d, err := f.backend.Journal().Payload(f.ctx, staged.ID)
@@ -108,7 +108,7 @@ func TestConfigurationDefaultsAtomicActivationAndPersistenceFailure(t *testing.T
 	if err != nil || entry.State != "staged" {
 		t.Fatalf("partial history=%+v err=%v", entry, err)
 	}
-	if _, err = f.db.DB().ExecContext(f.ctx, `DROP TRIGGER break_activation`); err != nil {
+	if _, err = f.db.DB().Write().ExecContext(f.ctx, `DROP TRIGGER break_activation`); err != nil {
 		t.Fatal(err)
 	}
 	committed := f.commit(t, staged)
@@ -187,7 +187,7 @@ func TestConfigurationRemotePrefetchReleasesDatabaseAndMasksProofs(t *testing.T)
 	f := routeConfigurationTest(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var count int
-		if err := f.db.DB().QueryRowContext(r.Context(), `SELECT count(*) FROM route_rules_v2`).Scan(&count); err != nil {
+		if err := f.db.DB().Read().QueryRowContext(r.Context(), `SELECT count(*) FROM route_rules_v2`).Scan(&count); err != nil {
 			t.Error(err)
 			w.WriteHeader(500)
 			return

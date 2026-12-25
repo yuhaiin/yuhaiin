@@ -11,19 +11,20 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 var ErrNotFound = errors.New("not found")
 
 type InboundStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 type InboundExecer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func NewInboundStore(db *sql.DB) *InboundStore {
+func NewInboundStore(db *sqldb.DB) *InboundStore {
 	return &InboundStore{db: db}
 }
 
@@ -34,7 +35,7 @@ func (s *InboundStore) Save(ctx context.Context, inbound contract.Inbound, updat
 	if updatedAt == 0 {
 		updatedAt = time.Now().Unix()
 	}
-	return SaveInboundContract(ctx, s.db, inbound, updatedAt)
+	return SaveInboundContract(ctx, s.db.Write(), inbound, updatedAt)
 }
 
 func SaveInboundContract(ctx context.Context, execer InboundExecer, inbound contract.Inbound, updatedAt int64) error {
@@ -95,7 +96,7 @@ func (s *InboundStore) Get(ctx context.Context, id string) (contract.Inbound, er
 	}
 
 	var dataJSON string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db.Read().QueryRowContext(ctx, `
 		SELECT data_json
 		FROM inbounds_v2
 		WHERE id = ?
@@ -131,7 +132,7 @@ func (s *InboundStore) walk(ctx context.Context, strict bool, visit func(contrac
 		return errors.New("inbound store database is nil")
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT id, data_json, enabled
 		FROM inbounds_v2
 		ORDER BY name, id
@@ -201,7 +202,7 @@ func (s *InboundStore) Delete(ctx context.Context, id string) error {
 		return errors.New("inbound store database is nil")
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

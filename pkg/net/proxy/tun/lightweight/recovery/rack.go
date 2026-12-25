@@ -17,6 +17,10 @@ type rack struct {
 	probeEnd, probeBytes                              uint32
 	probePending, probeRetrans, probed, rttSinceProbe bool
 	pto                                               time.Time
+	// plainDups counts consecutive duplicate ACKs without any SACK block;
+	// plain records that they, not SACK, started the current recovery.
+	plainDups int
+	plain     bool
 }
 
 func (r *rack) Sent(e SentEvent) {
@@ -105,6 +109,7 @@ func (r *rack) Evaluate(e Event, flight Flight) Decision {
 			d.RepairedBytes = r.probeBytes
 		}
 	}
+	r.countPlainDuplicate(e)
 	if e.InRecovery || e.Kind == Timeout || e.Kind == Reneging {
 		r.pto = time.Time{}
 		r.probePending = false
@@ -148,6 +153,9 @@ func (r *rack) Evaluate(e Event, flight Flight) Decision {
 			}
 		}
 	}
+	if d.Count == 0 && sacked == 0 {
+		r.detectPlainLoss(e, flight, &d)
+	}
 	if d.Count > 0 || d.More || e.Kind == Timeout || e.Kind == Reneging {
 		r.pto = time.Time{}
 		return d
@@ -181,4 +189,42 @@ func (r *rack) Evaluate(e Event, flight Flight) Decision {
 	}
 	d.Next = r.pto
 	return d
+}
+
+// A peer may negotiate SACK and still send duplicate ACKs without blocks.
+// gVisor, for example, reports out-of-order data only while ESTABLISHED, so a
+// half-closed client stops doing so. Time-based detection learns nothing from
+// such ACKs. RFC 5681 fast retransmit and the RFC 6582 partial-ACK rule still
+// apply to them; without those every loss would wait for an RTO.
+func (r *rack) countPlainDuplicate(e Event) {
+	if e.Kind == Timeout || e.Kind == Reneging || e.RecoveryDone {
+		r.plainDups, r.plain = 0, false
+		return
+	}
+	if e.Kind != ACK {
+		return
+	}
+	switch {
+	case e.HasSACK:
+		r.plainDups, r.plain = 0, false
+	case e.Acked > 0:
+		r.plainDups = 0
+	case e.DupACKs > 0 && !e.DSACK:
+		r.plainDups++
+	}
+}
+
+func (r *rack) detectPlainLoss(e Event, flight Flight, d *Decision) {
+	if e.Kind != ACK {
+		return
+	}
+	fast := r.plainDups == 3 && !e.InRecovery
+	partial := r.plain && e.Acked > 0 && e.InRecovery && !e.RecoveryDone
+	if !fast && !partial || flight.Len() == 0 {
+		return
+	}
+	if s := flight.At(0); s.Transmissions == 1 && !s.Repair && !s.Lost {
+		r.plain = true
+		d.lose(s)
+	}
 }

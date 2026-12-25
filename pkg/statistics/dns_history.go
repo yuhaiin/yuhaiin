@@ -19,6 +19,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 // DNS history bounds. A record is at most a few kilobytes, so the queue and
@@ -63,7 +64,7 @@ func DefaultDNSHistoryOptions() DNSHistoryOptions {
 // disabled. Completed traces enter a bounded queue without blocking; a full
 // queue discards the history record only, and SQLite errors never reach DNS.
 type DNSHistory struct {
-	db       *sql.DB
+	db       *sqldb.DB
 	insert   *sql.Stmt
 	options  DNSHistoryOptions
 	settings atomic.Pointer[contract.Settings]
@@ -85,7 +86,7 @@ type DNSHistory struct {
 
 var _ netapi.DNSObserver = (*DNSHistory)(nil)
 
-func NewDNSHistory(db *sql.DB, options DNSHistoryOptions) (*DNSHistory, error) {
+func NewDNSHistory(db *sqldb.DB, options DNSHistoryOptions) (*DNSHistory, error) {
 	if db == nil {
 		return nil, errors.New("dns history requires sqlite")
 	}
@@ -102,7 +103,7 @@ func NewDNSHistory(db *sql.DB, options DNSHistoryOptions) (*DNSHistory, error) {
 	if options.PruneInterval <= 0 {
 		options.PruneInterval = defaults.PruneInterval
 	}
-	insert, err := db.PrepareContext(context.Background(), insertDNSHistorySQL)
+	insert, err := db.Write().PrepareContext(context.Background(), insertDNSHistorySQL)
 	if err != nil {
 		return nil, fmt.Errorf("prepare dns history insert: %w", err)
 	}
@@ -254,7 +255,7 @@ func (h *DNSHistory) write(batch []*netapi.DNSTraceData) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -273,12 +274,12 @@ func (h *DNSHistory) pruneNow() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cutoff := time.Now().Add(-time.Duration(settings.RetentionHours) * time.Hour).UnixNano()
-	if _, err := h.db.ExecContext(ctx, `DELETE FROM dns_query_history WHERE created_at < ?`, cutoff); err != nil {
+	if _, err := h.db.Write().ExecContext(ctx, `DELETE FROM dns_query_history WHERE created_at < ?`, cutoff); err != nil {
 		log.Warn("prune dns history by age failed", "err", err)
 		return
 	}
 	// The boundary row is found through the (created_at, id) index.
-	if _, err := h.db.ExecContext(ctx, `DELETE FROM dns_query_history WHERE id IN (
+	if _, err := h.db.Write().ExecContext(ctx, `DELETE FROM dns_query_history WHERE id IN (
 		SELECT id FROM dns_query_history ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?)`, settings.MaxRecords); err != nil {
 		log.Warn("prune dns history by count failed", "err", err)
 	}
@@ -326,7 +327,7 @@ func (h *DNSHistory) SaveSettings(ctx context.Context, s contract.Settings) (con
 	}
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
-	if _, err := h.db.ExecContext(ctx, `INSERT INTO dns_query_history_settings(id, data_json) VALUES(1, ?)
+	if _, err := h.db.Write().ExecContext(ctx, `INSERT INTO dns_query_history_settings(id, data_json) VALUES(1, ?)
 		ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json`, string(data)); err != nil {
 		return contract.Settings{}, err
 	}
@@ -338,7 +339,7 @@ func (h *DNSHistory) SaveSettings(ctx context.Context, s contract.Settings) (con
 
 func (h *DNSHistory) loadSettings(ctx context.Context) (contract.Settings, error) {
 	var raw string
-	err := h.db.QueryRowContext(ctx, `SELECT data_json FROM dns_query_history_settings WHERE id = 1`).Scan(&raw)
+	err := h.db.Read().QueryRowContext(ctx, `SELECT data_json FROM dns_query_history_settings WHERE id = 1`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultDNSHistorySettings(), nil
 	}
@@ -356,7 +357,7 @@ func (h *DNSHistory) loadSettings(ctx context.Context) (contract.Settings, error
 }
 
 func (h *DNSHistory) Clear(ctx context.Context) (contract.ClearResponse, error) {
-	result, err := h.db.ExecContext(ctx, `DELETE FROM dns_query_history`)
+	result, err := h.db.Write().ExecContext(ctx, `DELETE FROM dns_query_history`)
 	if err != nil {
 		return contract.ClearResponse{}, err
 	}

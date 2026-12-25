@@ -57,7 +57,7 @@ func TestAccessPolicyPersistenceReferencesAndAtomicActivation(t *testing.T) {
 	if a.Controller.Config().Revision != 1 {
 		t.Fatal("invalid draft activated")
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_access_audit BEFORE INSERT ON management_security_events WHEN NEW.event='traffic_access.updated' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_access_audit BEFORE INSERT ON management_security_events WHEN NEW.event='traffic_access.updated' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	next := saved
@@ -69,10 +69,10 @@ func TestAccessPolicyPersistenceReferencesAndAtomicActivation(t *testing.T) {
 		t.Fatal("failed audit weakened active authorization")
 	}
 	var revision int
-	if err := s.db.QueryRowContext(t.Context(), `SELECT revision FROM traffic_access_config`).Scan(&revision); err != nil || revision != 1 {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT revision FROM traffic_access_config`).Scan(&revision); err != nil || revision != 1 {
 		t.Fatal("failed audit persisted", revision, err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `DROP TRIGGER fail_access_audit`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `DROP TRIGGER fail_access_audit`); err != nil {
 		t.Fatal(err)
 	}
 	next.Rules = nil

@@ -55,7 +55,7 @@ func NewResourcePolicies(ctx context.Context, store *Store, proxy *ProxyCredenti
 	config := resource.Config{}
 	var revision uint64
 	var data string
-	err = store.db.QueryRowContext(ctx, `SELECT revision,data FROM resource_config WHERE id=1`).Scan(&revision, &data)
+	err = store.db.Read().QueryRowContext(ctx, `SELECT revision,data FROM resource_config WHERE id=1`).Scan(&revision, &data)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -172,7 +172,7 @@ func (r *ResourcePolicies) Validate(ctx context.Context, config resource.Config)
 	if _, err := r.Control.PrepareResources(ctx, config, r.bindings); err != nil {
 		return AccessValidation{Errors: []string{err.Error()}}
 	}
-	tx, err := r.store.db.BeginTx(ctx, nil)
+	tx, err := r.store.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return AccessValidation{Errors: []string{"cannot validate resource references"}}
 	}

@@ -31,7 +31,7 @@ func SanitizeConfiguration(ctx context.Context, path string) error {
 	}
 	defer func() { _ = store.Close() }()
 
-	db := store.DB()
+	db := store.DB().Write()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin sqlite backup snapshot sanitizing failed: %w", err)

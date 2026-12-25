@@ -27,7 +27,7 @@ func (j *Journal) Stage(ctx context.Context, kind, plannedID, rollbackOf string,
 	if d.Kind != kind || d.ResourceID == "" {
 		return Change{}, ErrInvalid
 	}
-	tx, err := j.db.BeginTx(ctx, nil)
+	tx, err := j.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return Change{}, err
 	}

@@ -66,11 +66,11 @@ func readOAuthProvider(ctx context.Context, q interface {
 }
 
 func (s *Store) oauthProvider(ctx context.Context, provider string) (OAuthProvider, error) {
-	return readOAuthProvider(ctx, s.db, provider)
+	return readOAuthProvider(ctx, s.db.Read(), provider)
 }
 
 func (s *Store) OAuthProviders(ctx context.Context) ([]OAuthProvider, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT provider,client_id,redirect_url,issuer,name,enabled,revision,length(client_secret)>0 FROM management_oauth_providers ORDER BY provider`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT provider,client_id,redirect_url,issuer,name,enabled,revision,length(client_secret)>0 FROM management_oauth_providers ORDER BY provider`)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ type OAuthLink struct {
 }
 
 func (s *Store) OAuthLinks(ctx context.Context, owner string) ([]OAuthLink, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT provider,subject,display_name,created_at,issuer FROM management_oauth_links WHERE user_id=? ORDER BY provider`, owner)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT provider,subject,display_name,created_at,issuer FROM management_oauth_links WHERE user_id=? ORDER BY provider`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +258,7 @@ func (s *Store) completeOAuth(ctx context.Context, flow oauthFlow, link OAuthLin
 		return nil, ErrUnauthorized
 	}
 	link.DisplayName = strings.ToValidUTF8(link.DisplayName[:min(len(link.DisplayName), 255)], "")
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (s *Store) UnlinkOAuth(ctx context.Context, p Principal, provider string) e
 	if p.CredentialType != "session" {
 		return ErrForbidden
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

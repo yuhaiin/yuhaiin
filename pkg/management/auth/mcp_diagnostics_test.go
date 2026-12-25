@@ -89,7 +89,7 @@ func newDiagnosticsFixture(t *testing.T) *diagnosticsFixture {
 
 func (f *diagnosticsFixture) retrievals() int {
 	var n int
-	if err := f.runtime.store.db.QueryRowContext(f.t.Context(), `SELECT count(*) FROM management_security_events WHERE event='secret.retrieval_authorized' AND subject_id='logs.recent'`).Scan(&n); err != nil {
+	if err := f.runtime.store.db.Read().QueryRowContext(f.t.Context(), `SELECT count(*) FROM management_security_events WHERE event='secret.retrieval_authorized' AND subject_id='logs.recent'`).Scan(&n); err != nil {
 		f.t.Fatal(err)
 	}
 	return n

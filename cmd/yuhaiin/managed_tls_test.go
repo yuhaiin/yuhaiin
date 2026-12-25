@@ -31,6 +31,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -78,7 +79,7 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 				bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 				for {
-					r, err := certificates.New(reader).Get(bounded, id)
+					r, err := certificates.New(sqldb.Single(reader)).Get(bounded, id)
 					if err != nil {
 						return err
 					}
@@ -318,7 +319,7 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "DELETE FROM managed_certificate_material"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "DELETE FROM managed_certificate_material"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

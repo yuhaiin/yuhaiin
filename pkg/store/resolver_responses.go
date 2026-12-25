@@ -27,7 +27,7 @@ func (s *ResolverConfigStore) SaveResponseRules(ctx context.Context, config cont
 	if config.Rules == nil {
 		config.Rules = []contract.ResponseRule{}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return config, err
 	}

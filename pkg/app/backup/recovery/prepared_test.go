@@ -297,7 +297,7 @@ func TestPreparedImportRefusesChangedTargetIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, changeErr := db.DB().ExecContext(t.Context(), "UPDATE metadata SET value=? WHERE key='recovery_instance_id'", replacement)
+	_, changeErr := db.DB().Write().ExecContext(t.Context(), "UPDATE metadata SET value=? WHERE key='recovery_instance_id'", replacement)
 	if err := errors.Join(changeErr, db.Close()); err != nil {
 		t.Fatal(err)
 	}
