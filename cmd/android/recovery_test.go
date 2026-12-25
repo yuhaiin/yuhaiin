@@ -10,12 +10,12 @@ import (
 	"testing"
 
 	"filippo.io/age"
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 )
 
 func TestPendingRecoveryBlocksAndroidOwnersBeforeDatabaseWrites(t *testing.T) {

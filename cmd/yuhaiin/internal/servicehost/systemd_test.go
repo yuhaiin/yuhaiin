@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"filippo.io/age"
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"

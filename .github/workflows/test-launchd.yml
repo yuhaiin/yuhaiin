@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'cmd/yuhaiin/**'
-      - 'pkg/app/backup/**'
+      - 'pkg/backup/**'
       - 'pkg/update/**'
       - 'go.*'
       - '.github/workflows/test-launchd.yml'
@@ -13,7 +13,7 @@ on:
     branches: [main]
     paths:
       - 'cmd/yuhaiin/**'
-      - 'pkg/app/backup/**'
+      - 'pkg/backup/**'
       - 'pkg/update/**'
       - 'go.*'
       - '.github/workflows/test-launchd.yml'

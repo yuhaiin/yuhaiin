@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"time"
 
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 )
 
 func main() {

@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"

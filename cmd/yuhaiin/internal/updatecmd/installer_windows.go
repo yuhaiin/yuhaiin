@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/internal/version"
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 	"golang.org/x/sys/windows/svc"

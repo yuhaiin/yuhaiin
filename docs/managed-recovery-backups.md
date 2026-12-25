@@ -452,7 +452,7 @@ authentication and actual original/clone service restoration.
 Run the loopback resource benchmark with:
 
 ```sh
-go test ./pkg/app/backup -run '^$' -bench '^BenchmarkRecoveryArchiveRetrieval$' \
+go test ./pkg/backup -run '^$' -bench '^BenchmarkRecoveryArchiveRetrieval$' \
   -benchmem -benchtime=300ms -count=2
 ```
 
@@ -522,7 +522,7 @@ payload reads or deletion. It is not a large-backup deletion/downtime benchmark.
 There is no preceding implementation to compare. Reproduce with:
 
 ```sh
-go test ./pkg/app/backup/recovery -run '^$' \
+go test ./pkg/backup/recovery -run '^$' \
   -bench '^BenchmarkPointRetentionPlan$' -benchmem -benchtime=200ms -count=3
 ```
 

@@ -24,7 +24,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/updatecmd"
 	"github.com/Asutorufa/yuhaiin/internal/version"
 	"github.com/Asutorufa/yuhaiin/pkg/app"
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"

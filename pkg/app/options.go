@@ -22,7 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	backupapp "github.com/Asutorufa/yuhaiin/pkg/app/backup"
+	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
 	certmanager "github.com/Asutorufa/yuhaiin/pkg/cert/manager"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/credential"

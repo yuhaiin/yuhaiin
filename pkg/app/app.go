@@ -14,8 +14,8 @@ import (
 	"time"
 
 	dnswire "codeberg.org/miekg/dns"
-	backupapp "github.com/Asutorufa/yuhaiin/pkg/app/backup"
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"

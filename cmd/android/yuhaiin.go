@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/app"
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"

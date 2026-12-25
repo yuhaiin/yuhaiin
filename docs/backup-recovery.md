@@ -146,7 +146,7 @@ sanitizer. The file is opened as a seekable stream and removed on every
 success/error/cancellation path. Uploads no longer allocate a byte slice the size
 of the database. The source is not a raw copy of the live WAL database.
 
-`go test ./pkg/app/backup -run '^$' -bench '^BenchmarkConfigurationSnapshot$'
+`go test ./pkg/backup -run '^$' -bench '^BenchmarkConfigurationSnapshot$'
 -benchmem -benchtime=1s -count=2` compares 1,000 legacy and 1,000 current node
 rows plus 10,000 Gateway statistics rows on a warm local filesystem. On a Ryzen
 5 5600G, two runs before endpoint redaction took 24.2–24.4 ms and about

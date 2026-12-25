@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'pkg/app/**'
+      - 'pkg/backup/**'
       - 'pkg/s3/**'
       - 'pkg/management/**'
       - 'pkg/inbound/**'
