@@ -9,7 +9,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
 )
 
 const (

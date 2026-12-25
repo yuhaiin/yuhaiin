@@ -27,7 +27,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/keys"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/keys"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 

@@ -12,7 +12,8 @@ on:
       - 'pkg/net/netlink/**'
       - 'pkg/net/proxy/processnet/**'
       - 'pkg/net/proxy/localwrap/**'
-      - 'pkg/net/proxy/tun/lightweight*/**'
+      - 'pkg/net/proxy/tun/*.go'
+      - 'pkg/net/proxy/tun/lightweight/**'
       - 'pkg/inbound/**'
       - 'cmd/yuhaiin/**'
 

@@ -18,7 +18,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp/wire"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/ppp"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
@@ -417,7 +417,7 @@ func (l *serverLink) startData() error {
 		return err
 	}
 	l.device = dev
-	flows, err := lightweighttun.NewFromStack(dev.Stack(), netapi.WithIdentityHandler(l.server.handler, l.identity), []netip.Prefix{addr}, "sstp")
+	flows, err := tun.NewFromStack(dev.Stack(), netapi.WithIdentityHandler(l.server.handler, l.identity), []netip.Prefix{addr}, "sstp")
 	if err != nil {
 		return err
 	}

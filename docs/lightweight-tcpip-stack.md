@@ -75,7 +75,7 @@ bounded retransmission queue -> controller/window/pacing admission -> bounded
 IP output queue -> PacketIO writer. There is no goroutine per segment. Idle
 connections do not have goroutines or periodic timers by default.
 
-The adapter lives in `pkg/net/proxy/tun/lightweighttun`, keeping device/netapi
+The adapter lives in `pkg/net/proxy/tun`, keeping device/netapi
 (and their transitive gVisor dependencies) out of the core. It translates TCP
 addresses to StreamMeta, UDP addresses to Packet/writeback, and marks gateway
 and portal port 53 as DNS requests. Existing inbound DNS/FakeIP handling then

@@ -1,6 +1,6 @@
 //go:build !darwin || ios
 
-package lightweighttun
+package tun
 
 import "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 

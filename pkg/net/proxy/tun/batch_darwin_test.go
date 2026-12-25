@@ -1,6 +1,6 @@
 //go:build darwin && !ios
 
-package lightweighttun
+package tun
 
 import (
 	"errors"

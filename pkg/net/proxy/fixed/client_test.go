@@ -37,7 +37,7 @@ func TestUdpDetect(t *testing.T) {
 	t.Logf("Mock UDP server listening on %s", actualServerAddrPort.String())
 
 	// Create a fixed.Client with udpDetect enabled
-	fixedNode := ConfigV2{
+	fixedNode := MultiAddressConfig{
 		Addresses: []ConfigAddress{
 			{
 				Host: actualServerAddrPort.String(),
@@ -49,7 +49,7 @@ func TestUdpDetect(t *testing.T) {
 		UDPHappyEyeballs: true,
 	}
 
-	client, err := NewClientv2(fixedNode, nil) // passing nil for proxy since we're testing direct UDP
+	client, err := NewMultiAddressClient(fixedNode, nil) // passing nil for proxy since we're testing direct UDP
 	assert.NoError(t, err)
 
 	laddr, _ := netapi.ParseSysAddr(mockServer.LocalAddr().(*net.UDPAddr))
@@ -95,7 +95,7 @@ func TestOptimizationLeak(t *testing.T) {
 	actualServerUDPAddr := mockServer.LocalAddr().(*net.UDPAddr)
 	actualServerAddrPort := netip.MustParseAddrPort(actualServerUDPAddr.String())
 
-	fixedNode := ConfigV2{
+	fixedNode := MultiAddressConfig{
 		Addresses: []ConfigAddress{
 			{
 				Host: actualServerAddrPort.String(),
@@ -107,7 +107,7 @@ func TestOptimizationLeak(t *testing.T) {
 		UDPHappyEyeballs: true,
 	}
 
-	client, err := NewClientv2(fixedNode, nil)
+	client, err := NewMultiAddressClient(fixedNode, nil)
 	assert.NoError(t, err)
 
 	// 2. Baseline Goroutines

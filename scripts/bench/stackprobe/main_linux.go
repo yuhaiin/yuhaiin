@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
 	"golang.org/x/net/proxy"
 	"golang.org/x/sys/unix"
 )
@@ -187,7 +187,7 @@ func main() {
 			log.Fatal(openErr)
 		}
 		_ = unix.Close(*fd) // The production opener owns a duplicate.
-		packetIO, adaptErr := lightweighttun.NewPacketIO(native)
+		packetIO, adaptErr := tun.NewPacketIO(native)
 		if adaptErr != nil {
 			_ = native.Close()
 			log.Fatal(adaptErr)

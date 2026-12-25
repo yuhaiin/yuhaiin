@@ -8,7 +8,7 @@ The native wire codec (TLS handshake, HTTP PACK control messages, SHA-0 password
 challenge-response, Ethernet block records) is adapted from
 [xen0bit/veepin](https://github.com/xen0bit/veepin), licensed MIT.
 Its complete copyright and license terms are retained in
-[`native/THIRD_PARTY_LICENSE`](native/THIRD_PARTY_LICENSE).
+[`internal/native/THIRD_PARTY_LICENSE`](internal/native/THIRD_PARTY_LICENSE).
 
 ## Node configuration
 

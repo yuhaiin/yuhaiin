@@ -15,7 +15,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
@@ -26,7 +25,7 @@ func NewTun(o device.TunConfig, l netapi.Listener, handler netapi.Handler) (s ne
 	// Migrate historical TUN stack and driver selections to lightweight.
 	o.Stack = "lightweight"
 	o.Driver = device.DriverChannel
-	if err := lightweighttun.Validate(o); err != nil {
+	if err := validate(o); err != nil {
 		return nil, err
 	}
 	v4address, v4err := toPrefix(o.Portal, true)
@@ -76,7 +75,7 @@ func NewTun(o device.TunConfig, l netapi.Listener, handler netapi.Handler) (s ne
 		opt.Inet6Address = []netip.Prefix{v6address}
 	}
 
-	s, err = lightweighttun.New(opt)
+	s, err = newServer(opt)
 	if err != nil {
 		return nil, err
 	}

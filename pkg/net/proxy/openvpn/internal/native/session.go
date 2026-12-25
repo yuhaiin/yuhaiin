@@ -14,10 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/control"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/data"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/keys"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/wire"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/control"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/data"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/keys"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/wire"
 )
 
 // Session multiplexes the TLS control stream and encrypted IP packets on one

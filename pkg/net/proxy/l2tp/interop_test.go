@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/l2tp/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/l2tp/internal/native"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 )
 

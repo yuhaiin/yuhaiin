@@ -1,4 +1,4 @@
-package lightweighttun
+package tun
 
 import "testing"
 

@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/keys"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/keys"
 )
 
 // cipherPair builds a client and server Cipher with crossed keys, so packets one

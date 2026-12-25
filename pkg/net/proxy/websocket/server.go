@@ -10,7 +10,6 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	websocket "github.com/Asutorufa/yuhaiin/pkg/net/proxy/websocket/x"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
 
@@ -72,7 +71,7 @@ func (s *Server) Accept() (net.Conn, error) {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	var earlyData []byte
-	wsconn, err := websocket.NewServerConn(w, req, func(r *websocket.Request) error {
+	wsconn, err := NewServerConn(w, req, func(r *Request) error {
 		if r.Request.Header.Get("early_data") == "base64" {
 
 			earlyData = pool.GetBytes(base64.RawStdEncoding.DecodedLen(len(r.SecWebSocketKey)))

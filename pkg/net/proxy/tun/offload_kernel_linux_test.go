@@ -1,6 +1,6 @@
 //go:build linux && lightweight_kernel
 
-package lightweighttun
+package tun
 
 import (
 	"bytes"

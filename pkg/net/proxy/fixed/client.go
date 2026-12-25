@@ -37,6 +37,8 @@ type Client struct {
 	udpDetect    bool
 }
 
+// Config is one primary address with optional alternates, the shape of the
+// "fixed" and "simple" protocols.
 type Config struct {
 	Host             string          `json:"host"`
 	Port             int32           `json:"port"`
@@ -44,7 +46,9 @@ type Config struct {
 	NetworkInterface string          `json:"network_interface,omitzero"`
 }
 
-type ConfigV2 struct {
+// MultiAddressConfig is a flat address list, the shape of the "fixedv2" protocol.
+// NewClient converts Config to it.
+type MultiAddressConfig struct {
 	Addresses        []ConfigAddress `json:"addresses,omitzero"`
 	UDPHappyEyeballs bool            `json:"udp_happy_eyeballs,omitzero"`
 }
@@ -55,12 +59,13 @@ type ConfigAddress struct {
 	NetworkInterface string `json:"network_interface,omitzero"`
 }
 
+// The registered names are stored in user configurations and must not change.
 func init() {
 	register.RegisterProtocol("fixed", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(configFromContract(config), p)
 	})
 	register.RegisterProtocol("fixedv2", func(config contractnode.FixedV2, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClientv2(configV2FromContract(config), p)
+		return NewMultiAddressClient(multiAddressConfigFromContract(config), p)
 	})
 	register.RegisterProtocol("simple", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(configFromContract(config), p)
@@ -76,8 +81,8 @@ func configFromContract(config contractnode.Fixed) Config {
 	}
 }
 
-func configV2FromContract(config contractnode.FixedV2) ConfigV2 {
-	return ConfigV2{
+func multiAddressConfigFromContract(config contractnode.FixedV2) MultiAddressConfig {
+	return MultiAddressConfig{
 		Addresses:        addressesFromContract(config.Addresses),
 		UDPHappyEyeballs: config.UDPHappyEyeballs,
 	}
@@ -108,10 +113,10 @@ func NewClient(c Config, p netapi.Proxy) (netapi.Proxy, error) {
 		})
 	}
 
-	return NewClientv2(ConfigV2{Addresses: addrs}, p)
+	return NewMultiAddressClient(MultiAddressConfig{Addresses: addrs}, p)
 }
 
-func NewClientv2(c ConfigV2, p netapi.Proxy) (netapi.Proxy, error) {
+func NewMultiAddressClient(c MultiAddressConfig, p netapi.Proxy) (netapi.Proxy, error) {
 	var addrs []Addr
 
 	var er error

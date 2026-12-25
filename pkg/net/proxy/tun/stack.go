@@ -1,4 +1,4 @@
-package lightweighttun
+package tun
 
 import (
 	"context"
@@ -31,7 +31,7 @@ type server struct {
 
 var _ netapi.Accepter = (*server)(nil)
 
-func Validate(o device.TunConfig) error {
+func validate(o device.TunConfig) error {
 	if o.Driver != "" && o.Driver != device.DriverChannel {
 		return fmt.Errorf("lightweight: driver %q is unsupported; use channel", o.Driver)
 	}
@@ -50,8 +50,8 @@ func stackConfig(o *device.Opt) lightweight.Config {
 	}
 	return lightweight.Config{OutputScheduler: trafficcontrol.SchedulerMode(o.Tun.OutputScheduler), Addresses: addresses, MTU: o.MTU, LossRecovery: o.Tun.LossRecovery, CongestionControl: o.Tun.CongestionControl, Promiscuous: true, ForwardUDP: true, ForwardPing: forwardPing}
 }
-func New(o *device.Opt) (netapi.Accepter, error) {
-	if err := Validate(o.Tun); err != nil {
+func newServer(o *device.Opt) (netapi.Accepter, error) {
+	if err := validate(o.Tun); err != nil {
 		return nil, err
 	}
 	if o.Handler == nil {

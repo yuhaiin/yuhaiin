@@ -1,5 +1,5 @@
-// Package lightweighttun adapts the independent lightweight core to yuhaiin.
-package lightweighttun
+// Package tun serves TUN inbounds by adapting the independent lightweight core to yuhaiin.
+package tun
 
 import (
 	"errors"

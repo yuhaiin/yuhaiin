@@ -7,9 +7,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/control"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/data"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/keys"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/control"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/data"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/keys"
 )
 
 func nextKeyID(id uint8) uint8 { return id%7 + 1 }

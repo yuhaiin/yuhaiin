@@ -19,8 +19,8 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
 
-// Config is a WebSocket configuration
-type Config struct {
+// HandshakeConfig configures one client opening handshake
+type HandshakeConfig struct {
 	Host string
 	Path string
 
@@ -32,7 +32,7 @@ type Config struct {
 }
 
 // NewClient creates a new WebSocket client connection over rwc.
-func (config *Config) NewClient(SecWebSocketKey string, rwc net.Conn, request func(*http.Request) error, handshake func(*http.Response) error) (ws *Conn, err error) {
+func (config *HandshakeConfig) NewClient(SecWebSocketKey string, rwc net.Conn, request func(*http.Request) error, handshake func(*http.Response) error) (ws *Conn, err error) {
 	rwc, err = config.hybiClientHandshake(SecWebSocketKey, rwc, request, handshake)
 	if err != nil {
 		return
@@ -52,7 +52,7 @@ func generateNonce() string {
 }
 
 // Client handshake described in draft-ietf-hybi-thewebsocket-protocol-17
-func (config *Config) hybiClientHandshake(SecWebSocketKey string, conn net.Conn, request func(*http.Request) error, handshake func(*http.Response) error) (net.Conn, error) {
+func (config *HandshakeConfig) hybiClientHandshake(SecWebSocketKey string, conn net.Conn, request func(*http.Request) error, handshake func(*http.Response) error) (net.Conn, error) {
 	var nonce string
 	if SecWebSocketKey != "" {
 		nonce = SecWebSocketKey

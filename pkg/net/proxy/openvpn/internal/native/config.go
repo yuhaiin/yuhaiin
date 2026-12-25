@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/control"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/tlswrap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/control"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/tlswrap"
 )
 
 var ErrAuth = errors.New("openvpn: authentication rejected")

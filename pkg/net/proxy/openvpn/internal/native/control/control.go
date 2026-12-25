@@ -24,8 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/reliable"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native/wire"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/reliable"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/wire"
 )
 
 const (

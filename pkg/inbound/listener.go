@@ -15,7 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/aead"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/fixed"
 	yhttp "github.com/Asutorufa/yuhaiin/pkg/net/proxy/http"
-	yhttp2 "github.com/Asutorufa/yuhaiin/pkg/net/proxy/http2/v2"
+	yhttp2 "github.com/Asutorufa/yuhaiin/pkg/net/proxy/http2"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2"
 	krunletserver "github.com/Asutorufa/yuhaiin/pkg/net/proxy/krunlet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque"
@@ -23,7 +23,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/mock"
 	ymux "github.com/Asutorufa/yuhaiin/pkg/net/proxy/mux"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
-	yproxy "github.com/Asutorufa/yuhaiin/pkg/net/proxy/proxy"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/proxyproto"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/quic"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/reality"
 	redirserver "github.com/Asutorufa/yuhaiin/pkg/net/proxy/redir/server"
@@ -355,7 +355,7 @@ func contractTransport(config contract.Transport, lis netapi.Listener) (netapi.L
 			CryptoMethod: aead.CryptoMethod(aeadConfig.CryptoMethod),
 		}, lis)
 	case contract.TransportProxy:
-		return yproxy.NewServer(yproxy.ServerConfig{}, lis)
+		return proxyproto.NewServer(proxyproto.ServerConfig{}, lis)
 	default:
 		return nil, fmt.Errorf("unsupported contract inbound transport %q", config.Type)
 	}
