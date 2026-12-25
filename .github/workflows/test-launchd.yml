@@ -1,22 +1,22 @@
 name: macOS launchd maintenance
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'cmd/yuhaiin/**'
-      - 'pkg/backup/**'
-      - 'pkg/update/**'
-      - 'go.*'
-      - '.github/workflows/test-launchd.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'cmd/yuhaiin/**'
-      - 'pkg/backup/**'
+      - 'cmd/yuhaiin/internal/servicehost/**'
+      - 'cmd/yuhaiin/internal/updatecmd/**'
+      - 'cmd/yuhaiin/internal/recoverycmd/**'
       - 'pkg/update/**'
-      - 'go.*'
       - '.github/workflows/test-launchd.yml'
+      - '!**.md'
+  schedule:
+    - cron: '19 4 * * 6'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

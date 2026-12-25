@@ -1,20 +1,23 @@
-name: Build binary
+name: Build binaries
 
 on:
   workflow_call:
     inputs:
-      os:
+      name:
+        description: Artifact and cache name, unique within the calling run.
         type: string
         required: true
-      arch:
+      targets:
+        description: Space-separated OS/ARCH release targets, built in order on one runner.
         type: string
         required: true
-      runner:
-        type: string
-        default: ubuntu-latest
       front_version:
         type: string
         required: true
+      build-cache:
+        description: Restore, and on the default branch save, compiler outputs.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -25,10 +28,8 @@ defaults:
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner }}
-    env:
-      GOOS: ${{ inputs.os }}
-      RELEASE_ARCH: ${{ inputs.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,105 +37,63 @@ jobs:
 
       - uses: ./.github/actions/setup-go
         with:
-          cache-scope: release-${{ inputs.os }}-${{ inputs.arch }}
+          cache-scope: build-${{ inputs.name }}
           dependency-key: ${{ inputs.front_version }}
+          build-cache: ${{ inputs.build-cache }}
 
       - name: Update frontend
         env:
           FRONT_VERSION: ${{ inputs.front_version }}
         run: go get -v -u "github.com/yuhaiin/yuhaiin.github.io@${FRONT_VERSION}"
 
-      - name: Install Linux cgo toolchain
-        if: inputs.os == 'linux' && !endsWith(inputs.arch, '-glibc')
-        run: |
-          compiler=$(bash scripts/build/install-musl-toolchain.sh "$RELEASE_ARCH")
-          echo "CC=$compiler" >> "$GITHUB_ENV"
-
-      - name: Install Windows binary inspection tool
-        if: inputs.os == 'windows'
+      # llvm inspects Windows binaries. The FreeBSD SDK and GNU linker come
+      # prebuilt from a release asset (see freebsd-toolchain.yml) and only need
+      # clang on the host.
+      - name: Install host packages
+        if: contains(inputs.targets, 'windows/') || contains(inputs.targets, 'freebsd/arm64')
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y llvm
-
-      # The SDK and GNU linker come prebuilt from a release asset (see
-      # freebsd-toolchain.yml); only clang is needed on the host.
-      - name: Install FreeBSD cross compiler prerequisites
-        if: inputs.os == 'freebsd' && inputs.arch == 'arm64'
-        run: |
-          if ! command -v clang >/dev/null || ! command -v zstd >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install --no-install-recommends -y clang zstd
-          fi
-
-      - name: Install FreeBSD cross toolchain
-        if: inputs.os == 'freebsd' && inputs.arch == 'arm64'
-        run: |
-          compiler=$(bash scripts/build/install-freebsd-toolchain.sh "$RELEASE_ARCH")
-          echo "CC=$compiler" >> "$GITHUB_ENV"
+          sudo apt-get install --no-install-recommends -y clang llvm zstd
 
       - name: Cache OpenBSD SDK and LLVM
-        if: inputs.os == 'openbsd'
+        if: contains(inputs.targets, 'openbsd/')
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/openbsd-cross
-          key: openbsd-cross-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.arch == 'arm64' && 'arm64' || 'amd64' }}-${{ hashFiles('scripts/build/install-openbsd-toolchain.sh', 'scripts/build/install-windows-toolchain.sh') }}
+          # The directory holds one SDK per architecture the targets need.
+          key: openbsd-cross-v2-${{ runner.os }}-${{ runner.arch }}-${{ contains(inputs.targets, 'openbsd/amd64') && 'amd64' || '' }}${{ contains(inputs.targets, 'openbsd/arm64') && 'arm64' || '' }}-${{ hashFiles('scripts/build/install-openbsd-toolchain.sh', 'scripts/build/install-windows-toolchain.sh') }}
 
-      - name: Install OpenBSD cross toolchain
-        if: inputs.os == 'openbsd'
-        run: |
-          compiler=$(bash scripts/build/install-openbsd-toolchain.sh "$RELEASE_ARCH")
-          echo "CC=$compiler" >> "$GITHUB_ENV"
-
-      - name: Cross-link BSD SQLite regression binaries
-        if: inputs.os == 'openbsd' || (inputs.os == 'freebsd' && inputs.arch == 'arm64')
+      # Every target is attempted, so one failure does not hide another.
+      - name: Build and verify
         env:
-          GOARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'amd64' }}
-          GOAMD64: v1
-          CGO_ENABLED: '1'
-        run: |
-          # Compilation/link qualification only: Linux cannot execute BSD binaries.
-          for package in sqlite fakeip migrate; do
-            case "$package" in
-              sqlite) source=./pkg/db/sqlite ;;
-              fakeip) source=./pkg/net/dns/fakeip ;;
-              migrate) source=./pkg/migrate ;;
-            esac
-            binary="$RUNNER_TEMP/$package-$GOOS-$GOARCH.test"
-            go test -c -tags=sqlite_cgo -o "$binary" "$source"
-            bash "scripts/build/check-$GOOS-binary.sh" "$binary" "$GOARCH"
-          done
-
-      - name: Build
-        id: build
-        env:
+          TARGETS: ${{ inputs.targets }}
           RELEASE_CHANNEL: ${{ github.ref_type == 'branch' && github.ref_name == 'main' && 'main' || (contains(github.ref_name, 'beta') && 'beta' || 'stable') }}
           RELEASE_VERSION: ${{ github.ref_type == 'branch' && github.ref_name == 'main' && format('main-{0}', github.sha) || '' }}
-          RELEASE_TIMESTAMP: ${{ github.ref_type == 'branch' && github.ref_name == 'main' && github.event.head_commit.timestamp || '' }}
-        run: bash scripts/build/release.sh "$GOOS" "$RELEASE_ARCH"
+        run: |
+          if [[ "$RELEASE_CHANNEL" == main ]]; then
+            # Scheduled and manual runs carry no head_commit timestamp.
+            RELEASE_TIMESTAMP=$(git show --no-patch --format=%cI HEAD)
+            export RELEASE_TIMESTAMP
+          fi
+          read -r -a targets <<< "$TARGETS"
+          failed=()
+          for target in "${targets[@]}"; do
+            echo "::group::$target"
+            start=$SECONDS
+            if ! bash scripts/ci/build-release-target.sh "${target%%/*}" "${target#*/}" dist/release; then
+              failed+=("$target")
+            fi
+            echo "::endgroup::"
+            echo "$target: $((SECONDS - start))s"
+          done
+          if (( ${#failed[@]} )); then
+            echo "::error::Failed targets: ${failed[*]}"
+            exit 1
+          fi
 
-      - name: Verify Windows binary
-        if: inputs.os == 'windows'
-        env:
-          BINARY: ${{ steps.build.outputs.binary }}
-        run: bash scripts/build/check-windows-binary.sh "$BINARY" "$RELEASE_ARCH"
-
-      - name: Verify FreeBSD ARM64 binary
-        if: inputs.os == 'freebsd' && inputs.arch == 'arm64'
-        env:
-          BINARY: ${{ steps.build.outputs.binary }}
-        run: bash scripts/build/check-freebsd-binary.sh "$BINARY"
-
-      - name: Verify OpenBSD binary
-        if: inputs.os == 'openbsd'
-        env:
-          BINARY: ${{ steps.build.outputs.binary }}
-        run: bash scripts/build/check-openbsd-binary.sh "$BINARY" "$RELEASE_ARCH"
-
-      - name: Upload binary
+      - name: Upload binaries
         uses: actions/upload-artifact@v7
         with:
-          name: yuhaiin_${{ inputs.os }}_${{ inputs.arch }}
-          path: |
-            ${{ steps.build.outputs.binary }}
-            ${{ steps.build.outputs.binary }}.update.json
+          name: yuhaiin_${{ inputs.name }}
+          path: dist/release
           if-no-files-found: error

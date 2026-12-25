@@ -4,9 +4,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/actions/setup-go/**'
       - '.github/workflows/local-wrap.yml'
       - 'pkg/net/netapi/**'
       - 'pkg/net/netlink/**'
@@ -16,9 +13,13 @@ on:
       - 'pkg/net/proxy/tun/lightweight/**'
       - 'pkg/inbound/**'
       - 'cmd/yuhaiin/**'
+      - '!**.md'
+  schedule:
+    - cron: '53 5 * * 0'
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -4,14 +4,17 @@ on:
   pull_request:
     branches: [main]
     paths:
-      # Portable test files also import shared application packages.
-      - 'pkg/**'
-      - 'internal/**'
-      - 'go.mod'
-      - 'go.sum'
+      # Shared packages outside the stack are covered by the weekly run.
+      - 'pkg/net/proxy/tun/**'
+      - 'pkg/net/trafficcontrol/**'
+      - 'pkg/net/relay/**'
+      - 'pkg/net/nat/**'
       - 'scripts/bench/checksum_portable.py'
       - '.github/actions/setup-go/**'
       - '.github/workflows/lightweight-stack.yml'
+      - '!**.md'
+  schedule:
+    - cron: '43 4 * * 6'
   workflow_dispatch:
 
 concurrency:
@@ -73,6 +76,9 @@ jobs:
             targets: linux/amd64 linux/arm64 linux/386 linux/mipsle ios/arm64
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The pull request merge commit and its base, for the change check.
+          fetch-depth: 2
       - uses: ./.github/actions/setup-go
         with:
           cache-scope: portable-${{ matrix.group }}
@@ -94,8 +100,16 @@ jobs:
                 ;;
             esac
           done
-      - name: Execute ARM64 checksum and guard-page tests
+      - name: Check whether ARM64 emulation is needed
+        id: arm64
         if: matrix.group == 'core'
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] ||
+            ! git diff --quiet HEAD^1 HEAD -- 'pkg/net/proxy/tun/lightweight/checksum*'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Execute ARM64 checksum and guard-page tests
+        if: steps.arm64.outputs.run == 'true'
         env:
           CGO_ENABLED: '0'
           GOOS: linux

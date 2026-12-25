@@ -14,6 +14,7 @@ on:
       - example/management-auth/**
       - .github/workflows/tests.yml
       - .github/actions/setup-go/**
+      - '!**.md'
   push:
     branches: [main]
     paths:
@@ -27,6 +28,7 @@ on:
       - example/management-auth/**
       - .github/workflows/tests.yml
       - .github/actions/setup-go/**
+      - '!**.md'
   workflow_dispatch:
 
 permissions:

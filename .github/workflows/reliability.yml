@@ -30,6 +30,7 @@ on:
       - 'go.sum'
       - '.github/actions/setup-go/**'
       - '.github/workflows/reliability.yml'
+      - '!**.md'
   workflow_dispatch:
 
 concurrency:

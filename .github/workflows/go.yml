@@ -1,11 +1,28 @@
 name: Go
 
+# Pull requests and main pushes build representative targets on two runners.
+# Version tags, the nightly run and manual runs build all 26 release targets;
+# tags publish a release, and nightly/manual runs on main replace the rolling
+# `main` release. Never publish a subset there: the updater needs every asset to
+# match checksums.txt, and assets left from an older commit would not.
 on:
   push:
     branches: [main]
     tags: [v*]
+    # Path filters do not apply to tags.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'assets/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'assets/**'
+  schedule:
+    - cron: '47 1 * * *'
+  workflow_dispatch:
 
 # Cancel superseded workflow runs on the same ref.
 concurrency:
@@ -23,34 +40,29 @@ jobs:
   get_version:
     uses: ./.github/workflows/frontend-version.yml
 
-  # PRs exercise representative targets; main/tags still build the full release matrix.
-  pr-build:
-    if: github.event_name == 'pull_request'
+  build:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
     needs: get_version
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: linux, arch: amd64, runner: ubuntu-latest}
-          - {os: linux, arch: amd64-glibc, runner: ubuntu-latest}
-          - {os: linux, arch: arm64-glibc, runner: ubuntu-latest}
-          - {os: linux, arch: arm64, runner: ubuntu-latest}
-          - {os: linux, arch: mipsle, runner: ubuntu-latest}
-          - {os: freebsd, arch: arm64, runner: ubuntu-latest}
-          - {os: darwin, arch: arm64, runner: ubuntu-24.04}
-          - {os: windows, arch: amd64, runner: ubuntu-latest}
-          - {os: freebsd, arch: amd64, runner: ubuntu-latest}
-          - {os: openbsd, arch: amd64, runner: ubuntu-latest}
-          - {os: openbsd, arch: arm64, runner: ubuntu-latest}
-          - {os: android, arch: arm64, runner: ubuntu-latest}
+          - name: desktop
+            targets: >-
+              linux/amd64 linux/arm64 linux/mipsle linux/amd64-glibc linux/arm64-glibc
+              windows/amd64 darwin/arm64
+          - name: bsd-android
+            targets: >-
+              freebsd/amd64 freebsd/arm64 openbsd/amd64 openbsd/arm64 android/arm64
     uses: ./.github/workflows/build-binary.yml
     with:
-      os: ${{ matrix.os }}
-      arch: ${{ matrix.arch }}
-      runner: ${{ matrix.runner }}
+      name: ${{ matrix.name }}
+      targets: ${{ matrix.targets }}
       front_version: ${{ needs.get_version.outputs.front_version }}
 
   android:
+    # The nightly run has nothing to do when main is already published.
+    if: github.event_name != 'schedule' || needs.get_version.outputs.main_release != github.sha
     needs: get_version
     runs-on: ubuntu-latest
     steps:
@@ -98,65 +110,54 @@ jobs:
           path: dist/android
           if-no-files-found: error
 
-  linux:
-    if: github.event_name == 'push'
+  release-build:
+    if: >-
+      github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && needs.get_version.outputs.main_release != github.sha)
     needs: get_version
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, amd64v3, amd64v4, arm64, mipsle, amd64-glibc, amd64v3-glibc, amd64v4-glibc, arm64-glibc]
-    uses: ./.github/workflows/build-binary.yml
-    with:
-      os: linux
-      arch: ${{ matrix.arch }}
-      front_version: ${{ needs.get_version.outputs.front_version }}
-
-  darwin:
-    if: github.event_name == 'push'
-    needs: get_version
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, amd64v3, amd64v4, arm64]
-    uses: ./.github/workflows/build-binary.yml
-    with:
-      os: darwin
-      arch: ${{ matrix.arch }}
-      runner: ubuntu-24.04
-      front_version: ${{ needs.get_version.outputs.front_version }}
-
-  windows:
-    if: github.event_name == 'push'
-    needs: get_version
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, amd64v3, amd64v4, arm64]
-    uses: ./.github/workflows/build-binary.yml
-    with:
-      os: windows
-      arch: ${{ matrix.arch }}
-      front_version: ${{ needs.get_version.outputs.front_version }}
-
-  cross:
-    if: github.event_name == 'push'
-    needs: get_version
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [freebsd, openbsd]
-        arch: [amd64, amd64v3, amd64v4, arm64]
         include:
+          - {os: linux, arch: amd64}
+          - {os: linux, arch: amd64v3}
+          - {os: linux, arch: amd64v4}
+          - {os: linux, arch: arm64}
+          - {os: linux, arch: mipsle}
+          - {os: linux, arch: amd64-glibc}
+          - {os: linux, arch: amd64v3-glibc}
+          - {os: linux, arch: amd64v4-glibc}
+          - {os: linux, arch: arm64-glibc}
+          - {os: darwin, arch: amd64}
+          - {os: darwin, arch: amd64v3}
+          - {os: darwin, arch: amd64v4}
+          - {os: darwin, arch: arm64}
+          - {os: windows, arch: amd64}
+          - {os: windows, arch: amd64v3}
+          - {os: windows, arch: amd64v4}
+          - {os: windows, arch: arm64}
+          - {os: freebsd, arch: amd64}
+          - {os: freebsd, arch: amd64v3}
+          - {os: freebsd, arch: amd64v4}
+          - {os: freebsd, arch: arm64}
+          - {os: openbsd, arch: amd64}
+          - {os: openbsd, arch: amd64v3}
+          - {os: openbsd, arch: amd64v4}
+          - {os: openbsd, arch: arm64}
           - {os: android, arch: arm64}
     uses: ./.github/workflows/build-binary.yml
     with:
-      os: ${{ matrix.os }}
-      arch: ${{ matrix.arch }}
+      name: ${{ matrix.os }}_${{ matrix.arch }}
+      targets: ${{ matrix.os }}/${{ matrix.arch }}
       front_version: ${{ needs.get_version.outputs.front_version }}
+      # 26 compiler snapshots (about 260 MB each) would evict the caches pull
+      # requests restore from the 10 GB repository quota.
+      build-cache: false
 
   release:
+    # Skipped with release-build, so ordinary main pushes publish nothing.
     if: github.ref_type == 'tag' || (github.ref_type == 'branch' && github.ref_name == 'main')
-    needs: [linux, darwin, windows, cross, android]
+    needs: [release-build, android]
     permissions:
       contents: write
     runs-on: ubuntu-latest

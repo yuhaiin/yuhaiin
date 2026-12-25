@@ -2,9 +2,6 @@ name: L2TP server interop
 on:
   pull_request:
     paths:
-      - "go.mod"
-      - "go.sum"
-      - ".github/actions/setup-go/**"
       - "pkg/net/netapi/**"
       - "pkg/net/proxy/internal/testutil/**"
       - "pkg/net/proxy/wireguard/**"
@@ -14,6 +11,9 @@ on:
       - "pkg/register/register.go"
       - "scripts/bench/l2tp/**"
       - ".github/workflows/l2tp-interop.yml"
+      - '!**.md'
+  schedule:
+    - cron: '7 5 * * 0'
   workflow_dispatch:
     inputs:
       softether:
