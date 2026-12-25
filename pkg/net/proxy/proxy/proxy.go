@@ -16,7 +16,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("proxy", func(_ contractnode.Proxy, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("proxy", func(_ contractnode.Proxy, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{}, p)
 	})
 }

@@ -9,7 +9,7 @@ import (
 
 func TestSSHHostKeyGenerationAndStability(t *testing.T) {
 	config := new(contract.SSHProtocol)
-	if err := fillContractSSHHostKey(config); err != nil {
+	if err := fillSSHHostKey(config); err != nil {
 		t.Fatal(err)
 	}
 	if config.HostKey == "" {
@@ -23,14 +23,14 @@ func TestSSHHostKeyGenerationAndStability(t *testing.T) {
 		t.Fatalf("unexpected key algorithm: %s", key.PublicKey().Type())
 	}
 	first := config.HostKey
-	if err := fillContractSSHHostKey(config); err != nil {
+	if err := fillSSHHostKey(config); err != nil {
 		t.Fatal(err)
 	}
 	if config.HostKey != first {
 		t.Fatal("saving regenerated the SSH host key")
 	}
 	other := new(contract.SSHProtocol)
-	if err := fillContractSSHHostKey(other); err != nil {
+	if err := fillSSHHostKey(other); err != nil {
 		t.Fatal(err)
 	}
 	if other.HostKey == first {
@@ -38,9 +38,9 @@ func TestSSHHostKeyGenerationAndStability(t *testing.T) {
 	}
 }
 
-func TestFillGeneratedContractFieldsSSH(t *testing.T) {
+func TestFillGeneratedFieldsSSH(t *testing.T) {
 	inbound := contract.Inbound{Protocol: contract.Protocol{Type: contract.ProtocolSSH, SSH: &contract.SSHProtocol{}}}
-	if err := fillGeneratedContractFields(&inbound); err != nil {
+	if err := fillGeneratedFields(&inbound); err != nil {
 		t.Fatal(err)
 	}
 	if inbound.Protocol.SSH.HostKey == "" {

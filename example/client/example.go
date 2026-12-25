@@ -19,7 +19,7 @@ func main() {
 	_ = fixed.Config{}
 	_ = socks5.Config{}
 
-	pro, err := register.ContractDialer(contractnode.Node{
+	pro, err := register.Dialer(contractnode.Node{
 		ID:     "example",
 		Name:   "example",
 		Origin: "example",

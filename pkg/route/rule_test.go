@@ -168,7 +168,7 @@ func TestRulesStartupBuildsHostIndexBeforeTestingRoutes(t *testing.T) {
 		Mode:  "direct",
 		Rules: []contractroute.RuleExpr{{Type: "host", Host: &contractroute.ListRef{List: "direct_2_host"}}},
 	}}}, nil, route)
-	response, err := rules.TestContract(t.Context(), "us.aws.cdn.hf.co")
+	response, err := rules.Test(t.Context(), "us.aws.cdn.hf.co")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestMatcherRebuildSkipsDisabledRules(t *testing.T) {
 	}
 }
 
-func TestRuleTestContractSharesNetapiContext(t *testing.T) {
+func TestRuleTestSharesNetapiContext(t *testing.T) {
 	lists := &Lists{
 		hostTrie: newHostTrie(t.TempDir(), false),
 	}
@@ -340,7 +340,7 @@ func TestRuleTestContractSharesNetapiContext(t *testing.T) {
 	}
 
 	rules := &Rules{route: route}
-	resp, err := rules.TestContract(t.Context(), "www.baidu.com")
+	resp, err := rules.Test(t.Context(), "www.baidu.com")
 	if err != nil {
 		t.Fatalf("test route failed: %v", err)
 	}

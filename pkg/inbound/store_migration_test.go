@@ -14,7 +14,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/iface"
 )
 
-func TestContractStoreMigratesLegacyTunRouting(t *testing.T) {
+func TestStoreMigratesLegacyTunRouting(t *testing.T) {
 	ctx := t.Context()
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -38,7 +38,7 @@ func TestContractStoreMigratesLegacyTunRouting(t *testing.T) {
 	}
 	runtime := NewInbound(netapi.NewErrProxy(errors.New("test proxy")), WithSystemNetwork(manager))
 	t.Cleanup(func() { _ = runtime.Close() })
-	contracts := NewContractStore(inbounds, runtime)
+	contracts := NewStore(inbounds, runtime)
 	contracts.SetLegacyTunMigration(manager)
 	if err := contracts.Sync(ctx); err != nil {
 		t.Fatal(err)

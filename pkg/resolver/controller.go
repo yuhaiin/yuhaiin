@@ -9,36 +9,36 @@ import (
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 )
 
-type ContractController struct {
+type Controller struct {
 	resolver *ResolverCtr
 }
 
-func NewContractController(resolver *ResolverCtr) ContractController {
-	return ContractController{resolver: resolver}
+func NewController(resolver *ResolverCtr) Controller {
+	return Controller{resolver: resolver}
 }
 
-func (c ContractController) Save(ctx context.Context, resolver contractresolver.Resolver) (contractresolver.Resolver, error) {
+func (c Controller) Save(ctx context.Context, resolver contractresolver.Resolver) (contractresolver.Resolver, error) {
 	if c.resolver == nil {
 		return contractresolver.Resolver{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.SaveContract(ctx, resolver)
+	return c.resolver.Save(ctx, resolver)
 }
 
-func (c ContractController) Remove(ctx context.Context, id string) error {
+func (c Controller) Remove(ctx context.Context, id string) error {
 	if c.resolver == nil {
 		return errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.RemoveContract(ctx, id)
+	return c.resolver.Remove(ctx, id)
 }
 
-func (c ContractController) Cache(context.Context) (contractresolver.DNSCacheList, error) {
+func (c Controller) Cache(context.Context) (contractresolver.DNSCacheList, error) {
 	if c.resolver == nil || c.resolver.r == nil {
 		return contractresolver.DNSCacheList{}, errors.New("resolver cache controller is unavailable")
 	}
 	return c.resolver.r.DNSCache(), nil
 }
 
-func (c ContractController) ClearCache(_ context.Context, resolverID, domain string) (contractresolver.DNSCacheClearResponse, error) {
+func (c Controller) ClearCache(_ context.Context, resolverID, domain string) (contractresolver.DNSCacheClearResponse, error) {
 	if c.resolver == nil || c.resolver.r == nil {
 		return contractresolver.DNSCacheClearResponse{}, errors.New("resolver cache controller is unavailable")
 	}
@@ -55,52 +55,52 @@ func (c ContractController) ClearCache(_ context.Context, resolverID, domain str
 	return contractresolver.DNSCacheClearResponse{Removed: removed}, nil
 }
 
-type ContractConfigController struct {
+type ConfigController struct {
 	resolver *ResolverCtr
 }
 
-func NewContractConfigController(resolver *ResolverCtr) ContractConfigController {
-	return ContractConfigController{resolver: resolver}
+func NewConfigController(resolver *ResolverCtr) ConfigController {
+	return ConfigController{resolver: resolver}
 }
 
-func (c ContractConfigController) Hosts(ctx context.Context) (contractresolver.Hosts, error) {
+func (c ConfigController) Hosts(ctx context.Context) (contractresolver.Hosts, error) {
 	if c.resolver == nil {
 		return contractresolver.Hosts{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.ContractHosts(ctx)
+	return c.resolver.Hosts(ctx)
 }
 
-func (c ContractConfigController) SaveHosts(ctx context.Context, hosts contractresolver.Hosts) (contractresolver.Hosts, error) {
+func (c ConfigController) SaveHosts(ctx context.Context, hosts contractresolver.Hosts) (contractresolver.Hosts, error) {
 	if c.resolver == nil {
 		return contractresolver.Hosts{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.SaveContractHosts(ctx, hosts)
+	return c.resolver.SaveHosts(ctx, hosts)
 }
 
-func (c ContractConfigController) FakeDNS(ctx context.Context) (contractresolver.FakeDNS, error) {
+func (c ConfigController) FakeDNS(ctx context.Context) (contractresolver.FakeDNS, error) {
 	if c.resolver == nil {
 		return contractresolver.FakeDNS{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.ContractFakedns(ctx)
+	return c.resolver.FakeDNS(ctx)
 }
 
-func (c ContractConfigController) SaveFakeDNS(ctx context.Context, config contractresolver.FakeDNS) (contractresolver.FakeDNS, error) {
+func (c ConfigController) SaveFakeDNS(ctx context.Context, config contractresolver.FakeDNS) (contractresolver.FakeDNS, error) {
 	if c.resolver == nil {
 		return contractresolver.FakeDNS{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.SaveContractFakedns(ctx, config)
+	return c.resolver.SaveFakeDNS(ctx, config)
 }
 
-func (c ContractConfigController) Server(ctx context.Context) (contractresolver.Server, error) {
+func (c ConfigController) Server(ctx context.Context) (contractresolver.Server, error) {
 	if c.resolver == nil {
 		return contractresolver.Server{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.ContractServer(ctx)
+	return c.resolver.Server(ctx)
 }
 
-func (c ContractConfigController) SaveServer(ctx context.Context, server contractresolver.Server) (contractresolver.Server, error) {
+func (c ConfigController) SaveServer(ctx context.Context, server contractresolver.Server) (contractresolver.Server, error) {
 	if c.resolver == nil {
 		return contractresolver.Server{}, errors.New("resolver controller is unavailable")
 	}
-	return c.resolver.SaveContractServer(ctx, server)
+	return c.resolver.SaveServer(ctx, server)
 }

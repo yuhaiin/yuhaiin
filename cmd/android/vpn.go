@@ -260,11 +260,11 @@ func (a *App) VpnEnabled() bool {
 func (a *App) SetVpnEnabled(enabled bool) error { return a.setVpnEnabled(enabled, true) }
 
 func (a *App) androidTun() (contractinbound.Inbound, error) {
-	contracts := a.contractStore()
-	if contracts == nil {
+	inbounds := a.inboundStore()
+	if inbounds == nil {
 		return contractinbound.Inbound{}, errors.New("yuhaiin is not running")
 	}
-	list, err := contracts.List(context.Background())
+	list, err := inbounds.List(context.Background())
 	if err != nil {
 		return contractinbound.Inbound{}, err
 	}
@@ -278,8 +278,8 @@ func (a *App) androidTun() (contractinbound.Inbound, error) {
 func (a *App) setVpnEnabled(enabled, retry bool) error {
 	a.vpnMu.Lock()
 	defer a.vpnMu.Unlock()
-	contracts := a.contractStore()
-	if contracts == nil {
+	inbounds := a.inboundStore()
+	if inbounds == nil {
 		return errors.New("yuhaiin is not running")
 	}
 	cfg, err := a.androidTun()
@@ -295,10 +295,10 @@ func (a *App) setVpnEnabled(enabled, retry bool) error {
 		if inst := a.instanceSnapshot(); inst != nil {
 			_ = inst.Inbound.Remove(cfg.ID)
 		}
-		return contracts.Retry(ctx, cfg.ID)
+		return inbounds.Retry(ctx, cfg.ID)
 	}
 	cfg.Enabled = enabled
-	if err := contracts.Save(ctx, cfg, 0); err != nil {
+	if err := inbounds.Save(ctx, cfg, 0); err != nil {
 		return fmt.Errorf("%s TUN inbound: %w", map[bool]string{true: "enable", false: "disable"}[enabled], err)
 	}
 	return nil

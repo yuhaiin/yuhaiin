@@ -25,7 +25,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 )
 
-type ContractStore struct {
+type Store struct {
 	store    *store.InboundStore
 	runtime  *Inbound
 	migrator LegacyTunMigrator
@@ -33,8 +33,8 @@ type ContractStore struct {
 	qosMu    sync.Mutex // Serializes durable writes with runtime snapshot activation.
 }
 
-func NewContractStore(store *store.InboundStore, runtime *Inbound) *ContractStore {
-	return &ContractStore{store: store, runtime: runtime}
+func NewStore(store *store.InboundStore, runtime *Inbound) *Store {
+	return &Store{store: store, runtime: runtime}
 }
 
 // LegacyTunMigrator converts TUN route settings into System Network rules
@@ -45,12 +45,12 @@ type LegacyTunMigrator interface {
 
 // SetLegacyTunMigration migrates legacy TUN routing at Sync and on every
 // save, including inbounds restored from older backups.
-func (s *ContractStore) SetLegacyTunMigration(m LegacyTunMigrator) { s.migrator = m }
+func (s *Store) SetLegacyTunMigration(m LegacyTunMigrator) { s.migrator = m }
 
 // migrateLegacyTun converts legacy TUN routing and clears it from storage.
 // On failure the inbounds keep their legacy fields (which TUNs ignore) and
 // migration is retried next time.
-func (s *ContractStore) migrateLegacyTun(ctx context.Context, items []contract.Inbound) []contract.Inbound {
+func (s *Store) migrateLegacyTun(ctx context.Context, items []contract.Inbound) []contract.Inbound {
 	if s.migrator == nil || !slices.ContainsFunc(items, sysnet.HasLegacyRouting) {
 		return items
 	}
@@ -73,7 +73,7 @@ func (s *ContractStore) migrateLegacyTun(ctx context.Context, items []contract.I
 	return items
 }
 
-func (s *ContractStore) Sync(ctx context.Context) error {
+func (s *Store) Sync(ctx context.Context) error {
 	// Listeners must never admit a stream with the default unlimited policy
 	// while durable configuration is still being loaded or validated.
 	s.qosMu.Lock()
@@ -104,21 +104,21 @@ func (s *ContractStore) Sync(ctx context.Context) error {
 			log.Warn("skip invalid stored inbound runtime", "id", item.ID, "err", err)
 			continue
 		}
-		result = errors.Join(result, s.runtime.SaveContract(item))
+		result = errors.Join(result, s.runtime.Save(item))
 	}
 	return result
 }
 
 // TrafficControl provides the persisted QoS profiles used by both the API
 // and the engine. Runtime activation occurs after durable validation/save.
-func (s *ContractStore) TrafficControlStatus() trafficcontrol.Status {
+func (s *Store) TrafficControlStatus() trafficcontrol.Status {
 	return s.runtime.TrafficControlStatus()
 }
 
-func (s *ContractStore) TrafficControl(ctx context.Context) (trafficcontrol.Config, error) {
+func (s *Store) TrafficControl(ctx context.Context) (trafficcontrol.Config, error) {
 	return s.store.TrafficControl(ctx)
 }
-func (s *ContractStore) SaveTrafficControl(ctx context.Context, cfg trafficcontrol.Config) error {
+func (s *Store) SaveTrafficControl(ctx context.Context, cfg trafficcontrol.Config) error {
 	s.qosMu.Lock()
 	defer s.qosMu.Unlock()
 	if err := s.store.SaveTrafficControl(ctx, cfg); err != nil {
@@ -127,15 +127,15 @@ func (s *ContractStore) SaveTrafficControl(ctx context.Context, cfg trafficcontr
 	return s.runtime.SetTrafficControl(cfg)
 }
 
-func (s *ContractStore) List(ctx context.Context) ([]contract.Inbound, error) {
+func (s *Store) List(ctx context.Context) ([]contract.Inbound, error) {
 	return s.store.List(ctx)
 }
 
-func (s *ContractStore) Get(ctx context.Context, id string) (contract.Inbound, error) {
+func (s *Store) Get(ctx context.Context, id string) (contract.Inbound, error) {
 	return s.store.Get(ctx, id)
 }
 
-func (s *ContractStore) Save(ctx context.Context, inbound contract.Inbound, updatedAt int64) error {
+func (s *Store) Save(ctx context.Context, inbound contract.Inbound, updatedAt int64) error {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	previous, err := s.store.Get(ctx, inbound.ID)
@@ -157,7 +157,7 @@ func (s *ContractStore) Save(ctx context.Context, inbound contract.Inbound, upda
 	if err != nil {
 		return err
 	}
-	if err := fillGeneratedContractFields(&inbound); err != nil {
+	if err := fillGeneratedFields(&inbound); err != nil {
 		return err
 	}
 	if updatedAt == 0 {
@@ -171,10 +171,10 @@ func (s *ContractStore) Save(ctx context.Context, inbound contract.Inbound, upda
 		return err
 	}
 	saved = s.migrateLegacyTun(ctx, []contract.Inbound{saved})[0]
-	return s.runtime.SaveContract(saved)
+	return s.runtime.Save(saved)
 }
 
-func (s *ContractStore) Delete(ctx context.Context, id string) error {
+func (s *Store) Delete(ctx context.Context, id string) error {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	// Serialize the SQLite delete with the periodic ingress flush. Otherwise
@@ -190,11 +190,11 @@ func (s *ContractStore) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *ContractStore) Settings(ctx context.Context) (store.InboundSettings, error) {
+func (s *Store) Settings(ctx context.Context) (store.InboundSettings, error) {
 	return s.store.Settings(ctx)
 }
 
-func (s *ContractStore) SaveSettings(ctx context.Context, settings store.InboundSettings) error {
+func (s *Store) SaveSettings(ctx context.Context, settings store.InboundSettings) error {
 	if err := s.store.SaveSettings(ctx, settings); err != nil {
 		return err
 	}
@@ -202,18 +202,18 @@ func (s *ContractStore) SaveSettings(ctx context.Context, settings store.Inbound
 	return nil
 }
 
-func (s *ContractStore) applySettings(settings store.InboundSettings) {
+func (s *Store) applySettings(settings store.InboundSettings) {
 	s.runtime.SetHijackDns(settings.HijackDNS)
 	s.runtime.SetHijackDnsFakeip(settings.HijackDNSFakeIP)
 	s.runtime.SetSniff(settings.Sniff)
 }
 
-func fillGeneratedContractFields(inbound *contract.Inbound) error {
+func fillGeneratedFields(inbound *contract.Inbound) error {
 	if inbound.Protocol.LANLink != nil {
 		return inbound.Protocol.LANLink.FillDefaults()
 	}
 	if inbound.Protocol.Type == contract.ProtocolSSH && inbound.Protocol.SSH != nil {
-		if err := fillContractSSHHostKey(inbound.Protocol.SSH); err != nil {
+		if err := fillSSHHostKey(inbound.Protocol.SSH); err != nil {
 			return err
 		}
 	}
@@ -224,14 +224,14 @@ func fillGeneratedContractFields(inbound *contract.Inbound) error {
 			if transport.TLSAuto == nil {
 				continue
 			}
-			if err := fillContractTLSAuto(transport.TLSAuto); err != nil {
+			if err := fillTLSAuto(transport.TLSAuto); err != nil {
 				return err
 			}
 		case contract.TransportReality:
 			if transport.Reality == nil {
 				continue
 			}
-			if err := fillContractReality(transport.Reality); err != nil {
+			if err := fillReality(transport.Reality); err != nil {
 				return err
 			}
 		}
@@ -239,7 +239,7 @@ func fillGeneratedContractFields(inbound *contract.Inbound) error {
 	return nil
 }
 
-func fillContractReality(config *contract.RealityTransport) error {
+func fillReality(config *contract.RealityTransport) error {
 	if config.PrivateKey != "" {
 		return nil
 	}
@@ -252,7 +252,7 @@ func fillContractReality(config *contract.RealityTransport) error {
 	return nil
 }
 
-func fillContractTLSAuto(config *contract.TLSAutoTransport) error {
+func fillTLSAuto(config *contract.TLSAutoTransport) error {
 	if _, err := tls.NormalizePQMode(config.PQMode); err != nil {
 		return err
 	}
@@ -355,9 +355,9 @@ func fillContractTLSAuto(config *contract.TLSAutoTransport) error {
 	return nil
 }
 
-// fillContractSSHHostKey creates the server identity once before persisting
+// fillSSHHostKey creates the server identity once before persisting
 // the inbound. Secret merging preserves an existing key on subsequent saves.
-func fillContractSSHHostKey(config *contract.SSHProtocol) error {
+func fillSSHHostKey(config *contract.SSHProtocol) error {
 	if config.HostKey != "" {
 		return nil
 	}

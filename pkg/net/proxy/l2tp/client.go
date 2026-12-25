@@ -51,10 +51,10 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("l2tp", func(cfg contractnode.L2TP, upstream netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("l2tp", func(cfg contractnode.L2TP, upstream netapi.Proxy) (netapi.Proxy, error) {
 		return NewOutbound(Config{TCPSettings: cfg.TCPSettings, Version: 2, AuthType: cfg.AuthType, Gateway: cfg.Gateway, Username: cfg.Username, Password: cfg.Password, SharedSecret: cfg.SharedSecret, Hostname: cfg.Hostname, MTU: int(cfg.MTU), IPv6: cfg.IPv6, IPv6Address: cfg.IPv6Address, AutoReconnect: cfg.AutoReconnect}, upstream)
 	})
-	register.RegisterContractPoint("l2tpv3", func(cfg contractnode.L2TPv3, upstream netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("l2tpv3", func(cfg contractnode.L2TPv3, upstream netapi.Proxy) (netapi.Proxy, error) {
 		local, err := hex.DecodeString(cfg.LocalCookie)
 		if err != nil {
 			return nil, fmt.Errorf("l2tpv3: local cookie: %w", err)

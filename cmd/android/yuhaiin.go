@@ -51,13 +51,13 @@ type App struct {
 	startCancel   context.CancelFunc
 
 	vpnMu         sync.Mutex
-	contracts     atomic.Pointer[inbound.ContractStore]
+	inbounds      atomic.Pointer[inbound.Store]
 	platformToken string
 	port          int32
 	https         bool
 }
 
-func (a *App) contractStore() *inbound.ContractStore { return a.contracts.Load() }
+func (a *App) inboundStore() *inbound.Store { return a.inbounds.Load() }
 
 func (a *App) instanceSnapshot() *app.AppInstance {
 	if !a.started.Load() {
@@ -263,13 +263,13 @@ func (a *App) Start(opt *Opts) error {
 		_ = app.Close()
 		return err
 	}
-	contracts := inbound.NewContractStore(store.NewInboundStore(stateDB), app.Inbound)
+	inbounds := inbound.NewStore(store.NewInboundStore(stateDB), app.Inbound)
 	platform := newPlatformAPI(a, token)
 	server, serverListener := newAndroidHTTPServer(platform.wrap(app.Mux), lis)
 
 	a.server = server
 	a.instance = app
-	a.contracts.Store(contracts)
+	a.inbounds.Store(inbounds)
 	a.platformToken = token
 	a.port = listenerPortOf(lis)
 	a.https = server.TLSConfig != nil
@@ -284,7 +284,7 @@ func (a *App) Start(opt *Opts) error {
 	go func() {
 		defer a.started.Store(false)
 		defer func() {
-			a.contracts.Store(nil)
+			a.inbounds.Store(nil)
 			activeAppMu.Lock()
 			if activeApp == a {
 				activeApp = nil

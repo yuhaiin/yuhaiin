@@ -288,7 +288,7 @@ func expandShareFeed(ctx context.Context, queryer NodeQueryer, entries []contrac
 	for _, entry := range entries {
 		switch entry.Kind {
 		case contractsubscription.ShareFeedEntryNode:
-			node, err := getNodeContract(ctx, queryer, entry.Value)
+			node, err := getNode(ctx, queryer, entry.Value)
 			if err != nil {
 				if !errors.Is(err, ErrNotFound) {
 					log.Warn("share feed skips unreadable node", "id", entry.Value, "err", err)
@@ -298,7 +298,7 @@ func expandShareFeed(ctx context.Context, queryer NodeQueryer, entries []contrac
 			}
 			add(node, contractsubscription.ShareFeedEntryNode)
 		case contractsubscription.ShareFeedEntryGroup:
-			group, err := groupNodeContracts(ctx, queryer, entry.Value)
+			group, err := groupNodes(ctx, queryer, entry.Value)
 			if err != nil {
 				return nil, preview, err
 			}
@@ -314,8 +314,8 @@ func expandShareFeed(ctx context.Context, queryer NodeQueryer, entries []contrac
 	return nodes, preview, nil
 }
 
-// groupNodeContracts lists a group in the node list's order.
-func groupNodeContracts(ctx context.Context, queryer NodeQueryer, group string) ([]contractnode.Node, error) {
+// groupNodes lists a group in the node list's order.
+func groupNodes(ctx context.Context, queryer NodeQueryer, group string) ([]contractnode.Node, error) {
 	rows, err := queryer.QueryContext(ctx, `
 		SELECT id, data_json FROM nodes_v2
 		WHERE COALESCE(NULLIF(group_name, ''), ?) = ?
@@ -331,7 +331,7 @@ func groupNodeContracts(ctx context.Context, queryer NodeQueryer, group string) 
 		if err := rows.Scan(&id, &dataJSON); err != nil {
 			return nil, fmt.Errorf("scan node failed: %w", err)
 		}
-		node, err := decodeNodeContract(dataJSON)
+		node, err := decodeNode(dataJSON)
 		if err != nil {
 			log.Warn("share feed skips unreadable node", "id", id, "err", err)
 			continue

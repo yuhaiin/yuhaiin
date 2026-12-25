@@ -72,7 +72,7 @@ func TestResolverProbeUsesDraftAndBypassesCache(t *testing.T) {
 	}()
 	t.Cleanup(func() { _ = socket.Close(); <-done })
 	manager := NewResolver(direct.Default)
-	ctr := NewContractController(&ResolverCtr{r: manager})
+	ctr := NewController(&ResolverCtr{r: manager})
 	request := contractresolver.TestRequest{Resolver: contractresolver.Resolver{ID: "draft", Name: "Unsaved", Type: "udp", Host: socket.LocalAddr().String()}, Domain: "example.com", QueryType: "TXT"}
 	for range 2 {
 		got, err := ctr.Test(t.Context(), request)

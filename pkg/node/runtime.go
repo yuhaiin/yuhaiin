@@ -179,7 +179,7 @@ func (r *NodeRuntime) Save(ctx context.Context, node contractnode.Node) (contrac
 	return node, nil
 }
 
-func (r *NodeRuntime) ReplaceRemoteContractNodes(ctx context.Context, group string, points []contractnode.Node) error {
+func (r *NodeRuntime) ReplaceRemoteNodes(ctx context.Context, group string, points []contractnode.Node) error {
 	nodes, err := r.openNodes(ctx)
 	if err != nil {
 		return err
@@ -327,8 +327,8 @@ func (r *NodeRuntime) Active(context.Context) ([]contractnode.Node, error) {
 		}
 		value.mu.RLock()
 		defer value.mu.RUnlock()
-		if value.ContractConfig != nil {
-			items = append(items, *value.ContractConfig)
+		if value.Config != nil {
+			items = append(items, *value.Config)
 		}
 		return true
 	})
@@ -514,7 +514,7 @@ func (r *NodeRuntime) Latency(ctx context.Context, id string, req contractnode.L
 	return result, err
 }
 
-func (r *NodeRuntime) getContractDialer(ctx context.Context, id string, node contractnode.Node, expected ...uint64) (netapi.Proxy, error) {
+func (r *NodeRuntime) getDialer(ctx context.Context, id string, node contractnode.Node, expected ...uint64) (netapi.Proxy, error) {
 	if id == "" {
 		return nil, fmt.Errorf("node ID is empty")
 	}
@@ -549,11 +549,11 @@ func (r *NodeRuntime) getContractDialer(ctx context.Context, id string, node con
 		if netapi.IsBackgroundProbe(ctx) && requiresEstablishedClient(resolved.Chain) {
 			return nil, netapi.ErrBackgroundProbeUnavailable
 		}
-		proxy, diagnostics, err := register.ContractDialerWithDiagnostics(resolved)
+		proxy, diagnostics, err := register.DialerWithDiagnostics(resolved)
 		if err != nil {
 			return nil, err
 		}
-		return &ProxyEntry{Proxy: proxy, TCPDiagnostics: diagnostics, ContractConfig: &node, Name: node.Name}, nil
+		return &ProxyEntry{Proxy: proxy, TCPDiagnostics: diagnostics, Config: &node, Name: node.Name}, nil
 	})
 	if err != nil {
 		if r.observer != nil && !localProbeDenial(err) {
@@ -610,7 +610,7 @@ func (r *NodeRuntime) selected(ctx context.Context, network string) (netapi.Prox
 	if !ok {
 		return nil, fmt.Errorf("selected %s node not found", network)
 	}
-	return r.getContractDialer(ctx, id, n, snapshot.generations[id])
+	return r.getDialer(ctx, id, n, snapshot.generations[id])
 }
 
 func (r *NodeRuntime) GetDialerByID(ctx context.Context, id string) (netapi.Proxy, error) {
@@ -618,7 +618,7 @@ func (r *NodeRuntime) GetDialerByID(ctx context.Context, id string) (netapi.Prox
 	if err != nil {
 		return nil, err
 	}
-	return r.getContractDialer(ctx, id, n, epoch)
+	return r.getDialer(ctx, id, n, epoch)
 }
 
 type latencyDialer struct {

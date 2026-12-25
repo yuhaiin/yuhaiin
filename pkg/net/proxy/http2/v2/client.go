@@ -31,7 +31,7 @@ type Config struct {
 }
 
 func init() {
-	register.RegisterContractPoint("http2", func(config contractnode.Concurrency, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("http2", func(config contractnode.Concurrency, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{Concurrency: config.Concurrency}, p)
 	})
 }

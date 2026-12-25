@@ -51,7 +51,7 @@ type object struct {
 }
 
 func init() {
-	register.RegisterContractPoint("reject", func(contractnode.Reject, netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("reject", func(contractnode.Reject, netapi.Proxy) (netapi.Proxy, error) {
 		return Default, nil
 	})
 }

@@ -237,7 +237,7 @@ func TestNodeConfigurationGenerationRejectsOldPlansAndEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.getContractDialer(t.Context(), n.ID, oldPlan.nodes[n.ID], epoch); !errors.Is(err, errNodeReconfigured) {
+	if _, err := r.getDialer(t.Context(), n.ID, oldPlan.nodes[n.ID], epoch); !errors.Is(err, errNodeReconfigured) {
 		t.Fatal("old config poisoned cache", err)
 	}
 	oldProxy.(*observedProxy).recordEvidence(true, contract.HealthSample{Kind: "connect", OK: true}, nil)
@@ -412,7 +412,7 @@ func TestRecreatedNodeIDRejectsPreviousConfiguration(t *testing.T) {
 	if _, err := r.Save(t.Context(), n); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.getContractDialer(t.Context(), n.ID, old.nodes[n.ID], old.generations[n.ID]); !errors.Is(err, errNodeReconfigured) {
+	if _, err := r.getDialer(t.Context(), n.ID, old.nodes[n.ID], old.generations[n.ID]); !errors.Is(err, errNodeReconfigured) {
 		t.Fatal("recreated ID accepted old transport", err)
 	}
 }

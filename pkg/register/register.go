@@ -15,14 +15,14 @@ import (
 )
 
 func init() {
-	RegisterContractPoint("none", func(_ contractnode.None, p netapi.Proxy) (netapi.Proxy, error) {
+	RegisterProtocol("none", func(_ contractnode.None, p netapi.Proxy) (netapi.Proxy, error) {
 		return p, nil
 	})
 	// "warp" is a historical typo kept in the persisted protocol name.
-	RegisterContractPoint("bootstrap_dns_warp", func(_ contractnode.BootstrapDNSWarp, p netapi.Proxy) (netapi.Proxy, error) {
+	RegisterProtocol("bootstrap_dns_warp", func(_ contractnode.BootstrapDNSWarp, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewBootstrapDNSWrap(p), nil
 	})
-	RegisterContractPoint("network_split", func(config contractnode.NetworkSplit, p netapi.Proxy) (netapi.Proxy, error) {
+	RegisterProtocol("network_split", func(config contractnode.NetworkSplit, p netapi.Proxy) (netapi.Proxy, error) {
 		if config.TCP == nil && config.UDP == nil {
 			return nil, errors.New("network split protocols are empty")
 		}
@@ -33,7 +33,7 @@ func init() {
 		tcp := p
 		if config.TCP != nil {
 			var err error
-			tcp, err = ContractWrap(*config.TCP, p)
+			tcp, err = Wrap(*config.TCP, p)
 			if err != nil {
 				return nil, err
 			}
@@ -41,7 +41,7 @@ func init() {
 		udp := p
 		if config.UDP != nil {
 			var err error
-			udp, err = ContractWrap(*config.UDP, p)
+			udp, err = Wrap(*config.UDP, p)
 			if err != nil {
 				if config.TCP != nil {
 					_ = tcp.Close()
@@ -115,22 +115,22 @@ func (n *networkSplit) Close() error {
 	return err
 }
 
-func ContractDialer(p contractnode.Node) (r netapi.Proxy, err error) {
-	r, _, err = ContractDialerWithDiagnostics(p)
+func Dialer(p contractnode.Node) (r netapi.Proxy, err error) {
+	r, _, err = DialerWithDiagnostics(p)
 	return r, err
 }
 
-// ContractDialerWithDiagnostics also retains the application-facing TCP stack
+// DialerWithDiagnostics also retains the application-facing TCP stack
 // provider. Later protocol wrappers may hide optional interfaces; keeping the
 // provider separately preserves diagnostics without changing the dialer.
 // Nested carrier stacks are not added to the same node's TCP counters.
-func ContractDialerWithDiagnostics(p contractnode.Node) (r netapi.Proxy, provider lightweight.DiagnosticProvider, err error) {
+func DialerWithDiagnostics(p contractnode.Node) (r netapi.Proxy, provider lightweight.DiagnosticProvider, err error) {
 	if err := p.Validate(); err != nil {
 		return nil, nil, err
 	}
 	r = zeroproxy
 	for i, protocol := range p.Chain {
-		r, err = ContractWrap(protocol, r)
+		r, err = Wrap(protocol, r)
 		if err != nil {
 			return nil, nil, fmt.Errorf("contract node %q chain[%d]: %w", p.ID, i, err)
 		}
@@ -144,7 +144,7 @@ func ContractDialerWithDiagnostics(p contractnode.Node) (r netapi.Proxy, provide
 	return r, provider, nil
 }
 
-func ContractWrap(protocol contractnode.Protocol, p netapi.Proxy) (netapi.Proxy, error) {
+func Wrap(protocol contractnode.Protocol, p netapi.Proxy) (netapi.Proxy, error) {
 	if protocol.CredentialRef != "" {
 		return nil, errors.New("unresolved outbound credential reference")
 	}
@@ -156,8 +156,8 @@ func ContractWrap(protocol contractnode.Protocol, p netapi.Proxy) (netapi.Proxy,
 			return nil, err
 		}
 	}
-	if fn, ok := execContractProtocol.Load(protocol.Type); ok {
-		obj, err := ContractProtocolConfig(protocol)
+	if fn, ok := protocols.Load(protocol.Type); ok {
+		obj, err := ProtocolConfig(protocol)
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +166,7 @@ func ContractWrap(protocol contractnode.Protocol, p netapi.Proxy) (netapi.Proxy,
 	return nil, fmt.Errorf("node protocol %q is not registered", protocol.Type)
 }
 
-func ContractProtocolConfig(protocol contractnode.Protocol) (any, error) {
+func ProtocolConfig(protocol contractnode.Protocol) (any, error) {
 	if err := protocol.Validate(); err != nil {
 		return nil, err
 	}
@@ -274,13 +274,13 @@ func ContractProtocolConfig(protocol contractnode.Protocol) (any, error) {
 	}
 }
 
-var execContractProtocol syncmap.SyncMap[string, func(any, netapi.Proxy) (netapi.Proxy, error)]
+var protocols syncmap.SyncMap[string, func(any, netapi.Proxy) (netapi.Proxy, error)]
 
-func RegisterContractPoint[T any](typ string, wrap func(T, netapi.Proxy) (netapi.Proxy, error)) {
+func RegisterProtocol[T any](typ string, wrap func(T, netapi.Proxy) (netapi.Proxy, error)) {
 	if typ == "" || wrap == nil {
 		return
 	}
-	execContractProtocol.Store(typ, func(config any, p netapi.Proxy) (netapi.Proxy, error) {
+	protocols.Store(typ, func(config any, p netapi.Proxy) (netapi.Proxy, error) {
 		typed, ok := config.(T)
 		if !ok {
 			return nil, fmt.Errorf("node protocol %q config type %T does not match registered type %s", typ, config, reflect.TypeFor[T]())

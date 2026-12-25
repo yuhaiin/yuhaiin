@@ -102,24 +102,24 @@ func (m ConnectionMonitor) Events(ctx context.Context, send func(contractconnect
 	if m.connections == nil {
 		return errors.New("connections controller is unavailable")
 	}
-	return m.connections.Notify(contractNotifyStream{ctx: ctx, send: send})
+	return m.connections.Notify(notifyStream{ctx: ctx, send: send})
 }
 
-type contractNotifyStream struct {
+type notifyStream struct {
 	ctx  context.Context
 	send func(contractconnection.Event) error
 }
 
-func (s contractNotifyStream) Send(data *contractconnection.Event) error {
+func (s notifyStream) Send(data *contractconnection.Event) error {
 	if data == nil {
 		return s.send(contractconnection.Event{Type: "empty"})
 	}
 	return s.send(*data)
 }
 
-func (s contractNotifyStream) Context() context.Context { return s.ctx }
+func (s notifyStream) Context() context.Context { return s.ctx }
 
-var _ eventStream = contractNotifyStream{}
+var _ eventStream = notifyStream{}
 
 // SessionSummary does not allocate the per-flow counter map or connection details.
 func (m ConnectionMonitor) SessionSummary() contractconnection.SessionSummary {

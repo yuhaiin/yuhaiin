@@ -40,7 +40,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("openvpn", func(cfg contractnode.OpenVPN, upstream netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("openvpn", func(cfg contractnode.OpenVPN, upstream netapi.Proxy) (netapi.Proxy, error) {
 		direction := -1
 		if cfg.KeyDirection != nil {
 			direction = int(*cfg.KeyDirection)

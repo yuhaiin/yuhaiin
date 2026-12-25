@@ -85,7 +85,7 @@ func TestRouteRefreshAndApplyDoNotExposeSourceCredentials(t *testing.T) {
 	settings := &listSettingsStub{value: RouteListSettings{MaxMindDBDownloadURL: target.String()}}
 	lists := NewLists(book, settings, t.TempDir())
 	defer func() { _ = lists.Close() }()
-	refreshErr := lists.RefreshContract(t.Context())
+	refreshErr := lists.Refresh(t.Context())
 	if refreshErr == nil || !strings.Contains(refreshErr.Error(), "403") || len(book.item.ErrorMsgs) != 1 {
 		t.Fatal("failed refresh lost its status")
 	}

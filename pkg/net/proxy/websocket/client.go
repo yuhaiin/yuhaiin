@@ -23,7 +23,7 @@ type client struct {
 }
 
 func init() {
-	register.RegisterContractPoint("websocket", func(config contractnode.Websocket, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("websocket", func(config contractnode.Websocket, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Host: config.Host,
 			Path: config.Path,

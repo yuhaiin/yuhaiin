@@ -183,7 +183,7 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 				}
 				app.SystemNetwork.SetInbounds(systemNetworkInbounds{plainInboundStore})
 			}
-			inboundRuntimeStore := inbound.NewContractStore(plainInboundStore, app.Inbound)
+			inboundRuntimeStore := inbound.NewStore(plainInboundStore, app.Inbound)
 			if app.SystemNetwork != nil {
 				inboundRuntimeStore.SetLegacyTunMigration(app.SystemNetwork)
 			}

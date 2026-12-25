@@ -143,8 +143,8 @@ func TestCompatibilityOverTLS(t *testing.T) {
 	}
 }
 
-func TestContractRegistrationUsesV2(t *testing.T) {
-	proxy, err := register.ContractWrap(contractnode.Protocol{
+func TestRegistrationUsesHTTP2(t *testing.T) {
+	proxy, err := register.Wrap(contractnode.Protocol{
 		Type:  "http2",
 		HTTP2: &contractnode.Concurrency{Concurrency: 1},
 	}, netapi.NewErrProxy(io.ErrClosedPipe))

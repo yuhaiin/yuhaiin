@@ -26,7 +26,7 @@ func TestInboundRuntimeRPCReportsFailedStartAndRetriesPersistedConfiguration(t *
 	}
 	runtime := inbound.NewInbound(netapi.NewErrProxy(errors.New("unused test proxy")))
 	t.Cleanup(func() { _ = runtime.Close(); _ = db.Close() })
-	configStore := inbound.NewContractStore(store.NewInboundStore(db.DB()), runtime)
+	configStore := inbound.NewStore(store.NewInboundStore(db.DB()), runtime)
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

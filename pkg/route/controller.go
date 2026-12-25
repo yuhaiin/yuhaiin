@@ -8,22 +8,22 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 )
 
-type ContractListController struct {
+type ListController struct {
 	lists *Lists
 }
 
-func NewContractListController(lists *Lists) ContractListController {
-	return ContractListController{lists: lists}
+func NewListController(lists *Lists) ListController {
+	return ListController{lists: lists}
 }
 
-func (c ContractListController) Refresh(ctx context.Context) error {
+func (c ListController) Refresh(ctx context.Context) error {
 	if c.lists == nil {
 		return errors.New("list controller is unavailable")
 	}
-	return c.lists.RefreshContract(ctx)
+	return c.lists.Refresh(ctx)
 }
 
-func (c ContractListController) ApplyChanges(context.Context) error {
+func (c ListController) ApplyChanges(context.Context) error {
 	if c.lists == nil {
 		return errors.New("list controller is unavailable")
 	}
@@ -31,21 +31,21 @@ func (c ContractListController) ApplyChanges(context.Context) error {
 	return nil
 }
 
-func (c ContractListController) Apply(context.Context) error {
+func (c ListController) Apply(context.Context) error {
 	if c.lists == nil {
 		return errors.New("list controller is unavailable")
 	}
 	return c.lists.ApplyListChangesNow()
 }
 
-func (c ContractListController) ActivationStatus(context.Context) (contractroute.ListActivationStatus, error) {
+func (c ListController) ActivationStatus(context.Context) (contractroute.ListActivationStatus, error) {
 	if c.lists == nil {
 		return contractroute.ListActivationStatus{}, errors.New("list controller is unavailable")
 	}
 	return c.lists.ActivationStatus(), nil
 }
 
-func (c ContractListController) GeoIPCountries(ctx context.Context) (contractroute.GeoIPCountries, error) {
+func (c ListController) GeoIPCountries(ctx context.Context) (contractroute.GeoIPCountries, error) {
 	if err := ctx.Err(); err != nil {
 		return contractroute.GeoIPCountries{}, err
 	}
@@ -55,63 +55,63 @@ func (c ContractListController) GeoIPCountries(ctx context.Context) (contractrou
 	return c.lists.GeoIPCountries()
 }
 
-type ContractRuleController struct {
+type RuleController struct {
 	rules *Rules
 }
 
-func NewContractRuleController(rules *Rules) ContractRuleController {
-	return ContractRuleController{rules: rules}
+func NewRuleController(rules *Rules) RuleController {
+	return RuleController{rules: rules}
 }
 
-func (c ContractRuleController) ScheduleApply() {
+func (c RuleController) ScheduleApply() {
 	if c.rules != nil {
 		c.rules.ScheduleApply()
 	}
 }
 
-func (c ContractRuleController) Apply(ctx context.Context) error {
+func (c RuleController) Apply(ctx context.Context) error {
 	if c.rules == nil {
 		return errors.New("rule controller is unavailable")
 	}
 	return c.rules.Apply(ctx)
 }
 
-func (c ContractRuleController) ActivationStatus(ctx context.Context) (contractroute.RuleActivationStatus, error) {
+func (c RuleController) ActivationStatus(ctx context.Context) (contractroute.RuleActivationStatus, error) {
 	if c.rules == nil {
 		return contractroute.RuleActivationStatus{}, errors.New("rule controller is unavailable")
 	}
 	return c.rules.ActivationStatus(ctx)
 }
 
-func (c ContractRuleController) Test(ctx context.Context, host string) (contractroute.RuleTestResponse, error) {
+func (c RuleController) Test(ctx context.Context, host string) (contractroute.RuleTestResponse, error) {
 	if c.rules == nil {
 		return contractroute.RuleTestResponse{}, errors.New("rule controller is unavailable")
 	}
-	return c.rules.TestContract(ctx, host)
+	return c.rules.Test(ctx, host)
 }
 
-func (c ContractRuleController) BlockHistory(ctx context.Context) (contractroute.BlockHistoryList, error) {
+func (c RuleController) BlockHistory(ctx context.Context) (contractroute.BlockHistoryList, error) {
 	if c.rules == nil {
 		return contractroute.BlockHistoryList{}, errors.New("rule controller is unavailable")
 	}
-	return c.rules.BlockHistoryContract(ctx)
+	return c.rules.BlockHistory(ctx)
 }
 
-func (c ContractRuleController) CommitConfiguration(ctx context.Context, tx *sql.Tx, validate bool) error {
+func (c RuleController) CommitConfiguration(ctx context.Context, tx *sql.Tx, validate bool) error {
 	if c.rules == nil {
 		return errors.New("rule controller is unavailable")
 	}
 	return c.rules.CommitConfiguration(ctx, tx, validate)
 }
 
-func (c ContractRuleController) WithConfiguration(ctx context.Context, apply func(context.Context) error) error {
+func (c RuleController) WithConfiguration(ctx context.Context, apply func(context.Context) error) error {
 	if c.rules == nil {
 		return errors.New("rule controller is unavailable")
 	}
 	return c.rules.WithConfiguration(ctx, apply)
 }
 
-func (c ContractRuleController) PrefetchConfiguration(ctx context.Context, urls []string) error {
+func (c RuleController) PrefetchConfiguration(ctx context.Context, urls []string) error {
 	if c.rules == nil {
 		return errors.New("rule controller is unavailable")
 	}

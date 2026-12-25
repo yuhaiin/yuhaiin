@@ -325,7 +325,7 @@ func (s *selectorRuntime) acquireTarget(ctx context.Context, network, id string)
 		}
 		n := p.nodes[nodeID]
 		netapi.GetContext(ctx).SetSelector(p.config.ID, p.config.Name)
-		proxy, err := s.runtime.getContractDialer(ctx, n.ID, n, p.generations[n.ID])
+		proxy, err := s.runtime.getDialer(ctx, n.ID, n, p.generations[n.ID])
 		if err != nil {
 			permit.finish()
 			if b != nil {

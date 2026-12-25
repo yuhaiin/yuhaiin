@@ -20,7 +20,7 @@ func TestHostEntryChangesPersistAndActivateTogether(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	raw := store.NewResolverConfigStore(db.DB())
 	hosts := NewHosts(nil, nil)
-	controller := NewContractConfigController(&ResolverCtr{config: raw, hosts: hosts})
+	controller := NewConfigController(&ResolverCtr{config: raw, hosts: hosts})
 	facade := store.NewResolverConfigRuntimeStore(raw, controller)
 	if _, err := facade.SaveHosts(t.Context(), contractresolver.Hosts{Hosts: map[string]string{"existing.example": "192.0.2.1"}}); err != nil {
 		t.Fatal(err)

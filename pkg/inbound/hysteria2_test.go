@@ -12,7 +12,7 @@ import (
 
 func TestHysteria2TLSAutoPersistsCA(t *testing.T) {
 	config := contract.Inbound{ID: "hy2", Name: "hy2", Network: contract.NewTypedNetwork(contract.TCPUDPNetwork{Host: "127.0.0.1:0", UDP: contract.UDPUdpOnly}), Protocol: contract.NewTypedProtocol(contract.Hysteria2Protocol{Auth: "secret", UploadBPS: 12500000}), Transports: []contract.Transport{contract.NewTypedTransport(contract.TLSAutoTransport{ServerNames: []string{"test.example"}})}}
-	if err := fillGeneratedContractFields(&config); err != nil {
+	if err := fillGeneratedFields(&config); err != nil {
 		t.Fatal(err)
 	}
 	originalCA := bytes.Clone(config.Transports[0].TLSAuto.CACertBase64)
@@ -30,7 +30,7 @@ func TestHysteria2TLSAutoPersistsCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fillGeneratedContractFields(&saved); err != nil {
+	if err := fillGeneratedFields(&saved); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(saved.Transports[0].TLSAuto.CACertBase64, originalCA) || !bytes.Equal(saved.Transports[0].TLSAuto.CAKeyBase64, originalKey) {

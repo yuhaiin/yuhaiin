@@ -103,7 +103,7 @@ func runServer(ctx context.Context) error {
 		} else {
 			config.Transports = []ci.Transport{ci.NewTypedTransport(ci.TLSAutoTransport{ServerNames: []string{"bench.example"}})}
 		}
-		controller := inbound.NewContractStore(storage, runtime)
+		controller := inbound.NewStore(storage, runtime)
 		if err := controller.Save(ctx, config, 0); err != nil {
 			return err
 		}
@@ -116,7 +116,7 @@ func runServer(ctx context.Context) error {
 		}
 	} else {
 		config.Transports = []ci.Transport{ci.NewTypedTransport(ci.TLSTransport{TLS: &ci.ServerTLSConfig{Certificates: []ci.Certificate{{CertFile: *certFile, KeyFile: *keyFile}}}})}
-		if err := runtime.SaveContract(config); err != nil {
+		if err := runtime.Save(config); err != nil {
 			return err
 		}
 	}

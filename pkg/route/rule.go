@@ -327,7 +327,7 @@ func udpProxyFQDNStrategyFromCode(value int) UDPProxyFQDNStrategy {
 	}
 }
 
-func (r *Rules) TestContract(ctx context.Context, host string) (contractroute.RuleTestResponse, error) {
+func (r *Rules) Test(ctx context.Context, host string) (contractroute.RuleTestResponse, error) {
 	ctx, store := netapi.GetOrNewContext(ctx)
 
 	var addr netapi.Address
@@ -365,7 +365,7 @@ func (r *Rules) TestContract(ctx context.Context, host string) (contractroute.Ru
 	return out, nil
 }
 
-func (r *Rules) BlockHistoryContract(ctx context.Context) (contractroute.BlockHistoryList, error) {
+func (r *Rules) BlockHistory(ctx context.Context) (contractroute.BlockHistoryList, error) {
 	return r.route.Get(), nil
 }
 

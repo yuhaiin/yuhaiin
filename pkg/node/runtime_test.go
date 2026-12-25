@@ -77,7 +77,7 @@ func TestAddNode(t *testing.T) {
 	}
 }
 
-func TestContractOnlyNodeOutbound(t *testing.T) {
+func TestNodeOutbound(t *testing.T) {
 	runtime := newTestRuntime(t)
 	input := testNode(t, "contract-outbound", "contract-outbound-node")
 	if _, err := runtime.Save(t.Context(), input); err != nil {
@@ -94,7 +94,7 @@ func TestContractOnlyNodeOutbound(t *testing.T) {
 	}
 }
 
-func TestActiveContractOnlyReturnsRuntimeDialers(t *testing.T) {
+func TestActiveOnlyReturnsRuntimeDialers(t *testing.T) {
 	runtime := newTestRuntime(t)
 	a := testNode(t, "active-a", "active-a-node")
 	b := testNode(t, "active-b", "active-b-node")

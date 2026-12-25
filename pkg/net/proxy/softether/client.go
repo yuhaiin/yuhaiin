@@ -78,7 +78,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("softether", func(cfg contractnode.SoftEther, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("softether", func(cfg contractnode.SoftEther, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewOutbound(Config{
 			TCPSettings: cfg.TCPSettings, Gateway: cfg.Gateway, Username: cfg.Username, Password: cfg.Password,
 			Hub: cfg.Hub, CACertPEM: cfg.CACertPEM, InsecureSkipVerify: cfg.InsecureSkipVerify,

@@ -25,7 +25,7 @@ const handshakeTimeout = 15 * time.Second
 var errUDPUnsupported = errors.New("SSH direct-tcpip outbound does not support UDP; configure a different UDP node")
 
 func init() {
-	register.RegisterContractPoint("ssh", func(config contractnode.SSH, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("ssh", func(config contractnode.SSH, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(config, p)
 	})
 }

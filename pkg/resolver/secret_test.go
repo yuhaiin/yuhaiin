@@ -31,7 +31,7 @@ func TestMaskedResolverSavePublishesActualPersistedConfiguration(t *testing.T) {
 	}
 	masked.Name = "Renamed DNS"
 	ctx := secret.WithCapabilities(t.Context(), secret.Capabilities{})
-	saved, err := controller.SaveContract(ctx, masked)
+	saved, err := controller.Save(ctx, masked)
 	if err != nil || saved.Host != original.Host {
 		t.Fatal("masked resolver save lost proof", err)
 	}
@@ -40,7 +40,7 @@ func TestMaskedResolverSavePublishesActualPersistedConfiguration(t *testing.T) {
 		t.Fatal("runtime activated an opaque placeholder")
 	}
 	masked.Host = "https://example.test/dns-query?key=replacement"
-	if _, err := controller.SaveContract(ctx, masked); !errors.Is(err, secret.ErrManage) {
+	if _, err := controller.Save(ctx, masked); !errors.Is(err, secret.ErrManage) {
 		t.Fatal("resolver writer changed private URL", err)
 	}
 	active, _ = runtime.resolvers.Load(original.ID)
@@ -57,7 +57,7 @@ func TestPrivateResolverURLIsNotCopiedIntoDefaultPublicName(t *testing.T) {
 	defer db.Close()
 	controller := &ResolverCtr{resolvers: store.NewResolverStore(db.DB()), r: NewResolver(nil)}
 	defer controller.r.Close()
-	saved, err := controller.SaveContract(t.Context(), contractresolver.Resolver{ID: "private", Type: "doh", Host: "https://user:private-proof@example.test/path?key=private-query"})
+	saved, err := controller.Save(t.Context(), contractresolver.Resolver{ID: "private", Type: "doh", Host: "https://user:private-proof@example.test/path?key=private-query"})
 	if err != nil {
 		t.Fatal(err)
 	}

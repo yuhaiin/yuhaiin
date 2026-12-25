@@ -144,7 +144,7 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 		return ErrConflict
 	}
 	detail.Revision++
-	if err := SaveRouteListContract(ctx, tx, detail, updatedAt); err != nil {
+	if err := SaveRouteList(ctx, tx, detail, updatedAt); err != nil {
 		return err
 	}
 	if configchange.Managed(ctx) {
@@ -163,8 +163,8 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 	return configchange.Commit(ctx, tx)
 }
 
-func SaveRouteListContract(ctx context.Context, execer RouteListExecer, detail contractroute.RouteListDetail, updatedAt int64) error {
-	if handled, err := protectedTransaction(ctx, execer, func(q any) error { return SaveRouteListContract(ctx, q.(RouteListExecer), detail, updatedAt) }); handled {
+func SaveRouteList(ctx context.Context, execer RouteListExecer, detail contractroute.RouteListDetail, updatedAt int64) error {
+	if handled, err := protectedTransaction(ctx, execer, func(q any) error { return SaveRouteList(ctx, q.(RouteListExecer), detail, updatedAt) }); handled {
 		return err
 	}
 	var err error

@@ -83,14 +83,14 @@ func TestPlatformTunLifecycleThroughInboundRuntime(t *testing.T) {
 	t.Cleanup(func() { _ = l.Close() })
 
 	// Disabled: the core runs without any VPN interface.
-	if err := l.SaveContract(platformInbound(false, 9000)); err != nil {
+	if err := l.Save(platformInbound(false, 9000)); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := p.snapshot(); n != 0 {
 		t.Fatal("disabled inbound created a VPN")
 	}
 
-	if err := l.SaveContract(platformInbound(true, 9000)); err != nil {
+	if err := l.Save(platformInbound(true, 9000)); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := l.store.Load("tun")
@@ -101,7 +101,7 @@ func TestPlatformTunLifecycleThroughInboundRuntime(t *testing.T) {
 	}
 
 	// Same request is idempotent.
-	if err := l.SaveContract(platformInbound(true, 9000)); err != nil {
+	if err := l.Save(platformInbound(true, 9000)); err != nil {
 		t.Fatal(err)
 	}
 	if m.Status().Generation != gen {
@@ -119,7 +119,7 @@ func TestPlatformTunLifecycleThroughInboundRuntime(t *testing.T) {
 
 	// MTU change is applied in place: same server, new generation.
 	gen = m.Status().Generation
-	if err := l.SaveContract(platformInbound(true, 1500)); err != nil {
+	if err := l.Save(platformInbound(true, 1500)); err != nil {
 		t.Fatal(err)
 	}
 	second, _ := l.store.Load("tun")
@@ -131,7 +131,7 @@ func TestPlatformTunLifecycleThroughInboundRuntime(t *testing.T) {
 	}
 
 	// Disabling releases the interface; the runtime stays open.
-	if err := l.SaveContract(platformInbound(false, 1500)); err != nil {
+	if err := l.Save(platformInbound(false, 1500)); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := p.snapshot(); n != 0 {
@@ -147,7 +147,7 @@ func TestPlatformTunFailureIsInboundStateOnly(t *testing.T) {
 	p.err = errors.New("permission_required: VpnService.prepare returned an intent")
 	l := NewInbound(netapi.NewErrProxy(errors.New("test proxy")))
 	t.Cleanup(func() { _ = l.Close() })
-	err := l.SaveContract(platformInbound(true, 9000))
+	err := l.Save(platformInbound(true, 9000))
 	if platformvpn.ErrorCode(err) != platformvpn.CodePermissionRequired {
 		t.Fatalf("err = %v", err)
 	}
@@ -159,7 +159,7 @@ func TestPlatformTunFailureIsInboundStateOnly(t *testing.T) {
 	p.mu.Lock()
 	p.err = nil
 	p.mu.Unlock()
-	if err := l.SaveContract(platformInbound(true, 9000)); err != nil {
+	if err := l.Save(platformInbound(true, 9000)); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.runtimeStatus(platformInbound(true, 9000)).Status; got != "running" {

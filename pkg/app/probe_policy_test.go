@@ -91,7 +91,7 @@ func TestApplicationProbePolicyStartupAndRecovery(t *testing.T) {
 	if _, err := runtime.NodeRuntime.Latency(t.Context(), "a", request); err == nil {
 		t.Fatal("uninitialized traffic policy admitted a probe")
 	}
-	cfgStore := inbound.NewContractStore(store.NewInboundStore(db.DB()), runtime.Inbound)
+	cfgStore := inbound.NewStore(store.NewInboundStore(db.DB()), runtime.Inbound)
 	if err := cfgStore.SaveTrafficControl(t.Context(), trafficcontrol.Config{}); err != nil {
 		t.Fatal(err)
 	}

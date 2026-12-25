@@ -117,7 +117,7 @@ func TestLegacyRouteFieldsDoNotRebuildTun(t *testing.T) {
 	tunConfig := *legacy.Protocol.Tun
 	tunConfig.Routes = []string{"0.0.0.0/1"}
 	legacy.Protocol.Tun = &tunConfig
-	if err := l.SaveContract(legacy); err != nil {
+	if err := l.Save(legacy); err != nil {
 		t.Fatal(err)
 	}
 	if server.closed {
@@ -154,7 +154,7 @@ func TestPlatformTunRoutesFromSystemNetwork(t *testing.T) {
 	t.Cleanup(func() { _ = l.Close() })
 	in := platformInbound(true, 1500)
 	in.Protocol.Tun.AutoFakeIPRoute = false
-	if err := l.SaveContract(in); err != nil {
+	if err := l.Save(in); err != nil {
 		t.Fatal(err)
 	}
 	_, configs := provider.snapshot()

@@ -26,7 +26,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint(transport.LANLinkType, func(c transport.LANLink, _ netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol(transport.LANLinkType, func(c transport.LANLink, _ netapi.Proxy) (netapi.Proxy, error) {
 		invite, err := transport.ParseLANLinkInvitation(c.Invitation)
 		if err != nil {
 			return nil, err

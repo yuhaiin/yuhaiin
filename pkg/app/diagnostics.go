@@ -23,7 +23,7 @@ func newDiagnostics(inboundConfigStore *store.InboundStore, inbounds *inbound.In
 		IPv6Enabled: configuration.IPv6.Load,
 		Direct:      direct.Default,
 		Routed:      hosts,
-		Route:       rules.TestContract,
+		Route:       rules.Test,
 		Lookup: func(ctx context.Context, host string, ipv6 bool) ([]string, error) {
 			mode := netapi.ResolverModePreferIPv4
 			if ipv6 {

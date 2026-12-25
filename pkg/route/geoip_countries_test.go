@@ -28,7 +28,7 @@ func TestGeoIPCountriesFollowAppliedSnapshot(t *testing.T) {
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
 	rules := NewRules(store.NewRouteRuleStore(db.DB()), settings, router)
 	t.Cleanup(func() { _ = rules.Close() })
-	controller := NewContractListController(lists)
+	controller := NewListController(lists)
 	unloaded, err := controller.GeoIPCountries(t.Context())
 	if err != nil || unloaded.Loaded || len(unloaded.Codes) != 0 {
 		t.Fatalf("unloaded = %+v, %v", unloaded, err)

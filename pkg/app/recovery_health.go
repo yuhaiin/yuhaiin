@@ -30,7 +30,7 @@ func (a *AppInstance) RecoveryStartupHealth(ctx context.Context) error {
 	if err != nil || version != expected {
 		return errors.New("restored database did not finish its supported migrations")
 	}
-	statuses, err := inbound.NewContractStore(store.NewInboundStore(db), a.Inbound).Statuses(ctx)
+	statuses, err := inbound.NewStore(store.NewInboundStore(db), a.Inbound).Statuses(ctx)
 	if err != nil {
 		return err
 	}

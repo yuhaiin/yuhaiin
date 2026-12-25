@@ -33,13 +33,13 @@ func TestIngressStatisticsPersistAcrossReloadDisableRestartAndDelete(t *testing.
 	if err := inbounds.SaveSettings(ctx, store.InboundSettings{}); err != nil {
 		t.Fatal(err)
 	}
-	newRuntime := func() (*Inbound, *ContractStore) {
+	newRuntime := func() (*Inbound, *Store) {
 		t.Helper()
 		runtime := NewInbound(netapi.NewErrProxy(errors.New("no outbound")), WithIngressStatisticsStore(inbounds))
 		if err := runtime.RestoreStatistics(ctx); err != nil {
 			t.Fatal(err)
 		}
-		return runtime, NewContractStore(inbounds, runtime)
+		return runtime, NewStore(inbounds, runtime)
 	}
 	runtime, controller := newRuntime()
 	config := testIngressConfig("mixed")

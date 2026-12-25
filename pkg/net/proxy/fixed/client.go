@@ -56,13 +56,13 @@ type ConfigAddress struct {
 }
 
 func init() {
-	register.RegisterContractPoint("fixed", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("fixed", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(configFromContract(config), p)
 	})
-	register.RegisterContractPoint("fixedv2", func(config contractnode.FixedV2, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("fixedv2", func(config contractnode.FixedV2, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClientv2(configV2FromContract(config), p)
 	})
-	register.RegisterContractPoint("simple", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("simple", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(configFromContract(config), p)
 	})
 }

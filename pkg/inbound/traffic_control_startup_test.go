@@ -33,7 +33,7 @@ func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
 	}
 	runtime := NewInbound(netapi.NewErrProxy(errors.New("unexpected outbound request")))
 	t.Cleanup(func() { _ = runtime.Close() })
-	if err := NewContractStore(store, runtime).Sync(t.Context()); err == nil {
+	if err := NewStore(store, runtime).Sync(t.Context()); err == nil {
 		t.Fatal("invalid stored QoS was accepted")
 	}
 	for range runtime.store.Range {

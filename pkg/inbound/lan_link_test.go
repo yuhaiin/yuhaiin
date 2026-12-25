@@ -98,7 +98,7 @@ type lanLinkFixture struct {
 	ctx      context.Context
 	state    string
 	runtime  *Inbound
-	store    *ContractStore
+	store    *Store
 	nodes    *node.NodeRuntime
 	upstream *lanTestUpstream
 	gateway  contract.Inbound
@@ -151,7 +151,7 @@ func (f *lanLinkFixture) start() {
 			f.t.Fatal(err)
 		}
 	}
-	f.store = NewContractStore(inbounds, f.runtime)
+	f.store = NewStore(inbounds, f.runtime)
 	if err := f.store.Sync(f.ctx); err != nil {
 		f.t.Fatal(err)
 	}

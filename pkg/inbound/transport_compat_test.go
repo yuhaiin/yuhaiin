@@ -98,13 +98,13 @@ func TestTLSProtocolCompatibility(t *testing.T) {
 					t.Cleanup(func() { srv.Close() })
 
 					var client netapi.Proxy = tlsCompatDialer{addr: base.Addr().String()}
-					client, err = register.ContractWrap(contractnode.Protocol{Type: "tls", TLS: &contractnode.TLS{
+					client, err = register.Wrap(contractnode.Protocol{Type: "tls", TLS: &contractnode.TLS{
 						Enable: true, CACert: [][]byte{caCert},
 						ServerNames: []string{"*.example.com"}, NextProtos: alpn.protos,
 					}}, client)
 					assert.NoError(t, err)
 					for _, protocol := range tc.chain {
-						client, err = register.ContractWrap(protocol, client)
+						client, err = register.Wrap(protocol, client)
 						assert.NoError(t, err)
 					}
 					t.Cleanup(func() { client.Close() })

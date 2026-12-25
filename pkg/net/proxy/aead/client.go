@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("aead", func(config contractnode.AEAD, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("aead", func(config contractnode.AEAD, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Password:     config.Password,
 			CryptoMethod: contractCryptoMethod(config.CryptoMethod),

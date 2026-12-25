@@ -25,7 +25,7 @@ func QueryTypes() contractresolver.QueryTypeList {
 	return contractresolver.QueryTypeList{Types: types}
 }
 
-func (c ContractController) Test(ctx context.Context, request contractresolver.TestRequest) (contractresolver.TestResponse, error) {
+func (c Controller) Test(ctx context.Context, request contractresolver.TestRequest) (contractresolver.TestResponse, error) {
 	if c.resolver == nil || c.resolver.r == nil {
 		return contractresolver.TestResponse{}, errors.New("resolver controller is unavailable")
 	}
@@ -48,7 +48,7 @@ func (c ContractController) Test(ctx context.Context, request contractresolver.T
 	}
 	// A fresh client exercises the displayed draft, bypassing existing DNS caches
 	// and leaving the stored/active resolver and bootstrap configuration untouched.
-	probe, err := newContractResolver(config, dialer)
+	probe, err := newResolver(config, dialer)
 	if err != nil {
 		result.Error = secret.RemoteError(err).Error()
 		result.ElapsedMS = float64(time.Since(start)) / float64(time.Millisecond)

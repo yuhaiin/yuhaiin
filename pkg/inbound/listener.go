@@ -41,12 +41,12 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
-func listenContract(config contract.Inbound, handler netapi.Handler, ranges [2]netip.Prefix, providers ...proxyauth.Provider) (result netapi.Accepter, resultErr error) {
+func listen(config contract.Inbound, handler netapi.Handler, ranges [2]netip.Prefix, providers ...proxyauth.Provider) (result netapi.Accepter, resultErr error) {
 	var deps listenDeps
 	if len(providers) > 0 {
 		deps.provider = providers[0]
 	}
-	return listenContractWith(config, handler, ranges, deps)
+	return listenWith(config, handler, ranges, deps)
 }
 
 // listenDeps carries the runtime services some listeners need.
@@ -68,7 +68,7 @@ func sshHostLoopbackMappings(p *contract.SSHProtocol) []processnet.HostLoopbackM
 	return out
 }
 
-func listenContractWith(config contract.Inbound, handler netapi.Handler, ranges [2]netip.Prefix, deps listenDeps) (result netapi.Accepter, resultErr error) {
+func listenWith(config contract.Inbound, handler netapi.Handler, ranges [2]netip.Prefix, deps listenDeps) (result netapi.Accepter, resultErr error) {
 	provider := deps.provider
 	var verifier func(string) proxyauth.Verifier
 	var scope *proxyauth.Scope

@@ -49,7 +49,7 @@ func routeConfigurationTest(t *testing.T) *routeConfigurationFixture {
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
 	rules := NewRules(book, settings, router)
 	t.Cleanup(func() { _ = rules.Close() })
-	backend := NewConfigurationChanges(db.DB(), NewContractRuleController(rules))
+	backend := NewConfigurationChanges(db.DB(), NewRuleController(rules))
 	if err = backend.Enable(t.Context()); err != nil {
 		t.Fatal(err)
 	}
