@@ -206,7 +206,11 @@ state is not hot-swapped.
 congestion controller. `classic` preserves the existing DupACK/SACK and partial
 NewReno ACK rules; `rack-tlp` implements RFC 8985 time-based loss detection and
 tail loss probing. Empty `LossRecovery` preserves `classic` for both profiles.
-A RACK-TLP connection without negotiated SACK uses classic recovery. Diagnostics
+A RACK-TLP connection without negotiated SACK uses classic recovery. A peer that
+negotiated SACK may still send duplicate ACKs without blocks, as gVisor does once
+it is half-closed; three of them trigger fast retransmit, and partial ACKs then
+repair further holes. Tail probes also cover data still in flight after the write
+side closes. Diagnostics
 expose the configured and effective detector names separately.
 
 Detectors implement `Sent`, `Delivered`, and `Evaluate` and register a fresh

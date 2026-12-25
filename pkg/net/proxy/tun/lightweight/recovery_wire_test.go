@@ -304,3 +304,87 @@ func TestRecoveryRetransmitsLostSYN(t *testing.T) {
 		})
 	}
 }
+
+// A half-closed gVisor peer negotiated SACK but sends duplicate ACKs without
+// blocks. RACK must not leave such a loss to the RTO.
+func TestRACKWireRecoversFromDuplicateACKsWithoutSACK(t *testing.T) {
+	for _, algorithm := range []string{"reno", "cubic", "bbr"} {
+		t.Run(algorithm, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				_, c, peer, seq := passiveConfigured(t, 100, 60000, Config{CongestionControl: algorithm, LossRecovery: "rack-tlp"}, false)
+				seq = seedRecoveryRTT(t, c, peer, seq)
+				mss := uint32(c.mss)
+				if _, err := c.Write(make([]byte, 8*c.mss)); err != nil {
+					t.Fatal(err)
+				}
+				for range 8 {
+					_ = peerPacket(t, peer)
+				}
+				time.Sleep(10 * time.Millisecond)
+				start := time.Now()
+				ack := func(end uint32) {
+					_ = peer.WritePacket(wireTCP(c.key.remote, c.key.local, 101, end, flagACK, 60000, nil, nil))
+				}
+				// Segments 0 and 4 are lost; the other six elicit duplicates.
+				for range 6 {
+					ack(seq)
+				}
+				if p := peerPacket(t, peer); binary.BigEndian.Uint32(p.Payload[4:8]) != seq || time.Since(start) >= 100*time.Millisecond {
+					t.Fatal("duplicate ACKs without SACK waited for a timer")
+				}
+				time.Sleep(10 * time.Millisecond)
+				start = time.Now()
+				ack(seq + 4*mss)
+				if p := peerPacket(t, peer); binary.BigEndian.Uint32(p.Payload[4:8]) != seq+4*mss || time.Since(start) >= 100*time.Millisecond {
+					t.Fatal("partial ACK did not repair the next hole")
+				}
+				ack(seq + 8*mss)
+				synctest.Wait()
+				if d := c.DiagnosticSnapshot(); d.BytesInFlight != 0 || d.SendQueueBytes != 0 {
+					t.Fatalf("invalid recovery accounting: %+v", d)
+				}
+			})
+		})
+	}
+}
+
+// A server commonly writes its whole response and closes. The accepted data is
+// still in flight, so its tail needs a probe in the closing states too.
+func TestTLPWireProbesTailAfterClose(t *testing.T) {
+	for _, peerClosed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("peerClosed=%v", peerClosed), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				_, c, peer, seq := passiveConfigured(t, 100, 10000, Config{LossRecovery: "rack-tlp"}, false)
+				seq = seedRecoveryRTT(t, c, peer, seq)
+				want, next := FinWait1, uint32(101)
+				if peerClosed {
+					_ = peer.WritePacket(wireTCP(c.key.remote, c.key.local, next, seq, flagACK|flagFIN, 10000, nil, nil))
+					_ = peerPacket(t, peer)
+					want, next = LastAck, next+1
+				}
+				if _, err := c.Write(make([]byte, 2*c.mss)); err != nil {
+					t.Fatal(err)
+				}
+				if err := c.CloseWrite(); err != nil {
+					t.Fatal(err)
+				}
+				for range 3 { // two data segments and the FIN
+					_ = peerPacket(t, peer)
+				}
+				if c.State() != want {
+					t.Fatalf("state = %s, want %s", c.State(), want)
+				}
+				start := time.Now()
+				probe := peerPacket(t, peer)
+				if binary.BigEndian.Uint32(probe.Payload[4:8]) != seq+uint32(c.mss) || time.Since(start) >= 500*time.Millisecond {
+					t.Fatal("closing connection waited for the RTO instead of probing its tail")
+				}
+				if d := c.DiagnosticSnapshot(); d.TailLossProbes != 1 {
+					t.Fatalf("tail loss probes = %d, want 1", d.TailLossProbes)
+				}
+				_ = peer.WritePacket(wireTCP(c.key.remote, c.key.local, next, seq+uint32(2*c.mss)+1, flagACK, 10000, nil, nil))
+				synctest.Wait()
+			})
+		})
+	}
+}

@@ -226,3 +226,68 @@ func TestPMTUReplacementCancelsPendingTailProbeEvidence(t *testing.T) {
 		t.Fatal("PMTU replacement retained congestion-loss evidence from the rejected tail probe")
 	}
 }
+
+func TestRACKPlainDuplicateACKs(t *testing.T) {
+	start := time.Unix(100, 0)
+	flight := func() testFlight {
+		return testFlight{packet(100, start), packet(1100, start), packet(2100, start), packet(3100, start)}
+	}
+	duplicate := Event{Kind: ACK, Now: start.Add(10 * time.Millisecond), Una: 100, Next: 4100, MSS: 1000, SACK: true, SRTT: 10 * time.Millisecond}
+	evaluate := func(r *rack, f testFlight, n int, change func(*Event)) Decision {
+		var d Decision
+		for i := range n {
+			e := duplicate
+			e.DupACKs = i + 1
+			if change != nil {
+				change(&e)
+			}
+			d = r.Evaluate(e, f)
+		}
+		return d
+	}
+
+	t.Run("third marks only the head", func(t *testing.T) {
+		r := &rack{multiplier: 1}
+		if d := evaluate(r, flight(), 2, nil); d.Count != 0 {
+			t.Fatalf("two duplicates declared loss: %+v", d)
+		}
+		e := duplicate
+		e.DupACKs = 3
+		if d := r.Evaluate(e, flight()); d.Count != 1 || d.Losses[0] != (Range{100, 1100}) {
+			t.Fatalf("third duplicate did not mark the head: %+v", d)
+		}
+	})
+	t.Run("DSACK is not loss evidence", func(t *testing.T) {
+		if d := evaluate(&rack{multiplier: 1}, flight(), 5, func(e *Event) { e.DSACK = true }); d.Count != 0 {
+			t.Fatalf("reports of duplicate data declared loss: %+v", d)
+		}
+	})
+	t.Run("SACK keeps time-based detection", func(t *testing.T) {
+		f := flight()
+		f[3].SACKed = true
+		if d := evaluate(&rack{multiplier: 1}, f, 5, func(e *Event) { e.HasSACK = true }); d.Count != 0 {
+			t.Fatalf("duplicate count overrode SACK evidence: %+v", d)
+		}
+	})
+	t.Run("partial ACK repairs the next hole", func(t *testing.T) {
+		r := &rack{multiplier: 1}
+		evaluate(r, flight(), 3, nil)
+		e := duplicate
+		e.Una, e.Acked, e.InRecovery = 2100, 2000, true
+		if d := r.Evaluate(e, flight()[2:]); d.Count != 1 || d.Losses[0] != (Range{2100, 3100}) {
+			t.Fatalf("partial ACK did not mark the next hole: %+v", d)
+		}
+		e.Una, e.Acked, e.RecoveryDone = 4100, 2000, true
+		r.Evaluate(e, testFlight{})
+		if r.plain || r.plainDups != 0 {
+			t.Fatal("completed recovery kept plain duplicate state")
+		}
+	})
+	t.Run("partial ACK in SACK recovery is not evidence", func(t *testing.T) {
+		e := duplicate
+		e.Una, e.Acked, e.InRecovery = 2100, 2000, true
+		if d := (&rack{multiplier: 1}).Evaluate(e, flight()[2:]); d.Count != 0 {
+			t.Fatalf("in-flight tail declared lost: %+v", d)
+		}
+	})
+}
