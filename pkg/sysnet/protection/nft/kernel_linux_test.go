@@ -7,9 +7,10 @@ package nft
 // namespace (scripts/integration/network-protection-podman.sh runs them in
 // a privileged container; the host is not touched).
 //
-// Verdicts are read from interface transmit counters: a packet the kill
-// switch lets through is counted on the interface it leaves by, a rejected
-// one never reaches it.
+// Verdicts are read from TUN devices: a packet the kill switch lets through
+// arrives on the interface it leaves by, a rejected one never reaches it.
+// Interface counters would also count what the kernel sends on its own, such
+// as IPv6 router solicitations.
 
 import (
 	"context"
@@ -18,7 +19,6 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -51,35 +51,29 @@ func run(t *testing.T, args ...string) string {
 // openTun creates a TUN device that exists while the returned file is open.
 func openTun(t *testing.T, name string) *os.File {
 	t.Helper()
-	f, err := os.OpenFile("/dev/net/tun", os.O_RDWR, 0)
+	fd, err := unix.Open("/dev/net/tun", unix.O_RDWR|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var req [unix.IFNAMSIZ + 64]byte
 	copy(req[:], name)
 	*(*uint16)(unsafe.Pointer(&req[unix.IFNAMSIZ])) = unix.IFF_TUN | unix.IFF_NO_PI
-	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, f.Fd(), unix.TUNSETIFF, uintptr(unsafe.Pointer(&req[0]))); errno != 0 {
+	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), unix.TUNSETIFF, uintptr(unsafe.Pointer(&req[0]))); errno != 0 {
+		_ = unix.Close(fd)
 		t.Fatal(errno)
 	}
+	// Register with the poller only now: before TUNSETIFF the device reports
+	// an error, which makes later reads fail as "not pollable".
+	f := os.NewFile(uintptr(fd), "/dev/net/tun")
 	run(t, "ip", "link", "set", name, "up")
 	tuns[name] = f
 	return f
 }
 
-func txPackets(t *testing.T, dev string) int {
-	t.Helper()
-	data, err := os.ReadFile("/sys/class/net/" + dev + "/statistics/tx_packets")
-	if err != nil {
-		t.Fatal(err)
-	}
-	n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
-	return n
-}
-
-// tuns maps TUN names to their open device files. A TUN counts transmitted
-// packets only once they are read, so its verdicts are read from the file.
+// tuns maps TUN names to their open device files, which verdicts are read from.
 var tuns = map[string]*os.File{}
 
+// readsPacket reports whether an IP packet to dst arrives on f.
 func readsPacket(f *os.File, dst string) bool {
 	want := netip.MustParseAddr(dst)
 	buf := make([]byte, 2048)
@@ -89,7 +83,14 @@ func readsPacket(f *os.File, dst string) bool {
 		if err != nil {
 			return false
 		}
-		if n >= 20 && buf[0]>>4 == 4 && netip.AddrFrom4([4]byte(buf[16:20])) == want {
+		var got netip.Addr
+		switch {
+		case n >= 20 && buf[0]>>4 == 4:
+			got = netip.AddrFrom4([4]byte(buf[16:20]))
+		case n >= 40 && buf[0]>>4 == 6:
+			got = netip.AddrFrom16([16]byte(buf[24:40]))
+		}
+		if got == want {
 			return true
 		}
 	}
@@ -98,11 +99,6 @@ func readsPacket(f *os.File, dst string) bool {
 // leaves reports whether a UDP datagram to dst leaves through dev.
 func leaves(t *testing.T, dev, dst string, mark int) bool {
 	t.Helper()
-	tun := tuns[dev]
-	before := 0
-	if tun == nil {
-		before = txPackets(t, dev)
-	}
 	d := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
 		if mark == 0 {
 			return nil
@@ -117,11 +113,7 @@ func leaves(t *testing.T, dev, dst string, mark int) bool {
 	}
 	_, _ = conn.Write([]byte("yuhaiin-nft-test"))
 	conn.Close()
-	if tun != nil {
-		return readsPacket(tun, dst)
-	}
-	time.Sleep(50 * time.Millisecond)
-	return txPackets(t, dev) > before
+	return readsPacket(tuns[dev], dst)
 }
 
 type verdict struct {
@@ -147,17 +139,17 @@ func kernelPolicy() protection.Policy {
 
 func TestKernelKillSwitch(t *testing.T) {
 	requireKernel(t)
-	run(t, "ip", "link", "add", "dum0", "type", "dummy")
-	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "dum0").Run() })
-	run(t, "ip", "addr", "add", "198.18.0.2/24", "dev", "dum0")
-	run(t, "ip", "link", "set", "dum0", "up")
+	// Stands in for the physical interface.
+	uplink := openTun(t, "uplink0")
+	defer uplink.Close()
+	run(t, "ip", "addr", "add", "198.18.0.2/24", "dev", "uplink0")
 	for _, r := range []string{"203.0.113.0/24", "100.64.1.0/24"} {
-		run(t, "ip", "route", "add", r, "dev", "dum0")
+		run(t, "ip", "route", "add", r, "dev", "uplink0")
 	}
-	v6 := exec.Command("ip", "-6", "addr", "add", "fd00:9::2/64", "dev", "dum0", "nodad").Run() == nil
+	v6 := exec.Command("ip", "-6", "addr", "add", "fd00:9::2/64", "dev", "uplink0", "nodad").Run() == nil
 	if v6 {
-		run(t, "ip", "-6", "route", "add", "2001:db8:5::/48", "dev", "dum0")
-		run(t, "ip", "-6", "route", "add", "fd00:5::/64", "dev", "dum0")
+		run(t, "ip", "-6", "route", "add", "2001:db8:5::/48", "dev", "uplink0")
+		run(t, "ip", "-6", "route", "add", "fd00:5::/64", "dev", "uplink0")
 	}
 	tun0, tun1 := openTun(t, "ytun0"), openTun(t, "ytun1")
 	defer tun1.Close()
@@ -165,18 +157,18 @@ func TestKernelKillSwitch(t *testing.T) {
 	run(t, "ip", "route", "add", "198.51.100.0/24", "dev", "ytun1")
 
 	all := []verdict{
-		{"dum0", "203.0.113.10", 0, false},    // public, direct
-		{"dum0", "203.0.113.200", 0, true},    // explicit bypass
-		{"dum0", "100.64.1.5", 0, true},       // private (shared address space)
-		{"dum0", "203.0.113.10", 0x500, true}, // Yuhaiin's own socket
-		{"dum0", "203.0.113.10", 0x501, false},
+		{"uplink0", "203.0.113.10", 0, false},    // public, direct
+		{"uplink0", "203.0.113.200", 0, true},    // explicit bypass
+		{"uplink0", "100.64.1.5", 0, true},       // private (shared address space)
+		{"uplink0", "203.0.113.10", 0x500, true}, // Yuhaiin's own socket
+		{"uplink0", "203.0.113.10", 0x501, false},
 		{"ytun0", "192.0.2.9", 0, true},     // Yuhaiin TUN
 		{"ytun1", "198.51.100.9", 0, false}, // another program's TUN
 	}
 	if v6 {
-		all = append(all, verdict{"dum0", "2001:db8:5::1", 0, false}, verdict{"dum0", "2001:db8:5:1::1", 0, true}, verdict{"dum0", "fd00:5::1", 0, true})
+		all = append(all, verdict{"uplink0", "2001:db8:5::1", 0, false}, verdict{"uplink0", "2001:db8:5:1::1", 0, true}, verdict{"uplink0", "fd00:5::1", 0, true})
 	}
-	check(t, "before protection", []verdict{{"dum0", "203.0.113.10", 0, true}, {"ytun1", "198.51.100.9", 0, true}})
+	check(t, "before protection", []verdict{{"uplink0", "203.0.113.10", 0, true}, {"ytun1", "198.51.100.9", 0, true}})
 
 	// A connection opened before protection (like the web interface's).
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -221,7 +213,7 @@ func TestKernelKillSwitch(t *testing.T) {
 	check(t, "protected", all)
 	// Another table's accept does not pass blocked traffic, and its drop
 	// still blocks traffic Yuhaiin allows.
-	check(t, "with another firewall", []verdict{{"dum0", "100.64.1.6", 0, false}})
+	check(t, "with another firewall", []verdict{{"uplink0", "100.64.1.6", 0, false}})
 
 	_ = early.SetDeadline(time.Now().Add(2 * time.Second))
 	_ = server.SetDeadline(time.Now().Add(2 * time.Second))
@@ -286,7 +278,7 @@ func TestKernelKillSwitch(t *testing.T) {
 	if Inspect().Exists || !strings.Contains(run(t, "nft", "list", "tables"), "foreign_test") {
 		t.Fatal("remove did not remove only Yuhaiin's table")
 	}
-	check(t, "removed", []verdict{{"dum0", "203.0.113.10", 0, true}})
+	check(t, "removed", []verdict{{"uplink0", "203.0.113.10", 0, true}})
 }
 
 func TestKernelBackendAndRecovery(t *testing.T) {
