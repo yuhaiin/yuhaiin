@@ -244,7 +244,8 @@ other sufficiently old transmissions, preserving recently sent data. PMTU
 replacement segments keep transport-owned timing and delivery history. A
 PMTU repair retains its cause after transmission: old-flight ACKs cannot prove
 congestion loss of a replacement; delivery beyond its repair-flight boundary
-or RTO provides fresh evidence.
+or RTO provides fresh evidence. An ACK for a replacement is not timing evidence
+against other data either, because it may acknowledge the original packet.
 
 TLP prefers one unsent data segment when the receive window allows, otherwise
 retransmits the highest outstanding data segment. A probe may exceed cwnd by

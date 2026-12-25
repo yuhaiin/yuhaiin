@@ -26,7 +26,7 @@ func (b *portBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	// The ephemeral port is not observable. Choose one and request it instead;
 	// another process can take it in between, so retry a bounded number of times.
 	for range 16 {
-		if err = b.Bind.Close(); err != nil {
+		if err = b.Close(); err != nil {
 			return nil, 0, err
 		}
 		if port, err = freeUDPPort(); err != nil {
