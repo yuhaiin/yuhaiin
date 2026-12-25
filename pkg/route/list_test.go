@@ -2,12 +2,16 @@ package route
 
 import (
 	"context"
-	"path/filepath"
+	"errors"
+	"io/fs"
+	"maps"
+	"net/netip"
+	"os"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
@@ -24,73 +28,107 @@ func (s *listSettingsStub) SaveListSettings(_ context.Context, value RouteListSe
 	return nil
 }
 
+// blockingRouteListBook pauses an index rebuild while it reads a list.
+type blockingRouteListBook struct {
+	staticRouteListBook
+	reading, release chan struct{}
+}
+
+func (b blockingRouteListBook) GetRouteList(ctx context.Context, name string) (contractroute.RouteListDetail, error) {
+	close(b.reading)
+	<-b.release
+	return b.staticRouteListBook.GetRouteList(ctx, name)
+}
+
+func newDiskHostTrie(t testing.TB, rules map[string][]string) *hostMatcher {
+	t.Helper()
+	host := newHostTrie(t.TempDir(), true)
+	t.Cleanup(func() {
+		if err := host.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, list := range slices.Sorted(maps.Keys(rules)) {
+		if err := host.Add(slices.Values(rules[list]), list); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := host.Optimize(); err != nil {
+		t.Fatal(err)
+	}
+	return host
+}
+
 func TestHostIndexUpdateKeepsPreviousTrieReadableUntilSwap(t *testing.T) {
 	oldDataDir := configuration.DataDir.Load()
 	dataDir := t.TempDir()
 	configuration.DataDir.Store(dataDir)
 	t.Cleanup(func() { configuration.DataDir.Store(oldDataDir) })
 
-	lists := &Lists{hostTrie: newHostTrie(dataDir, true)}
+	book := blockingRouteListBook{
+		staticRouteListBook: staticRouteListBook{detail: contractroute.RouteListDetail{
+			Name: "list", Type: "host",
+			Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{Lists: []string{"new.example.com"}}},
+		}},
+		reading: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	old := newDiskHostTrie(t, map[string][]string{"list": {"old.example.com"}})
+	oldDir := old.dir
+	lists := &Lists{lists: book, hostTrie: old}
 	lists.hostTrieDisk.Store(true)
 	t.Cleanup(func() {
 		if err := lists.Close(); err != nil {
-			t.Logf("close lists failed: %v", err)
+			t.Error(err)
 		}
 	})
-	if err := lists.hostTrie.Add(func(yield func(string) bool) {
-		yield("old.example.com")
-	}, "old"); err != nil {
-		t.Fatal(err)
+	search := func(host string) []string {
+		return lists.SearchHost(t.Context(), netapi.DomainAddr{HostnameX: host})
 	}
 
-	oldAddress, err := netapi.ParseAddressPort("", "old.example.com", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	newAddress, err := netapi.ParseAddressPort("", "new.example.com", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	building := make(chan struct{})
-	continueBuild := make(chan struct{})
 	updated := make(chan struct{})
-	release := sync.OnceFunc(func() { close(continueBuild) })
-	defer release()
 	go func() {
-		lists.updateHostLists(func() {
-			for range 3 {
-				if err := lists.hostTrieBuild.Add(func(yield func(string) bool) { yield("new.example.com") }, "new"); err != nil {
-					t.Errorf("add new host list: %v", err)
-				}
-				if err := lists.hostTrieBuild.Sync(); err != nil {
-					t.Errorf("sync new host list: %v", err)
-				}
-			}
-			close(building)
-			<-continueBuild
-		})
+		lists.refreshHostTrie()
 		close(updated)
 	}()
-
-	<-building
-	if got := lists.SearchHost(t.Context(), oldAddress); !slices.Contains(got, "old") {
-		t.Fatalf("old index during rebuild = %v, want old list", got)
-	}
-	release()
+	<-book.reading
+	during := search("old.example.com")
+	close(book.release)
 	<-updated
-	if got := lists.SearchHost(t.Context(), oldAddress); len(got) != 0 {
+	if !slices.Equal(during, []string{"list"}) {
+		t.Fatalf("old index during rebuild = %v, want old list", during)
+	}
+	if got := search("old.example.com"); len(got) != 0 {
 		t.Fatalf("old index after swap = %v, want no matches", got)
 	}
-	if got := lists.SearchHost(t.Context(), newAddress); !slices.Contains(got, "new") {
+	if got := search("new.example.com"); !slices.Equal(got, []string{"list"}) {
 		t.Fatalf("new index after swap = %v, want new list", got)
 	}
-	segments, err := filepath.Glob(filepath.Join(lists.hostTrie.cache.Dir(), "segment-*.mmap"))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(oldDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("replaced index was not removed: %v", err)
 	}
-	if len(segments) != 1 {
-		t.Fatalf("completed update has %d domain segments, want 1", len(segments))
+}
+
+func TestSearchHostOnDiskDoesNotAllocate(t *testing.T) {
+	lists := &Lists{hostTrie: newDiskHostTrie(t, map[string][]string{"list": {"*.example.com", "10.0.0.0/8"}})}
+	for _, addr := range []netapi.Address{
+		netapi.DomainAddr{HostnameX: "www.example.com"},
+		netapi.ParseNetipAddr("tcp", netip.MustParseAddr("10.0.0.1"), 443),
+	} {
+		if got := lists.SearchHost(t.Context(), addr); !slices.Equal(got, []string{"list"}) {
+			t.Fatalf("SearchHost(%s) = %v", addr, got)
+		}
+		ctx := t.Context()
+		if allocs := testing.AllocsPerRun(100, func() { lists.SearchHost(ctx, addr) }); allocs != 0 {
+			t.Errorf("SearchHost(%s) allocates %v times", addr, allocs)
+		}
+	}
+}
+
+func TestDiskHostTrieRejectsRulesAfterBuild(t *testing.T) {
+	host := newDiskHostTrie(t, nil)
+	if err := host.Add(slices.Values([]string{"example.com"}), "late"); err == nil {
+		t.Fatal("rule was added to a finished index")
 	}
 }
 

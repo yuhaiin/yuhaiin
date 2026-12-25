@@ -26,7 +26,7 @@ func (c *Cidr[T]) RemoveCIDR(ipNet netip.Prefix) {
 	if !ipNet.IsValid() {
 		return
 	}
-	ipNet = normalizePrefix(ipNet)
+	ipNet = NormalizePrefix(ipNet)
 	addr := ipNet.Addr()
 	if addr.Is4() {
 		c.remove(c.v4CidrTrie, addr.AsSlice(), ipNet.Bits())
@@ -71,7 +71,7 @@ func (c *Cidr[T]) InsertCIDR(ipNet netip.Prefix, mark T) {
 	if !ipNet.IsValid() {
 		return
 	}
-	ipNet = normalizePrefix(ipNet)
+	ipNet = NormalizePrefix(ipNet)
 	if ipNet.Addr().Is4() {
 		c.v4CidrTrie.Insert(ipNet.Addr().AsSlice(), ipNet.Bits(), mark)
 	} else {
@@ -91,7 +91,9 @@ func (c *Cidr[T]) InsertIP(ip netip.Addr, maskSize int, mark T) {
 	}
 }
 
-func normalizePrefix(prefix netip.Prefix) netip.Prefix {
+// NormalizePrefix masks prefix and turns IPv4-mapped IPv6 prefixes into IPv4 ones,
+// because lookups treat IPv4-mapped addresses as IPv4.
+func NormalizePrefix(prefix netip.Prefix) netip.Prefix {
 	addr, bits := prefix.Addr(), prefix.Bits()
 	if addr.Is4In6() {
 		if bits >= 96 {
@@ -139,13 +141,3 @@ func NewCidr[T comparable]() *Cidr[T] {
 	cidrMapper.v6CidrTrie = NewTrie[T]()
 	return cidrMapper
 }
-
-// Clear removes all prefixes while retaining the matcher instance.
-func (c *Cidr[T]) Clear() error {
-	c.v4CidrTrie = NewTrie[T]()
-	c.v6CidrTrie = NewTrie[T]()
-	return nil
-}
-
-// Close implements the lifecycle shared by memory and disk CIDR matchers.
-func (c *Cidr[T]) Close() error { return nil }
