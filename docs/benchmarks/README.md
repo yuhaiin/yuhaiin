@@ -37,4 +37,4 @@ The full historical records, including intermediate stages, unsuccessful trials,
 - **Future experiments:** put disposable logs/pprof/JSONL under an ignored temporary or CI artifact directory, not `docs/benchmarks`. Commit a concise report and at most the final, comparable, machine-readable summaries. Update the existing topic report rather than adding another dated progress file. Rerun benchmarks after material code changes before labeling results current.
 - To recover any deleted artifact: `git show <historical-commit>:docs/benchmarks/<old-path>`.
 
-Benchmark harnesses remain in `scripts/benchmarks/`, `scripts/bench/hysteria2/` and `scripts/bench/openvpn/`. The reports contain their reproduction commands.
+Benchmark harnesses, including the Hysteria2 and OpenVPN ones, remain in `scripts/bench/`. The reports contain their reproduction commands.

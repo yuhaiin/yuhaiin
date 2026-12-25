@@ -38,7 +38,7 @@ def main():
         dex.mkdir()
         binary = tmp / "libstackprobe.so"
         compiler = a.ndk.resolve() / "toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
-        run("go", "build", "-o", binary, "./scripts/benchmarks/stackprobe", cwd=repo,
+        run("go", "build", "-o", binary, "./scripts/bench/stackprobe", cwd=repo,
             env=dict(os.environ, GOOS="android", GOARCH="amd64", CGO_ENABLED="1", CC=str(compiler)))
         run("javac", "-source", "8", "-target", "8", "-bootclasspath", android,
             "-d", classes, source / "ProbeActivity.java")

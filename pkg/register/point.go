@@ -18,8 +18,9 @@ func init() {
 	RegisterContractPoint("none", func(_ contractnode.None, p netapi.Proxy) (netapi.Proxy, error) {
 		return p, nil
 	})
+	// "warp" is a historical typo kept in the persisted protocol name.
 	RegisterContractPoint("bootstrap_dns_warp", func(_ contractnode.BootstrapDNSWarp, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewBootstrapDnsWarp(p), nil
+		return NewBootstrapDNSWrap(p), nil
 	})
 	RegisterContractPoint("network_split", func(config contractnode.NetworkSplit, p netapi.Proxy) (netapi.Proxy, error) {
 		if config.TCP == nil && config.UDP == nil {
@@ -273,21 +274,7 @@ func ContractProtocolConfig(protocol contractnode.Protocol) (any, error) {
 	}
 }
 
-type WrapProxy[T any] func(t T, p netapi.Proxy) (netapi.Proxy, error)
-
-var execProtocol syncmap.SyncMap[reflect.Type, func(any, netapi.Proxy) (netapi.Proxy, error)]
 var execContractProtocol syncmap.SyncMap[string, func(any, netapi.Proxy) (netapi.Proxy, error)]
-
-func RegisterPoint[T any](wrap func(T, netapi.Proxy) (netapi.Proxy, error)) {
-	if wrap == nil {
-		return
-	}
-
-	execProtocol.Store(
-		reflect.TypeFor[T](),
-		func(t any, p netapi.Proxy) (netapi.Proxy, error) { return wrap(t.(T), p) },
-	)
-}
 
 func RegisterContractPoint[T any](typ string, wrap func(T, netapi.Proxy) (netapi.Proxy, error)) {
 	if typ == "" || wrap == nil {
@@ -302,19 +289,6 @@ func RegisterContractPoint[T any](typ string, wrap func(T, netapi.Proxy) (netapi
 	})
 }
 
-func Wrap(p any, x netapi.Proxy) (netapi.Proxy, error) {
-	if p == nil {
-		return nil, fmt.Errorf("value is nil: %v", p)
-	}
-
-	conn, ok := execProtocol.Load(reflect.TypeOf(p))
-	if !ok {
-		return nil, fmt.Errorf("protocol %v is not support", p)
-	}
-
-	return conn(p, x)
-}
-
 var zeroproxy = netapi.NewErrProxy(errors.New("bootstrap proxy"))
 
 func IsZero(p netapi.Proxy) bool { return p == zeroproxy }
@@ -327,18 +301,18 @@ func SetBootstrap(p netapi.Proxy) {
 	zeroproxy = p
 }
 
-type bootstrapDnsWarp struct {
+type bootstrapDNSWrap struct {
 	netapi.Proxy
 }
 
-func NewBootstrapDnsWarp(p netapi.Proxy) netapi.Proxy {
-	return &bootstrapDnsWarp{Proxy: p}
+func NewBootstrapDNSWrap(p netapi.Proxy) netapi.Proxy {
+	return &bootstrapDNSWrap{Proxy: p}
 }
 
-func (b *bootstrapDnsWarp) Conn(ctx context.Context, addr netapi.Address) (net.Conn, error) {
+func (b *bootstrapDNSWrap) Conn(ctx context.Context, addr netapi.Address) (net.Conn, error) {
 	return b.Proxy.Conn(netapi.WithContext(ctx), addr)
 }
 
-func (b *bootstrapDnsWarp) PacketConn(ctx context.Context, addr netapi.Address) (net.PacketConn, error) {
+func (b *bootstrapDNSWrap) PacketConn(ctx context.Context, addr netapi.Address) (net.PacketConn, error) {
 	return b.Proxy.PacketConn(netapi.WithContext(ctx), addr)
 }

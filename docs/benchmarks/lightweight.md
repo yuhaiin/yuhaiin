@@ -81,8 +81,8 @@ precede that implementation.
 From the repository root on a suitable Linux host, with `unshare`, `ip`, `taskset`, `iperf3`, `/dev/net/tun` and a pinned hev shared library:
 
 ```sh
-go build -o /tmp/stackprobe-native ./scripts/benchmarks/stackprobe
-python3 scripts/benchmarks/hev_compare.py \
+go build -o /tmp/stackprobe-native ./scripts/bench/stackprobe
+python3 scripts/bench/hev_compare.py \
   --probe /tmp/stackprobe-native \
   --hev-lib /path/to/libhev-socks5-tunnel.so \
   --stacks cubic bbr gso-cubic gso-bbr hev-plain hev-tso \
@@ -93,14 +93,14 @@ python3 scripts/benchmarks/hev_compare.py \
 For the **checksum-only A/B**, build the portable version via the overlay helper. Use the comparison harness with matching workloads and non-overlapping build/test activity:
 
 ```sh
-python3 scripts/benchmarks/checksum_portable.py build \
-  -o /tmp/stackprobe-portable ./scripts/benchmarks/stackprobe
-go build -o /tmp/stackprobe-native ./scripts/benchmarks/stackprobe
-python3 scripts/benchmarks/hev_compare.py \
+python3 scripts/bench/checksum_portable.py build \
+  -o /tmp/stackprobe-portable ./scripts/bench/stackprobe
+go build -o /tmp/stackprobe-native ./scripts/bench/stackprobe
+python3 scripts/bench/hev_compare.py \
   --probe /tmp/stackprobe-portable --compare-probe /tmp/stackprobe-native \
   --hev-lib /path/to/libhev-socks5-tunnel.so \
   --stacks cubic gso-cubic --flow-counts 1 --samples 3 --seconds 5 \
   --output /tmp/checksum-ab.jsonl
 ```
 
-Use `python3 scripts/benchmarks/hev_compare.py --help` for supported stack names and machine-specific tuning. Do not append new run logs to Git; retain new machine-readable **summaries** and revise this report after code changes.
+Use `python3 scripts/bench/hev_compare.py --help` for supported stack names and machine-specific tuning. Do not append new run logs to Git; retain new machine-readable **summaries** and revise this report after code changes.

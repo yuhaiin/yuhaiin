@@ -12,7 +12,6 @@ import (
 	"time"
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
-	"github.com/Asutorufa/yuhaiin/pkg/control"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -128,7 +127,7 @@ func (c *Connections) allInfos() []contractconnection.Connection {
 	})
 }
 
-func (c *Connections) Notify(s control.ServerStream[contractconnection.Event]) error {
+func (c *Connections) Notify(s eventStream) error {
 	// Subscribe before taking the snapshot so connection events during the
 	// query are queued, including when this is the first subscriber.
 	id, done := c.notify.register(s)

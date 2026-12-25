@@ -3,7 +3,7 @@
 
 The temporary Go overlay changes no checkout files or dependency build tags.
 Examples: checksum_portable.py test ./pkg/net/proxy/tun/lightweight
-          checksum_portable.py build -o /tmp/probe ./scripts/benchmarks/stackprobe
+          checksum_portable.py build -o /tmp/probe ./scripts/bench/stackprobe
 """
 
 import json

@@ -11,14 +11,19 @@ import (
 	"time"
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
-	"github.com/Asutorufa/yuhaiin/pkg/control"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
 
+// eventStream delivers connection events to one subscriber until its context ends.
+type eventStream interface {
+	Send(*contractconnection.Event) error
+	Context() context.Context
+}
+
 type notifierEntry struct {
-	s      control.ServerStream[contractconnection.Event]
+	s      eventStream
 	cancel context.CancelCauseFunc
 	events chan contractconnection.Event
 }
@@ -59,7 +64,7 @@ func newNotify() *notify {
 	return n
 }
 
-func (n *notify) register(s control.ServerStream[contractconnection.Event]) (uint64, context.Context) {
+func (n *notify) register(s eventStream) (uint64, context.Context) {
 	id := n.notifierIDSeed.Generate()
 	ctx, cancel := context.WithCancelCause(context.Background())
 	if n.closed.Load() {
