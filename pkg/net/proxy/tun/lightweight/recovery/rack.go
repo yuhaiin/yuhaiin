@@ -67,6 +67,12 @@ func (r *rack) Delivered(s Segment, now time.Time) {
 	} else if before(s.End, r.forward) && s.Transmissions == 1 {
 		r.reordered = true
 	}
+	if s.PMTURepair {
+		// The ACK may be for the original packet, which preceded data that was
+		// sent before this replacement. Crediting the replacement's timestamp
+		// would make that data look overtaken.
+		return
+	}
 	r.rtt = rtt
 	if r.latest.IsZero() || sentAfter(s.Sent, s.End, r.latest, r.latestEnd) {
 		r.latest, r.latestEnd = s.Sent, s.End

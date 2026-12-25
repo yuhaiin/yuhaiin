@@ -113,7 +113,17 @@ CLOSE-WAIT, CLOSING, LAST-ACK, TIME-WAIT and CLOSED; TCPListener is the LISTEN
 boundary. It supports active/passive handshakes, half-close, simultaneous open
 and close paths, duplicate SYN/FIN, exact-sequence RST with challenge ACKs,
 cancellation and handshake/teardown timeouts. TIME-WAIT reserves the tuple for
-120 seconds by default and restarts on a duplicate FIN.
+120 seconds by default and restarts on a duplicate FIN. A SYN beyond the old
+sequence space replaces it at once; any other SYN gets an ACK, and the peer's
+exact-sequence RST then releases the tuple. At the connection or memory limit a
+new flow takes the slot of the oldest TIME-WAIT connection.
+
+After a FIN is queued, two minutes without activity end the connection. While
+the application can still read or write, any acceptable segment counts as
+activity, so half-closed transfers may last arbitrarily long. After a full close
+only newly acknowledged data counts, and new inbound data is answered with RST
+instead of being discarded. A peer RST preserves data already received in order:
+the application reads it before it sees the reset.
 
 Send/receive sequence arithmetic uses signed differences within bounded windows,
 including wraparound. Receive overlaps use first-arrival bytes; duplicates do
@@ -129,9 +139,12 @@ The independently selectable RACK-TLP detector instead uses transmission time
 and delivery evidence, with a bounded reordering timer and tail loss probes. RTT estimation uses SRTT/RTTVAR, Karn's
 rule and RFC 6298's one-second minimum RTO with exponential backoff. Delayed ACKs
 wait at most 20ms; reordering, FIN and window updates trigger immediate ACKs.
-Zero-window probes do not consume new sequence space. Optional keepalive is
+Reads announce a window only when it at least doubles what the peer may
+still send, so small reads do not produce an ACK each. Zero-window probes do not consume new sequence space. Optional keepalive is
 scheduled only when enabled and idle. ICMP PMTU feedback validates the quoted
 TCP tuple and sent sequence before reducing MSS and splitting retained data.
+IPv4 reports without a next-hop MTU use the RFC 1191 plateau below the rejected
+packet's size.
 Replacement pieces retain sequence/delivery/Karn history and explicitly request
 resend. PMTU replacement transmission also discards pending TLP loss evidence,
 because the old probe may have elicited ICMP instead of congestion loss. Old ACK/SACK feedback cannot classify a replacement as a new loss;
@@ -180,7 +193,7 @@ Pacing emits packets at scheduled times; the virtual-time test observes actual
 wire spacing. A full output queue keeps TCP data untransmitted and parks the
 connection in a bounded FIFO with links embedded in the connection. Capacity
 release wakes only the head when both an output slot and its packet allocation
-fit. ACK progress wakes blocked writers; receive progress wakes readers,
+fit. ACK progress wakes blocked writers once a worthwhile chunk is free; receive progress wakes readers,
 avoiding channel/timer churn from unrelated ACKs. Readiness and
 heap updates share the waiter lock to prevent a stale deadline overwriting a
 writer wakeup. Neither packet timers nor a queue polling loop are required.
@@ -231,7 +244,8 @@ other sufficiently old transmissions, preserving recently sent data. PMTU
 replacement segments keep transport-owned timing and delivery history. A
 PMTU repair retains its cause after transmission: old-flight ACKs cannot prove
 congestion loss of a replacement; delivery beyond its repair-flight boundary
-or RTO provides fresh evidence.
+or RTO provides fresh evidence. An ACK for a replacement is not timing evidence
+against other data either, because it may acknowledge the original packet.
 
 TLP prefers one unsent data segment when the receive window allows, otherwise
 retransmits the highest outstanding data segment. A probe may exceed cwnd by
@@ -282,7 +296,10 @@ stacks, maps and temporary parsing/assembly buffers add bounded implementation
 overhead; MemoryBytes is accounting, not an exact process RSS measurement.
 Owned payloads and cleared send descriptors share a cache bounded by the
 smaller of 10MiB and one-eighth of MemoryLimit. Cached capacity remains charged,
-is evictable under pressure and expires after 2–4 idle seconds. Each size class
+is evictable under pressure and expires after 2–4 idle seconds. Queued send
+data leaves 128KiB of the budget for packets and ACKs. A Write that reaches this
+bound waits for its own queued data to be acknowledged, and returns `ErrLimit`
+only when it has none. Each size class
 allows up to 4096 entries within that shared byte budget. Cache links are part
 of charged descriptors, so empty classes need no preallocated pointer arrays.
 A 6144-byte connection charge covers the built-in controller, small retained

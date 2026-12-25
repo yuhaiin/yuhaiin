@@ -31,6 +31,8 @@ func (c *TCPConn) creditDelivery(sample *deliverySample, v *sendSegment, n uint3
 	sample.credit(v, n)
 }
 
+// detectLoss reports whether it marked a range that now needs retransmission.
+// Loss that a tail probe already repaired only affects congestion accounting.
 func (c *TCPConn) detectLoss(kind recovery.Kind, now time.Time, acked uint64, hasSACK bool, dsack *sackBlock, duplicateACK bool) bool {
 	if c.detector == nil {
 		return false
@@ -52,7 +54,7 @@ func (c *TCPConn) detectLoss(kind recovery.Kind, now time.Time, acked uint64, ha
 		d := c.detector.Evaluate(e, (*recoveryFlight)(c))
 		c.detectorAt = d.Next
 		if d.Count > 0 || d.RepairedLoss {
-			newLoss = true
+			newLoss = newLoss || d.Count > 0
 			if !c.recovering && kind != recovery.Timeout {
 				c.beginRecovery(now)
 			}

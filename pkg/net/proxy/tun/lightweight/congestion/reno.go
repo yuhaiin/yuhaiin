@@ -19,7 +19,11 @@ func (c *reno) OnAck(e AckEvent) {
 			c.window = c.threshold
 			c.recovery = false
 		} else if e.AckedBytes == 0 {
-			c.window = min(c.config.MaxWindow, c.window+c.config.MSS)
+			// Fresh SACK delivery already left the flight. Inflating the window
+			// for it too would send two packets per delivered one in recovery.
+			if e.NewlyDelivered == 0 {
+				c.window = min(c.config.MaxWindow, c.window+c.config.MSS)
+			}
 		} else {
 			c.window = max(c.threshold+c.config.MSS, c.window-min(c.window, e.AckedBytes)+c.config.MSS)
 		}

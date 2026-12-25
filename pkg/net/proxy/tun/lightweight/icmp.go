@@ -181,6 +181,18 @@ func quotedTransport(b []byte) (flowKey, uint8, []byte, bool) {
 	t := b[off:]
 	return flowKey{netip.AddrPortFrom(src, binary.BigEndian.Uint16(t[:2])), netip.AddrPortFrom(dst, binary.BigEndian.Uint16(t[2:4]))}, proto, t, true
 }
+
+// plateauMTU estimates the next-hop MTU for routers predating RFC 1191, which
+// report zero. It returns the first plateau (section 7.1) below the size of the
+// rejected packet; another report lowers the estimate again if necessary.
+func plateauMTU(size int) int {
+	for _, mtu := range [...]int{32000, 17914, 8166, 4352, 2002, 1492, 1006, 508, 296} {
+		if mtu < size {
+			return mtu
+		}
+	}
+	return 68
+}
 func (s *Stack) handleICMPError(p Packet) {
 	b := p.Payload
 	k, proto, q, ok := quotedTransport(b[8:])
@@ -192,6 +204,9 @@ func (s *Stack) handleICMPError(p Packet) {
 	if tooBig {
 		if p.Protocol == 1 {
 			mtu = int(binary.BigEndian.Uint16(b[6:8]))
+			if mtu == 0 {
+				mtu = plateauMTU(int(binary.BigEndian.Uint16(b[10:12])))
+			}
 		} else {
 			mtu = int(binary.BigEndian.Uint32(b[4:8]))
 		}

@@ -204,6 +204,32 @@ func TestRACKPMTURepairNeedsFreshFlightEvidence(t *testing.T) {
 	}
 }
 
+// A tail probe can send new data while PMTU replacements still wait for pacing.
+// A late ACK of an original packet must not make the replacement prove that the
+// new data, sent earlier than the replacement, was lost.
+func TestRACKPMTUReplacementDoesNotOvertakeNewData(t *testing.T) {
+	start := time.Unix(100, 0)
+	r := &rack{multiplier: 1}
+	r.Delivered(packet(1, start), start.Add(time.Millisecond))
+	fresh := packet(3001, start.Add(10*time.Millisecond))
+	replacement := packet(1001, start.Add(12*time.Millisecond))
+	replacement.Transmissions, replacement.RetransmitEnd, replacement.PMTURepair = 2, 4001, true
+	acked := replacement
+	acked.SACKed = true
+	r.Delivered(acked, start.Add(20*time.Millisecond))
+	e := Event{Kind: ACK, Now: start.Add(40 * time.Millisecond), Una: 1, Next: 5001, MSS: 1000, SACK: true, HasSACK: true, SRTT: time.Millisecond}
+	if d := r.Evaluate(e, testFlight{acked, fresh}); d.Count != 0 {
+		t.Fatalf("ambiguous PMTU delivery marked new data lost: %v", d.Losses[:d.Count])
+	}
+	// Delivery of data first sent after it still proves the loss.
+	later := packet(4001, start.Add(13*time.Millisecond))
+	later.SACKed = true
+	r.Delivered(later, start.Add(21*time.Millisecond))
+	if d := r.Evaluate(e, testFlight{acked, fresh, later}); d.Count != 1 || d.Losses[0] != fresh.Range {
+		t.Fatal("unambiguous evidence did not detect the loss")
+	}
+}
+
 func TestPMTUReplacementCancelsPendingTailProbeEvidence(t *testing.T) {
 	start := time.Unix(100, 0)
 	r := &rack{multiplier: 1}
@@ -290,4 +316,69 @@ func TestRACKPlainDuplicateACKs(t *testing.T) {
 			t.Fatalf("in-flight tail declared lost: %+v", d)
 		}
 	})
+}
+
+type countedFlight struct {
+	Flight
+	visits int
+}
+
+func (f *countedFlight) At(i int) Segment { f.visits++; return f.Flight.At(i) }
+
+type segmentFlight []Segment
+
+func (f segmentFlight) Len() int         { return len(f) }
+func (f segmentFlight) At(i int) Segment { return f[i] }
+
+// Detection runs for every ACK under the connection lock on the stack's only
+// reader. Outstanding repairs must not multiply the cost of scanning a flight.
+func TestClassicScansFlightOnce(t *testing.T) {
+	const n = 1024
+	flight := make(segmentFlight, n)
+	for i := range flight {
+		flight[i] = Segment{Range: Range{uint32(i * 1000), uint32(i*1000 + 1000)}, Transmissions: 1, SACKed: true}
+		if i%4 == 0 && i < n/2 {
+			flight[i].SACKed, flight[i].Transmissions, flight[i].RetransmitEnd = false, 2, n*1000
+		}
+	}
+	// This repair preceded the last three segments, so their SACK proves re-loss.
+	flight[0].RetransmitEnd = (n - 3) * 1000
+	flight[4].RetransmitEnd = (n - 2) * 1000
+	f := &countedFlight{Flight: flight}
+	d := (&classic{}).Evaluate(Event{Kind: ACK, MSS: 1000, HasSACK: true, InRecovery: true}, f)
+	if d.Count != 1 || d.Losses[0] != flight[0].Range {
+		t.Fatalf("losses %v", d.Losses[:d.Count])
+	}
+	if f.visits > 2*n {
+		t.Fatalf("%d visits for %d segments", f.visits, n)
+	}
+}
+
+// One SACK-bearing ACK for a 6 MiB flight while repairs are outstanding.
+func BenchmarkSACKDetection(b *testing.B) {
+	for _, name := range []string{"classic", "rack-tlp"} {
+		for _, repairs := range []int{0, 64, 512} {
+			b.Run(fmt.Sprintf("%s/segments=4096/repairs=%d", name, repairs), func(b *testing.B) {
+				now := time.Now()
+				flight := make(segmentFlight, 4096)
+				for i := range flight {
+					flight[i] = Segment{Range: Range{uint32(i * 1460), uint32(i*1460 + 1460)}, Sent: now, Transmissions: 1, Data: true, SACKed: true}
+				}
+				end := flight[len(flight)-1].End
+				for i := range repairs {
+					s := &flight[4*i]
+					s.SACKed, s.Transmissions, s.RetransmitEnd = false, 2, end
+				}
+				d, err := New(name)
+				if err != nil {
+					b.Fatal(err)
+				}
+				e := Event{Kind: ACK, Now: now.Add(time.Millisecond), Next: end, MSS: 1460, SACK: true, HasSACK: true, InRecovery: true, SRTT: 50 * time.Millisecond}
+				b.ReportAllocs()
+				for b.Loop() {
+					d.Evaluate(e, flight)
+				}
+			})
+		}
+	}
 }
