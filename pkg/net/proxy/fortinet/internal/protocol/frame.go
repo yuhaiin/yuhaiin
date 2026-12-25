@@ -6,7 +6,7 @@
 // is specific to Fortinet is small — the way each PPP frame is framed on the wire,
 // the login form and its session cookie, and the XML that carries the assigned
 // address and routes.
-package fortinet
+package protocol
 
 import (
 	"encoding/binary"

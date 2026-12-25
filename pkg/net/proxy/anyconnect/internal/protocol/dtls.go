@@ -1,4 +1,4 @@
-package anyconnect
+package protocol
 
 import (
 	"context"

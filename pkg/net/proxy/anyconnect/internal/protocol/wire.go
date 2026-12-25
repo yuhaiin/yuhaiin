@@ -12,7 +12,7 @@
 // A second, optional data channel runs DTLS over UDP on the same port; this
 // package implements the TLS channel, which is a complete tunnel on its own and
 // what the protocol falls back to whenever UDP is unavailable.
-package anyconnect
+package protocol
 
 import (
 	"encoding/binary"

@@ -1,4 +1,4 @@
-package fortinet
+package protocol
 
 // Driving a PPP session over the framed tunnel connection.
 //

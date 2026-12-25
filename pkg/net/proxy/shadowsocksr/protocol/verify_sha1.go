@@ -6,7 +6,7 @@ import (
 	"crypto"
 	"encoding/binary"
 
-	ssr "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/utils"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/ssr"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
 

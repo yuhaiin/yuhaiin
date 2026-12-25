@@ -1,4 +1,4 @@
-package fortinet
+package protocol
 
 // The client-side "GFtype" exchange authorises a Fortinet DTLS flow.
 //

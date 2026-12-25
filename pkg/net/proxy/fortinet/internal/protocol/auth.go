@@ -1,4 +1,4 @@
-package fortinet
+package protocol
 
 // The client POSTs login forms, reads FortiOS's short response line, and echoes
 // the SVPNCOOKIE on later requests. The cookie is an opaque bearer token.

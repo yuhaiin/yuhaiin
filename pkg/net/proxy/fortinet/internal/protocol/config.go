@@ -1,4 +1,4 @@
-package fortinet
+package protocol
 
 // The tunnel configuration returned as XML at /remote/fortisslvpn_xml.
 

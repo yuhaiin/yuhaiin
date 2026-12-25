@@ -1,4 +1,4 @@
-package fortinet
+package protocol
 
 import (
 	"crypto/tls"

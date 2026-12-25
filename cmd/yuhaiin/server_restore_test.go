@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"filippo.io/age"
-	recoverycmd "github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/recovery"
+	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/recoverycmd"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/startuphealth"
 	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"

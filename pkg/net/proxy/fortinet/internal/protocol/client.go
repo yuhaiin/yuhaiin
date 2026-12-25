@@ -1,4 +1,4 @@
-package fortinet
+package protocol
 
 // The client engine: the HTTPS login, then the framed PPP data path.
 //
