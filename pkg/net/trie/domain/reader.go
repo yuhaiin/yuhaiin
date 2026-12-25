@@ -4,8 +4,12 @@ import "strings"
 
 type fqdnReader struct {
 	domain   string
-	separate byte
 	aft, pre int
+	separate byte
+}
+
+func newFqdnReader(domain string) *fqdnReader {
+	return newReader(domain, '.')
 }
 
 func newReader(domain string, separate byte) *fqdnReader {
@@ -19,10 +23,6 @@ func newReader(domain string, separate byte) *fqdnReader {
 
 func (d *fqdnReader) hasNext() bool {
 	return d.aft >= 0
-}
-
-func (d *fqdnReader) last() bool {
-	return d.pre == 0
 }
 
 func (d *fqdnReader) next() bool {

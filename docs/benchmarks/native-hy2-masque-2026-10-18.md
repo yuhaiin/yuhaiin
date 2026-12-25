@@ -86,4 +86,4 @@ python3 -m venv /tmp/hy2-resources
 /tmp/hy2-resources/bin/python scripts/bench/hysteria2/run.py --official /absolute/path/to/hysteria --output /tmp/resources.json --scenario bbr --bytes 268435456 --repeats 3 --udp-packets 4000 --udp-pps 5000 --resources
 ```
 
-Raw benchmark output, full process snapshots and the final interoperability matrix are retained under [data/native-hy2-masque-2026-10-18](data/native-hy2-masque-2026-10-18/).
+Raw benchmark output, full process snapshots and the final interoperability matrix are retained under [data/native-hy2-masque-2026-10-18](../archive/benchmarks/native-hy2-masque-2026-10-18/).

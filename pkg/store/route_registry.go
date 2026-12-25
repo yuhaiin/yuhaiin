@@ -12,8 +12,8 @@ import (
 	"time"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 const (

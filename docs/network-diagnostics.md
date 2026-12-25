@@ -83,6 +83,6 @@ Reproduce and qualify with local servers, without a public tailnet:
 ```sh
 go test -race -count=3 -run '^TestLocalTailnet$' -timeout=180s -v ./pkg/net/proxy/tailscale
 go test -count=3 -timeout=180s ./pkg/net/proxy/tailscale
-tags="$(go run ./cmd/buildtags/...)"
+tags="$(go run ./tools/buildtags/...)"
 go test -count=3 -timeout=180s -tags="$tags" ./pkg/net/proxy/tailscale
 ```

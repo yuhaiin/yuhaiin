@@ -18,9 +18,9 @@ import (
 	"filippo.io/age"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/recoverycmd"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/startuphealth"
-	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 

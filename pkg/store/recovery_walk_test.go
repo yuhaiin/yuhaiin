@@ -8,7 +8,7 @@ import (
 
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 // A resource the current schema cannot use (here a removed protocol) is

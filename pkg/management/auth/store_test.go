@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func testStore(t *testing.T) *Store {

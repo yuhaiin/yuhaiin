@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {

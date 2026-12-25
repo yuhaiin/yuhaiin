@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestLogLevelCodeRoundTrip(t *testing.T) {

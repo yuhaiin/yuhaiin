@@ -4,31 +4,21 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/actions/setup-go/**'
       - 'pkg/net/netapi/**'
       - 'pkg/net/proxy/internal/testutil/**'
       - 'pkg/net/proxy/hysteria2/**'
       - '.github/workflows/native-hysteria2.yml'
       - 'scripts/bench/hysteria2/**'
-  push:
-    branches: [main]
-    paths:
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/actions/setup-go/**'
-      - 'pkg/net/netapi/**'
-      - 'pkg/net/proxy/internal/testutil/**'
-      - 'pkg/net/proxy/hysteria2/**'
-      - '.github/workflows/native-hysteria2.yml'
-      - 'scripts/bench/hysteria2/**'
+      - '!**.md'
+  schedule:
+    - cron: '41 5 * * 0'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

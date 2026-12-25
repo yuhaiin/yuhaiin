@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/update"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicfile"

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/archive"
 	"time"
 	"uuid"
 

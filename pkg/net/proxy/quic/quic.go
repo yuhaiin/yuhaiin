@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
@@ -19,7 +20,6 @@ import (
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/system"
 	"github.com/apernet/quic-go"
@@ -72,7 +72,7 @@ type Client struct {
 	qlogWriter func() (io.WriteCloser, error)
 	natMap     syncmap.SyncMap[uint64, *clientPacketConn]
 
-	idg id.IDGenerator
+	idg atomic.Uint64
 
 	sessionMu sync.RWMutex
 }
@@ -304,7 +304,7 @@ func (c *Client) PacketConn(ctx context.Context, host netapi.Address) (net.Packe
 		ctx:           ctx,
 		cancel:        cancel,
 		session:       c.session.packets,
-		id:            c.idg.Generate(),
+		id:            c.idg.Add(1),
 		msg:           make(chan *pool.Buffer, 100),
 		writeDeadline: pipe.MakePipeDeadline(),
 		readDeadline:  pipe.MakePipeDeadline(),

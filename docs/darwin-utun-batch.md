@@ -227,7 +227,7 @@ slower than the original path. Larger supplied bursts did not consistently
 improve latency or CPU cost; these results do not select the optimum pending
 queue or justify a default change.
 
-The [90 individual measurements](benchmarks/data/darwin-utun-socket-2026-10-17.csv)
+The [90 individual measurements](archive/benchmarks/darwin-utun-socket-2026-10-17.csv)
 include packets/s, Gbps, ns/op, allocation metrics, CPU cores/time, syscall
 attempts, actual averages, sampled burst p50/p95/p99, and fixture loss.
 Metadata-only tests also reported zero allocations. These short local runs

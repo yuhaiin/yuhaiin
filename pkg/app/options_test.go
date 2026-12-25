@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"gvisor.dev/gvisor/pkg/sleep"
 )
 

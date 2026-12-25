@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/servicehost"
-	"github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 )
 
 func Capture(args []string) error {

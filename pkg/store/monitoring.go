@@ -7,7 +7,7 @@ import (
 	"errors"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 )
 
 type MonitoringStore struct{ db *sqldb.DB }

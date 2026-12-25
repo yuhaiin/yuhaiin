@@ -14,7 +14,7 @@ import (
 	"time"
 
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
 )
 

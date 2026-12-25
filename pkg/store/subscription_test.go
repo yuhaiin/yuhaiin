@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestSubscriptionStoreSaveListDeleteLinks(t *testing.T) {

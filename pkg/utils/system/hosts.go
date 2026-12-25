@@ -1,6 +1,8 @@
 package system
 
 import (
+	"bufio"
+	"iter"
 	"net"
 	"net/netip"
 	"os"
@@ -10,8 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 	_ "unsafe"
-
-	"github.com/Asutorufa/yuhaiin/pkg/utils/slice"
 )
 
 var (
@@ -70,13 +70,42 @@ type Hosts struct {
 	ByName map[string]byName
 }
 
+// hostsLines yields the non-empty lines of a hosts file without their trailing
+// comments. A file that cannot be opened yields nothing.
+func hostsLines(path string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		file, err := os.Open(path)
+		if err != nil {
+			return
+		}
+		defer file.Close()
+
+		s := bufio.NewScanner(file)
+		for s.Scan() {
+			line := s.Text()
+
+			if i := strings.IndexByte(line, '#'); i > 0 {
+				line = line[:i]
+			}
+
+			if line == "" {
+				continue
+			}
+
+			if !yield(line) {
+				return
+			}
+		}
+	}
+}
+
 func readHosts() Hosts {
 	hosts := Hosts{
 		ByAddr: make(map[netip.Addr][]string),
 		ByName: make(map[string]byName),
 	}
 
-	for v := range slice.RangeFileByLine(hostsFilePath) {
+	for v := range hostsLines(hostsFilePath) {
 		f := strings.Fields(v)
 		if len(f) < 2 {
 			continue

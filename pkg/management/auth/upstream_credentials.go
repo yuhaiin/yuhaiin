@@ -10,7 +10,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/Asutorufa/yuhaiin/pkg/credential"
+	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 )
 
 type UpstreamCredentials struct {

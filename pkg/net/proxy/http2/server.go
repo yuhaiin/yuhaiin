@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
@@ -15,7 +16,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
 	"github.com/Asutorufa/yuhaiin/pkg/net/relay"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 )
 
 type Server struct {
@@ -28,7 +28,7 @@ type Server struct {
 	closeErr  error
 
 	connChan chan net.Conn
-	id       id.IDGenerator
+	id       atomic.Uint64
 }
 
 type ServerConfig struct{}
@@ -114,7 +114,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c1, c2 := pipe.Pipe()
 	defer c1.Close() // Also release the request relay when response writes fail.
 	c2.SetLocalAddr(s.Addr())
-	c2.SetRemoteAddr(&addr{addr: r.RemoteAddr, id: s.id.Generate()})
+	c2.SetRemoteAddr(&addr{addr: r.RemoteAddr, id: s.id.Add(1)})
 
 	select {
 	case <-r.Context().Done():

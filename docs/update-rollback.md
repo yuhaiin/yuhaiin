@@ -179,7 +179,7 @@ might interpret an unknown flag as an ordinary server start. The tool can be run
 manually after building the correctly named asset:
 
 ```sh
-go run ./cmd/update-metadata -binary /artifacts/yuhaiin-linux-amd64 \
+go run ./tools/update-metadata -binary /artifacts/yuhaiin-linux-amd64 \
   -os linux -arch amd64
 ```
 
@@ -259,7 +259,7 @@ local AMD Ryzen 5 5600G Linux/amd64 host, three samples measured 1.51–1.54 ms,
 preflight operation, never forwarding or per-connection work; there was no
 previous complete schema preflight to compare against. The result is not an
 upgrade downtime, peak-RSS or WAN benchmark.
-[Raw data](benchmarks/data/update-compatibility-2026-10-27/observed-schemas.txt).
+[Raw data](archive/benchmarks/update-compatibility-2026-10-27/observed-schemas.txt).
 
 Protected-update tests inject every durable recovery boundary, unknown executable
 replacement, staging cancellation, no-point/migration consent, stale terminal
@@ -284,7 +284,7 @@ inventories. No journal lookup or hashing is added to forwarding/dial paths.
 On the local AMD Ryzen 5 5600G Linux/amd64 host, three 300 ms samples measured
 36.37–45.22 ms, 1.67–1.68 MB allocated and 10,785–10,834 allocations per fixture
 operation. There was no prior complete protected-update coordinator to compare
-against. [Raw data](benchmarks/data/update-protection-2026-10-27/coordinator.txt).
+against. [Raw data](archive/benchmarks/update-protection-2026-10-27/coordinator.txt).
 
 ### Managed management TLS compatibility
 

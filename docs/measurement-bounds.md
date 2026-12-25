@@ -110,8 +110,8 @@ physical-link throughput or total deployment resource qualification.
 | SelectorRanking/highest_throughput/1000 | 116582.00 | 114521.00 | 155648 / 1 |
 | SelectorRanking/balanced/1000 | 150748.00 | 155275.00 | 203648 / 1001 |
 
-[Parent output](benchmarks/data/selector-2026-10-26/bounds-parent.txt) and
-[current output](benchmarks/data/selector-2026-10-26/bounds-current.txt) retain
+[Parent output](archive/benchmarks/selector-2026-10-26/bounds-parent.txt) and
+[current output](archive/benchmarks/selector-2026-10-26/bounds-current.txt) retain
 all repetitions. Ordinary UDP sends remain allocation-free. No measurement
 admission, byte accounting or Prometheus observation runs per forwarded packet.
 

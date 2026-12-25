@@ -86,7 +86,7 @@ keepalive, reconnect and nine rekeys preserving an existing TCP connection.
 An additional two-second server renegotiation case verifies server-initiated
 rekeys, including key-ID reuse, while keeping the same application connection.
 
-[Measured local results](../../../../docs/benchmarks/openvpn-2026-10-11.md)
+[Measured local results](../../../../docs/benchmarks/protocols.md)
 include topology and limitations. UDP benchmarks are sequential request/response
 latency, not a sustained UDP throughput claim.
 

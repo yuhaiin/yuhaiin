@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestRouteRegistryStoreDefaultsAndCRUD(t *testing.T) {

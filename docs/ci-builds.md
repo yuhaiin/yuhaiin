@@ -1,23 +1,34 @@
 # CI builds
 
-`.github/workflows/go.yml` defines the build targets. Pull requests build twelve
-representative binaries (Linux amd64/arm64 in static and glibc forms, MIPS,
-macOS arm64, Windows amd64, FreeBSD amd64/arm64, OpenBSD amd64/arm64, and Android arm64)
-and build the Android AAR. Full releases on `main` pushes and version tags wait
-for all 26 binary targets and the Android AAR before publication:
+`.github/workflows/go.yml` defines the build targets.
 
-| Job | Targets | Build environment | SQLite |
+| Trigger | Builds | Publishes |
+| --- | --- | --- |
+| Pull request, push to `main` | Twelve representative binaries on two runners (`desktop`: Linux amd64/arm64 in static and glibc forms, MIPS, Windows amd64, macOS arm64; `bsd-android`: FreeBSD and OpenBSD amd64/arm64, Android arm64) and the Android core library | Nothing |
+| Tag `v*` | All 26 binaries and the Android core library | Versioned release |
+| Nightly at 01:47 UTC, manual run on `main` | Same as a tag; the nightly run skips a commit that is already published | Rolling `main` release |
+
+Changes limited to `docs/`, `assets/` and Markdown files start no build. The
+rolling `main` release therefore follows `main` daily rather than per commit; run
+the **Go** workflow manually on `main` to publish at once. It is always replaced
+as a complete set: `checksums.txt` lists only the assets of its own run, and the
+updater rejects an asset that is missing from it. A manual run on another branch
+builds everything without publishing.
+
+| Target | Variants | Build environment | SQLite |
 | --- | --- | --- | --- |
-| `linux` | amd64, amd64v3, amd64v4, arm64, mipsle; four amd64/arm64 `-glibc` variants | Ubuntu with musl cross compilers for static assets | purego-sqlite: static CGO/musl or PureGo + embedded library |
-| `darwin` | amd64, amd64v3, amd64v4, arm64 | Ubuntu, CGO disabled | PureGo + embedded library |
-| `windows` | amd64, amd64v3, amd64v4, arm64 | Ubuntu, CGO disabled | PureGo + embedded library |
-| `cross` | FreeBSD amd64, amd64v3, amd64v4 | Ubuntu, CGO disabled | PureGo + embedded library |
-| `cross` | FreeBSD arm64 | Ubuntu with Clang, GNU ld.bfd, FreeBSD 14.3 sysroot | Official SQLite linked through CGO |
-| `cross` | OpenBSD amd64, amd64v3, amd64v4, arm64 | Ubuntu with pinned LLVM and OpenBSD 7.8 sysroot | Official SQLite linked through CGO |
-| `cross` | Android arm64 | Ubuntu with Android NDK | Official SQLite linked through CGO |
+| `linux/*` | amd64, amd64v3, amd64v4, arm64, mipsle; four amd64/arm64 `-glibc` variants | Ubuntu with musl cross compilers for static assets | purego-sqlite: static CGO/musl or PureGo + embedded library |
+| `darwin/*` | amd64, amd64v3, amd64v4, arm64 | Ubuntu, CGO disabled | PureGo + embedded library |
+| `windows/*` | amd64, amd64v3, amd64v4, arm64 | Ubuntu, CGO disabled | PureGo + embedded library |
+| `freebsd/*` | FreeBSD amd64, amd64v3, amd64v4 | Ubuntu, CGO disabled | PureGo + embedded library |
+| `freebsd/*` | FreeBSD arm64 | Ubuntu with Clang, GNU ld.bfd, FreeBSD 14.3 sysroot | Official SQLite linked through CGO |
+| `openbsd/*` | OpenBSD amd64, amd64v3, amd64v4, arm64 | Ubuntu with pinned LLVM and OpenBSD 7.8 sysroot | Official SQLite linked through CGO |
+| `android/*` | Android arm64 | Ubuntu with Android NDK | Official SQLite linked through CGO |
 
-The reusable binary workflow handles checkout, Go setup, frontend update,
-toolchain setup, and artifact upload. FreeBSD ARM64 and OpenBSD also cross-link
+The reusable binary workflow handles checkout, Go setup, frontend update and
+artifact upload, and builds its `targets` one after another.
+`scripts/ci/build-release-target.sh` installs the toolchain, builds and checks one
+target. FreeBSD ARM64 and OpenBSD also cross-link
 storage, FakeIP and migration test executables, without executing them on Linux.
 The v3/v4 binaries are built without executing them on runners
 that may lack the required CPU instructions. Makefile's build-tag generator always runs with
@@ -33,10 +44,12 @@ they do not replace the removed release executable and CLI startup qualification
 The release job only downloads artifacts matching `yuhaiin*`.
 
 `test-sqlite.yml` independently runs the SQLite storage, FakeIP, statistics, and
-legacy settings regressions with PureGo, PureGo under the race detector and
-fully static CGO, plus native Linux ARM, MIPS and Linux ABI checks. It runs
-for Go source, module, or its workflow changes on main pushes and pull requests,
-and can also be started manually. macOS/Windows amd64/arm64 regression executables
+legacy settings regressions with PureGo and fully static CGO, plus native Linux
+ARM. The PureGo job also race-tests the embedded driver; `tests.yml` runs the
+other packages under the race detector with the linked driver. It runs on pull
+requests that change storage, its consumers or modules, weekly, and manually.
+`sqlite-linux-abi.yml` covers MIPS and Linux ABI checks weekly, manually, and on
+pull requests that change the driver. macOS/Windows amd64/arm64 regression executables
 are cross-compiled on Linux. Native macOS/Windows SQLite tests run every Saturday
 at 03:23 UTC or on manual dispatch, so hosted desktop runner queues do not block
 PRs. The profiler workflow likewise cross-compiles both desktop architectures on
@@ -65,8 +78,8 @@ cache and separately caches the paths returned by `go env GOMODCACHE` and
   frontend revision. A cache miss downloads the complete module graph before
   saving, so a small lint job cannot seed an incomplete shared module cache.
 - Compiler outputs are scoped by runner image, Go version and build
-  configuration. Each release OS/architecture, SQLite backend and auxiliary job
-  has its own scope. Installer, build-script and cache-action changes also
+  configuration. Each build group, SQLite backend and auxiliary job has its own
+  scope. Installer, build-script and cache-action changes also
   invalidate the prefix to cover pinned compiler/SDK updates. A new commit restores
   the previous snapshot via a prefix and saves the updated cache under its SHA
   and frontend revision; unchanged dependencies are checked and reused by Go.
@@ -192,8 +205,13 @@ new ~240 MiB snapshot for each of its ~18 scopes. One CI-only pull request
 reached 54 entries (12 GiB), past the 10 GiB repository quota, and GitHub
 evicted the `main` caches that all pull requests restore.
 
+Scheduled runs save compiler outputs only for jobs that set `save-on-schedule`:
+those that run on most pull requests but not on pushes to `main` (lint, SQLite).
+The full 26-target release build neither restores nor saves them, since its
+snapshots alone would take about 7 GB.
+
 `.github/workflows/cache-cleanup.yml` runs `scripts/ci/prune-actions-caches.sh`
-after `main` workflows, every six hours and on demand. It deletes caches of pull
+every six hours and on demand. It deletes caches of pull
 requests that are no longer open and, per ref, every cache but the newest of its
 scope (the key before its first 64-hex file hash or trailing commit SHA), since
 restores only pick the newest. Preview it with:
@@ -202,8 +220,8 @@ restores only pick the newest. Preview it with:
 DRY_RUN=1 GITHUB_REPOSITORY=yuhaiin/yuhaiin bash scripts/ci/prune-actions-caches.sh
 ```
 
-Workflows that run only on pull requests (protocol interop, lightweight stack,
-reliability) therefore start without a compiler cache; they still restore the
+Workflows that run on neither (protocol interop, lightweight stack, native
+desktop checks, reliability) therefore start without a compiler cache; they still restore the
 shared module cache.
 
 ### Go cache validation (2026-10-05)

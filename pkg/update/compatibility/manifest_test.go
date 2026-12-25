@@ -12,7 +12,7 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func fixture(t *testing.T) (string, Manifest) {

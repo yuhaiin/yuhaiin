@@ -15,11 +15,11 @@ import (
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	usage "github.com/Asutorufa/yuhaiin/pkg/contract/usage"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 const usagePendingAuditLimit = 8192

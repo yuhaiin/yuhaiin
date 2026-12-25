@@ -12,11 +12,11 @@ import (
 
 	"codeberg.org/miekg/dns"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/dnshistory"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/server"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 type liveDNS struct {

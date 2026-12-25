@@ -3,6 +3,7 @@ package resolver
 import (
 	"context"
 	"crypto/tls"
+	"sync/atomic"
 
 	"encoding/binary"
 	"errors"
@@ -17,7 +18,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 	"github.com/apernet/quic-go"
 	"golang.org/x/net/http2"
 )
@@ -155,7 +155,7 @@ func (a *doqWrapLocalAddr) String() string {
 	return fmt.Sprintf("doq.%s--%s", a.Addr.String(), a.salt)
 }
 
-var doqIgGenerate = id.IDGenerator{}
+var doqConnID atomic.Uint64
 
 func (d *doq) initSession(ctx context.Context) (*quic.Conn, error) {
 	connection := d.connection
@@ -199,7 +199,7 @@ func (d *doq) initSession(ctx context.Context) (*quic.Conn, error) {
 		ctx,
 		&DOQBufferWrapConn{
 			direct.NewBufferPacketConn(d.conn),
-			fmt.Sprint(doqIgGenerate.Generate())},
+			fmt.Sprint(doqConnID.Add(1))},
 		d.host,
 		func() *tls.Config {
 			cfg := &tls.Config{

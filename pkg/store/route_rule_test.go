@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestRouteRuleStoreSavePriorityDelete(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 	certmanager "github.com/Asutorufa/yuhaiin/pkg/cert/manager"
 	certificate "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 )

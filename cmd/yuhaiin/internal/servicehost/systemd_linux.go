@@ -15,7 +15,7 @@ import (
 	"time"
 	"uuid"
 
-	backupapp "github.com/Asutorufa/yuhaiin/pkg/app/backup"
+	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
 )
 
 type installedRecoveryMaintainer struct{ directory string }

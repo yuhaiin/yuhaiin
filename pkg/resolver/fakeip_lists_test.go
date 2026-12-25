@@ -69,7 +69,7 @@ func TestFakednsSharedLists(t *testing.T) {
 		if whitelist {
 			trie = f.whitelist
 		}
-		_, ok := trie.SearchString(name)
+		_, ok := trie.Lookup(name)
 		return ok
 	}
 	for _, name := range []string{"inline.example", "login.tailscale.com"} {

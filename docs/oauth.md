@@ -6,7 +6,7 @@ HTTP management API, the MCP server and any later interface are separate
 *protected resources* of one Authorization Server. They share one credential
 store, one `Principal` and one permission registry.
 
-This is unrelated to [GitHub, Google and OIDC sign-in](MANAGEMENT_AUTH.md#github-and-google-oauth).
+This is unrelated to [GitHub, Google and OIDC sign-in](management-auth.md#github-and-google-oauth).
 With those, Yuhaiin is an OAuth *client* of an external identity provider, and
 they are simply other ways for a user to sign in. Here Yuhaiin is the
 *provider*: it issues access tokens to applications that a signed-in user has

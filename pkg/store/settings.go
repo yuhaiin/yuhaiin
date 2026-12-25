@@ -12,8 +12,8 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/internal/version"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type SettingsStore struct {

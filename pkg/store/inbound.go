@@ -10,8 +10,8 @@ import (
 	json "encoding/json/v2"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 var ErrNotFound = errors.New("not found")

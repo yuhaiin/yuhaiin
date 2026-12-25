@@ -7,9 +7,9 @@ import (
 	"errors"
 	"uuid"
 
+	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 )
 
 // RecordRecoveryRuntime stores observed startup inputs so an offline backup

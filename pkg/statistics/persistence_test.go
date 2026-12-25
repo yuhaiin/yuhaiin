@@ -7,7 +7,7 @@ import (
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestPendingMetadataSurvivesConcurrentCommit(t *testing.T) {

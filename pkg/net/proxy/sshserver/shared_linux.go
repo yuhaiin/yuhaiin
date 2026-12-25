@@ -10,7 +10,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
+	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 	"github.com/yuhaiin/sessionnet"
 )
 

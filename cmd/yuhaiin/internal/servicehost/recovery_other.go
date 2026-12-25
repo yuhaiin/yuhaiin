@@ -2,6 +2,6 @@
 
 package servicehost
 
-import backupapp "github.com/Asutorufa/yuhaiin/pkg/app/backup"
+import backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
 
 func NewRecoveryMaintainer(string) backupapp.RecoveryMaintainer { return nil }

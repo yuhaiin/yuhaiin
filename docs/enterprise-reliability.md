@@ -116,10 +116,11 @@ See [certificate lifecycle](managed-certificates.md).
 
 ## Ownership, persistence and qualification
 
-- `pkg/app/backup` owns scheduling/transfers; `recovery/` owns inventories,
+- `pkg/backup` owns scheduling/transfers; `archive/` owns the encrypted format;
+  `recovery/` owns inventories,
   staging, activation, rollback and local copies. Application assembly/readiness
   stays with the app. There is no parallel backup or certificate subsystem.
-- `pkg/store/backup` owns records; `archive/` owns the encrypted format. Recovery
+- `pkg/store/backup` owns records. Recovery
   contracts and CLI/service supervision have dedicated packages.
 - Configuration migrations 18/19/20 add selector policy, monitoring and durable
   measurement budgets; 21/22/23 add backup history/import/admission; 24 adds

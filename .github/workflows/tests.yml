@@ -7,24 +7,28 @@ on:
       - '**.go'
       - 'pkg/**'
       - 'cmd/**'
+      - 'tools/**'
       - 'internal/**'
       - go.mod
       - go.sum
       - example/management-auth/**
       - .github/workflows/tests.yml
       - .github/actions/setup-go/**
+      - '!**.md'
   push:
     branches: [main]
     paths:
       - '**.go'
       - 'pkg/**'
       - 'cmd/**'
+      - 'tools/**'
       - 'internal/**'
       - go.mod
       - go.sum
       - example/management-auth/**
       - .github/workflows/tests.yml
       - .github/actions/setup-go/**
+      - '!**.md'
   workflow_dispatch:
 
 permissions:
@@ -66,17 +70,17 @@ jobs:
               ./pkg/gateway ./pkg/cert ./pkg/cert/manager/...
               ./pkg/management/tls ./pkg/net/proxy/http ./pkg/net/proxy/tls
               ./pkg/net/proxy/sshserver ./pkg/inbound/... ./pkg/httpapi/...
-              ./pkg/net/proxy/localwrap ./pkg/net/proxy/processnet
-              ./pkg/store/... ./pkg/storage/sqlite ./pkg/storage/sqldb ./pkg/route
+              ./pkg/net/localwrap ./pkg/net/processnet
+              ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route
               ./pkg/contract/connection ./pkg/contract/inbound
               ./pkg/contract/node ./pkg/contract/certificate ./pkg/register
               ./pkg/resolver ./pkg/statistics
           - group: application
             packages: >-
               ./pkg/node ./pkg/net/latency ./cmd/speed-test-server
-              ./pkg/s3 ./pkg/frontend ./pkg/update/... ./cmd/update-metadata
+              ./pkg/s3 ./pkg/frontend ./pkg/update/... ./tools/update-metadata
               ./pkg/management/auth ./cmd/android ./cmd/yuhaiin/...
-              ./pkg/utils/lockfile ./pkg/app ./pkg/app/backup/...
+              ./pkg/utils/lockfile ./pkg/app ./pkg/backup/...
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
@@ -112,8 +116,8 @@ jobs:
           cache-scope: release-configuration-tests
       - name: Check release feature tags and native lightweight stack
         run: |
-          go test ./cmd/buildtags
-          tags="$(go run ./cmd/buildtags/...)"
+          go test ./tools/buildtags
+          tags="$(go run ./tools/buildtags/...)"
           if [[ ",$tags," == *",ts_omit_dns,"* || ",$tags," == *",ts_omit_netstack,"* ]]; then
             echo "tsnet build disables required DNS or netstack feature" >&2
             exit 1

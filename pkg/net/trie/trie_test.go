@@ -1,55 +1,117 @@
 package trie
 
 import (
-	"context"
+	crand "crypto/rand"
 	"net"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/assert"
 )
 
-func TestNewMatcher(t *testing.T) {
-	matcher := NewTrie[string]()
-	matcher.Insert("*.baidu.com", "test_baidu")
-	matcher.Insert("10.2.2.1/18", "test_cidr")
-	matcher.Insert("*.163.com", "163")
-	matcher.Insert("music.126.com", "126")
-	matcher.Insert("*.advertising.com", "advertising")
-	matcher.Insert("api.sec.miui.*", "ad_miui")
+func TestTrie(t *testing.T) {
+	trie := NewTrie[string]()
+	defer trie.Close()
 
-	search := func(s string) string {
-		addr, _ := netapi.ParseAddress("", net.JoinHostPort(s, "0"))
-		res, _ := matcher.Search(context.TODO(), addr)
-		return res
+	// Insert rules
+	trie.Insert("*.google.com", "google")
+	trie.Insert("1.1.1.0/24", "cloudflare")
+	trie.Insert("8.8.8.8", "google-dns")
+
+	// Search for domain
+	addrDomain, _ := netapi.ParseAddressPort("tcp", "www.google.com", 80)
+	resDomain := trie.SearchFqdn(addrDomain)
+	if !slices.Contains(resDomain, "google") || len(resDomain) != 1 {
+		t.Errorf("expected to find 'google', got %v", resDomain)
 	}
-	assert.Equal(t, "test_cidr", search("10.2.2.1"))
-	assert.Equal(t, "test_baidu", search("www.baidu.com"))
-	assert.Equal(t, "test_baidu", search("passport.baidu.com"))
-	assert.Equal(t, "test_baidu", search("tieba.baidu.com"))
-	assert.Equal(t, "", search("www.google.com"))
-	assert.Equal(t, "163", search("test.music.163.com"))
-	assert.Equal(t, "advertising", search("guce.advertising.com"))
-	assert.Equal(t, "", search("www.twitter.com"))
-	assert.Equal(t, "", search("www.facebook.com"))
-	assert.Equal(t, "", search("127.0.0.1"))
-	assert.Equal(t, "", search("ff::"))
-	assert.Equal(t, "ad_miui", search("api.sec.miui.com"))
+
+	// Search for CIDR
+	addrCidr, _ := netapi.ParseAddressPort("tcp", "1.1.1.100", 80)
+	resCidr := trie.SearchFqdn(addrCidr)
+	if !slices.Contains(resCidr, "cloudflare") || len(resCidr) != 1 {
+		t.Errorf("expected to find 'cloudflare', got %v", resCidr)
+	}
+
+	// Search for IP
+	addrIp, _ := netapi.ParseAddressPort("tcp", "8.8.8.8", 53)
+	resIp := trie.SearchFqdn(addrIp)
+	if !slices.Contains(resIp, "google-dns") || len(resIp) != 1 {
+		t.Errorf("expected to find 'google-dns', got %v", resIp)
+	}
+
+	// Test miss
+	addrMiss, _ := netapi.ParseAddressPort("tcp", "example.com", 80)
+	resMiss := trie.SearchFqdn(addrMiss)
+	if len(resMiss) != 0 {
+		t.Errorf("expected no match, got %v", resMiss)
+	}
+
+	// Remove a rule
+	trie.Remove("1.1.1.0/24", "cloudflare")
+	resCidrAfterRemove := trie.SearchFqdn(addrCidr)
+	if len(resCidrAfterRemove) != 0 {
+		t.Errorf("expected no match after remove, got %v", resCidrAfterRemove)
+	}
+
+	// Verify other rules still exist
+	resDomainAfterRemove := trie.SearchFqdn(addrDomain)
+	if !slices.Contains(resDomainAfterRemove, "google") || len(resDomainAfterRemove) != 1 {
+		t.Errorf("domain rule should still exist, got %v", resDomainAfterRemove)
+	}
 }
 
-func BenchmarkMapper(b *testing.B) {
+func BenchmarkTrie(b *testing.B) {
+	rules := []string{"google.com", "1.1.1.0/24", "facebook.com", "8.8.8.8", "github.com", "2.2.2.0/24"}
 
-	matcher := NewTrie[string]()
-	matcher.Insert("*.baidu.com", "test_baidu")
-	matcher.Insert("10.2.2.1/18", "test_cidr")
-	a1, _ := netapi.ParseAddress("", "www.example.baidu.com:0")
-	a2, _ := netapi.ParseAddress("", "10.2.2.1:0")
+	addrs := make([]netapi.Address, 0)
+	addr1, _ := netapi.ParseAddressPort("tcp", "www.google.com", 80)
+	addrs = append(addrs, addr1)
+	addr2, _ := netapi.ParseAddressPort("tcp", "1.1.1.100", 80)
+	addrs = append(addrs, addr2)
+	addr3, _ := netapi.ParseAddressPort("tcp", "login.facebook.com", 443)
+	addrs = append(addrs, addr3)
+	addr4, _ := netapi.ParseAddressPort("tcp", "8.8.8.8", 53)
+	addrs = append(addrs, addr4)
+	addr5, _ := netapi.ParseAddressPort("tcp", "gist.github.com", 443)
+	addrs = append(addrs, addr5)
+	addr6, _ := netapi.ParseAddressPort("tcp", "2.2.2.2", 80)
+	addrs = append(addrs, addr6)
 
-	for i := 0; b.Loop(); i++ {
-		if i%2 == 1 {
-			matcher.Search(context.TODO(), a1)
-		} else {
-			matcher.Search(context.TODO(), a2)
+	// Add IPv6 addresses to the addrs slice for SearchFqdn
+	for range 6 { // Adding 6 IPv6 addresses
+		var ipBytes [16]byte
+		_, err := crand.Read(ipBytes[:])
+		if err != nil {
+			b.Fatal(err)
 		}
+		addr := net.IP(ipBytes[:])
+		netapiAddr, _ := netapi.ParseAddressPort("tcp", addr.String(), 80)
+		addrs = append(addrs, netapiAddr)
+		// Also insert these IPv6 addresses into the trie for successful searches
+		rules = append(rules, addr.String()) // Add to rules to ensure they are inserted in pre-fill
 	}
+
+	b.Run("Insert", func(b *testing.B) {
+		trie := NewTrie[string]()
+		b.ResetTimer()
+		for i := 0; b.Loop(); i++ {
+			trie.Insert(rules[i%len(rules)], "benchmark")
+		}
+	})
+
+	b.Run("Search", func(b *testing.B) {
+		trie := NewTrie[string]()
+		for _, r := range rules {
+			trie.Insert(r, "benchmark")
+		}
+		// add more rules for better distribution in benchmark
+		for i := range 100 {
+			trie.Insert("domain"+strconv.Itoa(i)+".com", "benchmark")
+		}
+		b.ResetTimer()
+		for i := 0; b.Loop(); i++ {
+			trie.SearchFqdn(addrs[i%len(addrs)])
+		}
+	})
 }

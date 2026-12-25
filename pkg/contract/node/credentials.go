@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Asutorufa/yuhaiin/pkg/credential"
+	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 )
 
 // CredentialType describes the authentication material consumed by this layer.
