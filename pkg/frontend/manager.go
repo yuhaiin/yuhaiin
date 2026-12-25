@@ -120,7 +120,7 @@ type Manager struct {
 }
 
 func defaultCapabilities() []string {
-	return []string{"rpc.v2", "management.v1", "inbounds.manage.v1", "nodes.manage.v1", "ssh.wrap.v1", "ssh.wrap.timezone.v1"}
+	return []string{"rpc.v2", "management.v1", "inbounds.manage.v1", "nodes.manage.v1", "ssh.wrap.v1", "ssh.wrap.timezone.v1", "post-quantum.v1"}
 }
 
 func New(configPath string, embedded fs.FS) *Manager {

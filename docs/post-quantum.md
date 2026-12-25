@@ -36,6 +36,9 @@ These settings protect the key exchange. TLS certificates are still signed with
 classical algorithms, so they do not stop an attacker who already has a quantum
 computer from impersonating a server.
 
+The web UI is updated separately from the Core. It offers these settings when
+the Core reports the `post-quantum.v1` capability in `frontend.status`.
+
 ## REALITY
 
 A new REALITY inbound generates an ML-DSA-65 seed along with its X25519 key.
