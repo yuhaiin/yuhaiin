@@ -19,7 +19,7 @@ func BenchmarkConfigurationGroupChange(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			if _, err = s.db.ExecContext(b.Context(), `UPDATE management_users SET credential='benchmark-only' WHERE id=?`, user.ID); err != nil {
+			if _, err = s.db.Write().ExecContext(b.Context(), `UPDATE management_users SET credential='benchmark-only' WHERE id=?`, user.ID); err != nil {
 				b.Fatal(err)
 			}
 			p := principal(user)

@@ -110,7 +110,7 @@ func TestResourceReportOwnershipAndAlertCursorPrecision(t *testing.T) {
 	alice, bob := testUser(t, s, "alice", NoManagement), testUser(t, s, "bob", NoManagement)
 	r, _ := resourceService(t, s)
 	for i, id := range []int64{9007199254740993, 9007199254740994} {
-		if _, err := s.db.ExecContext(t.Context(), `INSERT INTO quota_alerts(id,owner_user_id,scope,scope_id,quota_id,period,starts_at,occurred_at,threshold) VALUES(?,?,'user',?,?,'daily',0,1,80)`, id, alice.ID, alice.ID, []string{"one", "two"}[i]); err != nil {
+		if _, err := s.db.Write().ExecContext(t.Context(), `INSERT INTO quota_alerts(id,owner_user_id,scope,scope_id,quota_id,period,starts_at,occurred_at,threshold) VALUES(?,?,'user',?,?,'daily',0,1,80)`, id, alice.ID, alice.ID, []string{"one", "two"}[i]); err != nil {
 			t.Fatal(err)
 		}
 	}

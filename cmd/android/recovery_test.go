@@ -3,7 +3,6 @@ package yuhaiin
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +12,7 @@ import (
 	"filippo.io/age"
 	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
@@ -61,7 +61,7 @@ func TestPendingRecoveryBlocksAndroidOwnersBeforeDatabaseWrites(t *testing.T) {
 	}
 	SetSavePath(target)
 	preferences := appStore.(*sqlitePreferenceStore)
-	err = preferences.withDB(func(_ context.Context, _ *sql.DB) error {
+	err = preferences.withDB(func(_ context.Context, _ *sqldb.DB) error {
 		t.Fatal("pending restore opened the preference database")
 		return nil
 	})

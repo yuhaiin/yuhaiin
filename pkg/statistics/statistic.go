@@ -2,7 +2,6 @@ package statistics
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +17,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/slice"
@@ -28,7 +28,7 @@ type Connections struct {
 	netapi.Proxy
 
 	infoStore InfoCache
-	sqliteDB  *sql.DB
+	sqliteDB  *sqldb.DB
 	sqlite    *storagesqlite.Store
 
 	Cache     *TotalCache
@@ -84,7 +84,7 @@ func NewSQLiteConnStore(path string, dialer netapi.Proxy) *Connections {
 		log.Warn("open sqlite connection store failed", "err", err)
 	}
 
-	var db *sql.DB
+	var db *sqldb.DB
 	if store != nil {
 		db = store.DB()
 	}

@@ -27,7 +27,7 @@ type InitializationStatus struct {
 
 func (s *Store) InitializationStatus(ctx context.Context) (InitializationStatus, error) {
 	var out InitializationStatus
-	err := s.db.QueryRowContext(ctx, `SELECT NOT completed,expires_at FROM management_initialization WHERE id=1`).Scan(&out.Required, &out.ExpiresAt)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT NOT completed,expires_at FROM management_initialization WHERE id=1`).Scan(&out.Required, &out.ExpiresAt)
 	return out, err
 }
 
@@ -58,7 +58,7 @@ func (s *Store) startInitialization(ctx context.Context, configuredCode *string)
 	}
 	out := InitializationCode{Secret: secret, ExpiresAt: time.Now().Add(15 * time.Minute).Unix()}
 	verifier := sha256.Sum256([]byte(out.Secret))
-	result, err := s.db.ExecContext(ctx, `UPDATE management_initialization SET verifier=?,client_salt=?,expires_at=? WHERE id=1 AND completed=0`, verifier[:], clientSalt(), out.ExpiresAt)
+	result, err := s.db.Write().ExecContext(ctx, `UPDATE management_initialization SET verifier=?,client_salt=?,expires_at=? WHERE id=1 AND completed=0`, verifier[:], clientSalt(), out.ExpiresAt)
 	if err != nil {
 		return InitializationCode{}, err
 	}
@@ -83,7 +83,7 @@ func (p *PasswordService) InitializationParameters(ctx context.Context, secret s
 	}
 	verifier := sha256.Sum256([]byte(secret))
 	var salt []byte
-	err := p.store.db.QueryRowContext(ctx, `SELECT client_salt FROM management_initialization WHERE id=1 AND completed=0 AND verifier=? AND expires_at>?`, verifier[:], time.Now().Unix()).Scan(&salt)
+	err := p.store.db.Read().QueryRowContext(ctx, `SELECT client_salt FROM management_initialization WHERE id=1 AND completed=0 AND verifier=? AND expires_at>?`, verifier[:], time.Now().Unix()).Scan(&salt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PasswordParameters{}, ErrUnauthorized
 	}
@@ -108,7 +108,7 @@ func (p *PasswordService) CompleteInitialization(ctx context.Context, secret, lo
 	if err != nil {
 		return ErrInvalid
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -154,7 +154,7 @@ func (c *ConfigurationChanges) currentIdentity(ctx context.Context, p Principal,
 		v, err = c.server.Store.Group(ctx, id)
 		value = v
 	case "role":
-		tx, e := c.server.Store.db.BeginTx(ctx, nil)
+		tx, e := c.server.Store.db.Read().BeginTx(ctx, nil)
 		if e != nil {
 			return nil, e
 		}
@@ -176,7 +176,7 @@ func (c *ConfigurationChanges) currentIdentity(ctx context.Context, p Principal,
 		value, err = c.server.Store.oauthProvider(ctx, id)
 	case "audit-settings":
 		var cfg auditConfiguration
-		cfg, err = readAuditConfiguration(ctx, c.server.Store.db)
+		cfg, err = readAuditConfiguration(ctx, c.server.Store.db.Read())
 		value = AuditSettingsRequest{AuditSettings: cfg.AuditSettings, Token: cfg.token}
 	default:
 		return nil, ErrInvalid

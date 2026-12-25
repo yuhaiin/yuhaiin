@@ -36,7 +36,7 @@ func TestContractStoreSyncSkipsInvalidStoredInbound(t *testing.T) {
 		}
 	}
 	legacy := `{"id":"pa","name":"pa","enabled":true,"network":{"type":"tcp_udp","tcp_udp":{"host":"127.0.0.1:0","udp":"tcp_only"}},"protocol":{"type":"reverse_http","reverse_http":{"url":"http://127.0.0.1:3000"}}}`
-	if _, err := db.DB().ExecContext(ctx, `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES ('pa','pa',1,'tcp_udp','reverse_http','[]',1,?)`, legacy); err != nil {
+	if _, err := db.DB().Write().ExecContext(ctx, `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES ('pa','pa',1,'tcp_udp','reverse_http','[]',1,?)`, legacy); err != nil {
 		t.Fatal(err)
 	}
 	runtime := NewInbound(netapi.NewErrProxy(errors.New("unexpected outbound request")))
@@ -79,7 +79,7 @@ func TestContractStoreSyncSkipsInvalidStoredInbound(t *testing.T) {
 		t.Fatalf("unsupported inbound failure event is not available: %+v, %v", events, err)
 	}
 	var stored string
-	if err := db.DB().QueryRowContext(ctx, `SELECT data_json FROM inbounds_v2 WHERE id='pa'`).Scan(&stored); err != nil || stored != legacy {
+	if err := db.DB().Read().QueryRowContext(ctx, `SELECT data_json FROM inbounds_v2 WHERE id='pa'`).Scan(&stored); err != nil || stored != legacy {
 		t.Fatalf("unsupported configuration was changed: %q, %v", stored, err)
 	}
 }

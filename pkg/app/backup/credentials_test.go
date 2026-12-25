@@ -41,7 +41,7 @@ func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			if _, err := db.DB().ExecContext(t.Context(), tc.insert, tc.document); err != nil {
+			if _, err := db.DB().Write().ExecContext(t.Context(), tc.insert, tc.document); err != nil {
 				t.Fatal(err)
 			}
 			checkRedacted := func(reader *sql.DB) {
@@ -60,7 +60,7 @@ func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
 					}
 				}
 			}
-			data, err := storagesqlite.ExportConfig(t.Context(), db.DB())
+			data, err := storagesqlite.ExportConfig(t.Context(), db.DB().Write())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,10 +72,10 @@ func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer target.Close()
-			if err := storagesqlite.RestoreConfig(t.Context(), target.DB(), data); err != nil {
+			if err := storagesqlite.RestoreConfig(t.Context(), target.DB().Write(), data); err != nil {
 				t.Fatal(err)
 			}
-			checkRedacted(target.DB())
+			checkRedacted(target.DB().Write())
 			if err := b.Run(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -91,10 +91,10 @@ func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer snapshot.Close()
-			checkRedacted(snapshot.DB())
+			checkRedacted(snapshot.DB().Write())
 			var enabled int
 			var live string
-			if err := db.DB().QueryRowContext(t.Context(), tc.selectRow).Scan(&enabled, &live); err != nil || enabled != 1 || live != tc.document {
+			if err := db.DB().Write().QueryRowContext(t.Context(), tc.selectRow).Scan(&enabled, &live); err != nil || enabled != 1 || live != tc.document {
 				t.Fatal("configuration backup changed the live endpoint", err)
 			}
 		})

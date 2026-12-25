@@ -40,7 +40,7 @@ func TestMeasurementAdmissionSharedByAllEntryPoints(t *testing.T) {
 		t.Fatal("rejected test constructed outbound")
 	}
 	var count int
-	if err := r.sqlite.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM node_speed_budget`).Scan(&count); err != nil || count != 0 {
+	if err := r.sqlite.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM node_speed_budget`).Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
 	}
 	// Cancellation keeps the slot occupied until the owner actually exits.
@@ -228,7 +228,7 @@ func TestCancelledSpeedRetainsInclusiveDurableReservation(t *testing.T) {
 		t.Fatal("speed test ignored cancellation")
 	}
 	var reserved int64
-	if err := r.sqlite.DB().QueryRowContext(t.Context(), `SELECT reserved_bytes FROM node_speed_budget`).Scan(&reserved); err != nil || reserved != req.DailyBudgetBytes {
+	if err := r.sqlite.DB().Read().QueryRowContext(t.Context(), `SELECT reserved_bytes FROM node_speed_budget`).Scan(&reserved); err != nil || reserved != req.DailyBudgetBytes {
 		t.Fatal(reserved, err)
 	}
 	if r.measurementActive.Load() != 0 || len(r.speedSlots) != 0 {

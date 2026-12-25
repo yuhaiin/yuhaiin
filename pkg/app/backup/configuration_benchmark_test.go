@@ -26,7 +26,7 @@ func benchmarkConfigurationSnapshot(b *testing.B, routeErrors bool) {
 		b.Fatal(err)
 	}
 	defer db.Close()
-	tx, err := db.DB().BeginTx(b.Context(), nil)
+	tx, err := db.DB().Write().BeginTx(b.Context(), nil)
 	if err != nil {
 		b.Fatal(err)
 	}

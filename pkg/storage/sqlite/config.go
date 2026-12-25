@@ -40,3 +40,12 @@ func sqlitePragmas() []string {
 		"PRAGMA busy_timeout = 5000",
 	}
 }
+
+// sqliteReadPragmas configures the additional readers of a WAL database.
+func sqliteReadPragmas() []string {
+	return []string{
+		"PRAGMA query_only = ON",
+		"PRAGMA foreign_keys = ON",
+		"PRAGMA busy_timeout = 5000",
+	}
+}

@@ -27,7 +27,7 @@ func TestStateDBRequiresInitialization(t *testing.T) {
 		t.Fatal(err)
 	}
 	var version string
-	if err := db.QueryRowContext(ctx, "SELECT value FROM metadata WHERE key = 'schema_version'").Scan(&version); err != nil {
+	if err := db.Read().QueryRowContext(ctx, "SELECT value FROM metadata WHERE key = 'schema_version'").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	if version == "" {
@@ -42,11 +42,11 @@ func TestStateDBPreservesExistingSQLiteData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx,
+	if _, err := store.DB().Write().ExecContext(ctx,
 		"INSERT INTO settings_kv(section, key, value_json, updated_at) VALUES ('general','ipv6','true',1)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx,
+	if _, err := store.DB().Write().ExecContext(ctx,
 		"INSERT INTO android_extra_preferences(key, value_json, updated_at) VALUES ('test','123',1)"); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestStateDBPreservesExistingSQLiteData(t *testing.T) {
 		"SELECT value_json FROM android_extra_preferences WHERE key='test'":         "123",
 	} {
 		var value string
-		if err := db.QueryRowContext(ctx, query).Scan(&value); err != nil || value != want {
+		if err := db.Write().QueryRowContext(ctx, query).Scan(&value); err != nil || value != want {
 			t.Fatalf("%s: got %q, err %v, want %q", query, value, err, want)
 		}
 	}

@@ -40,7 +40,7 @@ func TestRecoveryDependencyObligationsRoundTrip(t *testing.T) {
 				if scenario == "inactive_inbound_metadata" {
 					want = "inactive_inbound_configuration"
 					if err == nil {
-						_, err = db.DB().ExecContext(t.Context(), `UPDATE inbounds_v2 SET data_json=json_set(data_json,'$.authentication',json('{"mode":"obsolete"}')) WHERE id='listener'`)
+						_, err = db.DB().Write().ExecContext(t.Context(), `UPDATE inbounds_v2 SET data_json=json_set(data_json,'$.authentication',json('{"mode":"obsolete"}')) WHERE id='listener'`)
 					}
 				}
 			case "disabled_node":
@@ -80,7 +80,7 @@ func TestRecoveryDependencyObligationsRoundTrip(t *testing.T) {
 				// An enabled node still carrying a protocol removed in an earlier
 				// release, with a file reference the removed schema used to own.
 				want = "protocol_reconfiguration"
-				_, err = db.DB().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('legacy','Legacy','','manual',1,'[]',0,?)`,
+				_, err = db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('legacy','Legacy','','manual',1,'[]',0,?)`,
 					`{"id":"legacy","name":"Legacy","origin":"manual","enabled":true,"chain":[{"type":"http_termination","http_termination":{"tls":{"certificates":[{"cert_file_path":`+strconv.Quote(missing)+`,"key_file_path":"site.key"}]}}}]}`)
 			case "removed_protocol_inbound":
 				want = "protocol_reconfiguration"
@@ -88,11 +88,11 @@ func TestRecoveryDependencyObligationsRoundTrip(t *testing.T) {
 					Network:  inbound.NewTypedNetwork(inbound.TCPUDPNetwork{Host: "127.0.0.1:0", UDP: inbound.UDPDisabled}),
 					Protocol: inbound.NewTypedProtocol(inbound.HTTPProtocol{})}
 				if err = store.NewInboundStore(db.DB()).Save(t.Context(), value, 0); err == nil {
-					_, err = db.DB().ExecContext(t.Context(), `UPDATE inbounds_v2 SET data_json=json_set(data_json,'$.protocol',json('{"type":"reverse_http"}')) WHERE id='listener'`)
+					_, err = db.DB().Write().ExecContext(t.Context(), `UPDATE inbounds_v2 SET data_json=json_set(data_json,'$.protocol',json('{"type":"reverse_http"}')) WHERE id='listener'`)
 				}
 			case "inactive_metadata":
 				want = "inactive_node_configuration"
-				_, err = db.DB().ExecContext(t.Context(), `UPDATE nodes_v2 SET data_json=json_set(data_json,'$.name','','$.latency',json('{"url":"obsolete"}')) WHERE id='tls'`)
+				_, err = db.DB().Write().ExecContext(t.Context(), `UPDATE nodes_v2 SET data_json=json_set(data_json,'$.name','','$.latency',json('{"url":"obsolete"}')) WHERE id='tls'`)
 			}
 			if err != nil {
 				t.Fatal(err)

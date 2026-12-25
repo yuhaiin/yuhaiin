@@ -169,7 +169,7 @@ func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *test
 	if w = request("node.get", importer.Secret, map[string]string{"id": commit.IDs[0]}, true); w.Code != 403 {
 		t.Fatal("importer acquired secret read access", w.Code)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_secret_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	changed := stored
@@ -254,7 +254,7 @@ func TestSecretSideEffectsRequireDurableAuthorizationAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_secret_side_effect_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_side_effect_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	for _, pattern := range []string{"POST /api/v2/gateway/ca/generate", "POST /api/v2/rpc/gateway.ca.import", "POST /api/v2/backup/restore", "POST /api/v2/rpc/backup.recovery.import.activate", "POST /api/v2/backup/recovery/imports/{id}/activate"} {

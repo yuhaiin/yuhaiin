@@ -14,7 +14,7 @@ func (r *ResourcePolicies) retireQuotaState(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	owners := func(query string) (map[string]bool, error) {
-		rows, err := r.store.db.QueryContext(ctx, query)
+		rows, err := r.store.db.Read().QueryContext(ctx, query)
 		if err != nil {
 			return nil, err
 		}

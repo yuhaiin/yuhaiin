@@ -40,7 +40,7 @@ func TestSQLitePreferenceStore(t *testing.T) {
 	defer store.Close()
 
 	var valueJSON string
-	err = store.DB().QueryRowContext(t.Context(), `
+	err = store.DB().Read().QueryRowContext(t.Context(), `
 		SELECT value_json
 		FROM android_extra_preferences
 		WHERE key = 'profile'

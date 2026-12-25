@@ -118,7 +118,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 			// Read the live owner so committed WAL records are included. The
 			// immutable snapshot reader intentionally ignores a live WAL.
 			var metadata string
-			err = db.DB().QueryRowContext(ctx, "SELECT data_json FROM backup_recovery_imports WHERE id=?", item.ID).Scan(&metadata)
+			err = db.DB().Read().QueryRowContext(ctx, "SELECT data_json FROM backup_recovery_imports WHERE id=?", item.ID).Scan(&metadata)
 			if err != nil || strings.Contains(metadata, key.String()) || strings.Contains(metadata, wrong.String()) {
 				t.Fatal("private preview input reached persistent metadata", err)
 			}

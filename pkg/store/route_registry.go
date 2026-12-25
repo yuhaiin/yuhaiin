@@ -13,6 +13,7 @@ import (
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 const (
@@ -22,10 +23,10 @@ const (
 )
 
 type RouteRegistryStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
-func NewRouteRegistryStore(db *sql.DB) *RouteRegistryStore {
+func NewRouteRegistryStore(db *sqldb.DB) *RouteRegistryStore {
 	return &RouteRegistryStore{db: db}
 }
 
@@ -34,7 +35,7 @@ func (s *RouteRegistryStore) ListRegistries(ctx context.Context) (contractroute.
 		return contractroute.RegistryList{}, errors.New("route registry store database is nil")
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT id, name, url, enabled, builtin, updated_at
 		FROM route_registries
 		ORDER BY builtin DESC, name COLLATE NOCASE, id
@@ -68,7 +69,7 @@ func (s *RouteRegistryStore) GetRegistry(ctx context.Context, id string) (contra
 		return contractroute.Registry{}, errors.New("route registry store database is nil")
 	}
 
-	return readRegistry(ctx, s.db, id)
+	return readRegistry(ctx, s.db.Read(), id)
 }
 
 func readRegistry(ctx context.Context, q secretRowReader, id string) (contractroute.Registry, error) {
@@ -97,7 +98,7 @@ func (s *RouteRegistryStore) SaveRegistry(ctx context.Context, item contractrout
 		return contractroute.Registry{}, errors.New("route registry store database is nil")
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return contractroute.Registry{}, err
 	}
@@ -158,7 +159,7 @@ func (s *RouteRegistryStore) DeleteRegistry(ctx context.Context, id string) erro
 		return fmt.Errorf("built-in route registry %q cannot be deleted", item.ID)
 	}
 
-	res, err := s.db.ExecContext(ctx, `DELETE FROM route_registries WHERE id = ?`, item.ID)
+	res, err := s.db.Write().ExecContext(ctx, `DELETE FROM route_registries WHERE id = ?`, item.ID)
 	if err != nil {
 		return fmt.Errorf("delete route registry %q failed: %w", item.ID, err)
 	}

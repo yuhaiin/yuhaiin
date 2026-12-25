@@ -19,7 +19,7 @@ func ValidProvider(p contract.DNSProvider) bool {
 func (s *Store) Provider(ctx context.Context, id string) (contract.DNSProvider, Secret, error) {
 	var p contract.DNSProvider
 	var data, key []byte
-	err := s.db.QueryRowContext(ctx, `SELECT revision,config_json,token FROM certificate_dns_providers WHERE id=?`, id).Scan(&p.Revision, &data, &key)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT revision,config_json,token FROM certificate_dns_providers WHERE id=?`, id).Scan(&p.Revision, &data, &key)
 	if err != nil {
 		return p, Secret{}, err
 	}
@@ -31,7 +31,7 @@ func (s *Store) Provider(ctx context.Context, id string) (contract.DNSProvider, 
 }
 
 func (s *Store) Providers(ctx context.Context) ([]contract.DNSProvider, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM certificate_dns_providers ORDER BY id LIMIT ?`, MaxResources+1)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT id FROM certificate_dns_providers ORDER BY id LIMIT ?`, MaxResources+1)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (s *Store) SaveProvider(ctx context.Context, p contract.DNSProvider, token 
 			}
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return p, err
 	}
@@ -151,7 +151,7 @@ func providerUnused(ctx context.Context, tx *sql.Tx, id string) error {
 }
 
 func (s *Store) DeleteProvider(ctx context.Context, id string, revision uint64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

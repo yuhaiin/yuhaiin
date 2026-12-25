@@ -9,15 +9,16 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 // SystemNetworkStore persists the System Network configuration as one JSON
 // document in settings_kv, so it is part of configuration backups.
 type SystemNetworkStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
-func NewSystemNetworkStore(db *sql.DB) *SystemNetworkStore { return &SystemNetworkStore{db: db} }
+func NewSystemNetworkStore(db *sqldb.DB) *SystemNetworkStore { return &SystemNetworkStore{db: db} }
 
 const systemNetworkSection, systemNetworkKey = "system_network", "config"
 
@@ -27,7 +28,7 @@ func (s *SystemNetworkStore) LoadSystemNetwork(ctx context.Context) (sysnet.Conf
 		return config, errors.New("system network store database is nil")
 	}
 	var data string
-	err := s.db.QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section = ? AND key = ?`, systemNetworkSection, systemNetworkKey).Scan(&data)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section = ? AND key = ?`, systemNetworkSection, systemNetworkKey).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return config, nil
 	}
@@ -57,7 +58,7 @@ func (s *SystemNetworkStore) SaveSystemNetwork(ctx context.Context, config sysne
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.db.Write().ExecContext(ctx, `
 		INSERT INTO settings_kv(section, key, value_json, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(section, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at

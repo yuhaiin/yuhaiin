@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type qualificationProxy struct{ netapi.Proxy }
@@ -207,16 +209,35 @@ func BenchmarkSelectorLoopbackConnection(b *testing.B) {
 	}
 }
 
+// reserveDatabase occupies every write and read connection until the returned
+// function runs, so any database access on the tested path blocks.
+func reserveDatabase(t *testing.T, db *sqldb.DB) (release func()) {
+	t.Helper()
+	if db.Read() == db.Write() {
+		t.Fatal("expected separate read and write pools")
+	}
+	var conns []*sql.Conn
+	release = func() {
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}
+	for _, pool := range []*sql.DB{db.Write(), db.Read()} {
+		pool.SetMaxOpenConns(1)
+		conn, err := pool.Conn(t.Context())
+		if err != nil {
+			release()
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	return release
+}
+
 func TestSelectorConnectionPathDoesNotQuerySQLite(t *testing.T) {
 	r, s := qualificationSelector(t, "failover")
 	target := contractroute.Target{Type: "selector", ID: s.ID}
-	db := r.sqlite.DB()
-	db.SetMaxOpenConns(1)
-	held, err := db.Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer held.Close()
+	defer reserveDatabase(t, r.sqlite.DB())()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	addr, _ := netapi.ParseAddress("tcp", "example.invalid:443")

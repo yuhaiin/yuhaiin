@@ -14,7 +14,7 @@ import (
 
 // UpdateRefreshErrors merges downloaded status without overwriting user edits.
 func (s *RouteListStore) UpdateRefreshErrors(ctx context.Context, downloaded contractroute.RouteListDetail) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (s *RouteListStore) UpdateRefreshErrors(ctx context.Context, downloaded con
 }
 
 func (s *RouteSettingsStore) RecordRefresh(ctx context.Context, refreshed RouteListSettings) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func (s *RouteSettingsStore) RecordRefresh(ctx context.Context, refreshed RouteL
 }
 
 func (s *RouteSettingsStore) SaveListConfig(ctx context.Context, config contractroute.ListConfig, interval uint64) (RouteListSettings, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return RouteListSettings{}, err
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/backupfs"
 	backupsnapshot "github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/snapshot"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
@@ -137,7 +138,7 @@ func Create(ctx context.Context, directory, destination string, key backuparchiv
 	stage = "startup_inputs"
 	inputs := options.Runtime
 	if inputs == nil {
-		inputs, err = backupstore.LoadRecoveryRuntime(ctx, reader)
+		inputs, err = backupstore.LoadRecoveryRuntime(ctx, sqldb.Single(reader))
 	}
 	if err != nil {
 		_ = reader.Close()
@@ -150,7 +151,7 @@ func Create(ctx context.Context, directory, destination string, key backuparchiv
 	collector := newRecoveryInventory(ctx, directory, snapshot, inputs, &manifest)
 	collector.checkSpace = checkSpace
 	stage = "dependency_inventory"
-	err = collector.collect(reader)
+	err = collector.collect(sqldb.Single(reader))
 	closeErr := reader.Close()
 	if err != nil {
 		return empty, err

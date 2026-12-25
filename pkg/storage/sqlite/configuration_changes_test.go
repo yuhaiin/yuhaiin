@@ -37,13 +37,13 @@ func TestConfigurationChangeMigrationsAreAtomicAndRestartable(t *testing.T) {
 			}
 			broken := test.next
 			broken.Statements = append(slices.Clone(broken.Statements), "INTERRUPTED MIGRATION")
-			if err = applyMigration(t.Context(), old.DB(), broken); err == nil {
+			if err = applyMigration(t.Context(), old.DB().Write(), broken); err == nil {
 				t.Fatal("interrupted migration succeeded")
 			}
-			if schemaObjectExists(t, old.DB(), "configuration_changes") || queryInt(t, old.DB(), `SELECT count(*) FROM migrate`) != int64(test.next.Version-1) {
+			if schemaObjectExists(t, old.DB().Write(), "configuration_changes") || queryInt(t, old.DB().Write(), `SELECT count(*) FROM migrate`) != int64(test.next.Version-1) {
 				t.Fatal("partial migration survived")
 			}
-			if test.name == "management" && schemaObjectExists(t, old.DB(), "management_oauth_revisions") {
+			if test.name == "management" && schemaObjectExists(t, old.DB().Write(), "management_oauth_revisions") {
 				t.Fatal("partial provider clock survived")
 			}
 			if err = old.Close(); err != nil {
@@ -58,10 +58,10 @@ func TestConfigurationChangeMigrationsAreAtomicAndRestartable(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !schemaObjectExists(t, upgraded.DB(), "configuration_changes") || queryInt(t, upgraded.DB(), `SELECT count(*) FROM migrate`) != int64(latest) {
+				if !schemaObjectExists(t, upgraded.DB().Write(), "configuration_changes") || queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM migrate`) != int64(latest) {
 					t.Fatal("migration missing or repeated")
 				}
-				if test.name == "configuration" && schemaObjectExists(t, upgraded.DB(), "management_users") {
+				if test.name == "configuration" && schemaObjectExists(t, upgraded.DB().Write(), "management_users") {
 					t.Fatal("identity database leaked into configuration")
 				}
 				if err = upgraded.Close(); err != nil {

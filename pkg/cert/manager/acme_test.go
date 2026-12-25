@@ -394,7 +394,7 @@ func TestLocalACMEHTTP01IssuanceRenewalAndTLSHotReplacement(t *testing.T) {
 	if _, err = issuer.Issue(ctx, cfg); err == nil {
 		t.Fatal("CA returned wrong SAN without rejection")
 	}
-	if _, err := db.DB().ExecContext(ctx, `UPDATE managed_certificate_material SET certificate_pem='malformed replacement' WHERE certificate_id=?`, cfg.ID); err != nil {
+	if _, err := db.DB().Write().ExecContext(ctx, `UPDATE managed_certificate_material SET certificate_pem='malformed replacement' WHERE certificate_id=?`, cfg.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.Reload(ctx, time.Now()); err == nil {

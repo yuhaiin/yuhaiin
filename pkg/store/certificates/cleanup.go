@@ -31,7 +31,7 @@ func (s *Store) AddDNSCleanup(ctx context.Context, r DNSCleanup, now time.Time) 
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -54,12 +54,12 @@ func (s *Store) UpdateDNSCleanup(ctx context.Context, r DNSCleanup) error {
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE certificate_dns_cleanup SET record_json=? WHERE id=? AND provider_id=?`, string(data), r.ID, r.ProviderID)
+	result, err := s.db.Write().ExecContext(ctx, `UPDATE certificate_dns_cleanup SET record_json=? WHERE id=? AND provider_id=?`, string(data), r.ID, r.ProviderID)
 	return changed(result, err)
 }
 
 func (s *Store) PendingDNSCleanup(ctx context.Context, now time.Time) ([]DNSCleanup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT record_json FROM certificate_dns_cleanup WHERE json_extract(record_json,'$.notBefore')<=? ORDER BY created_at,id LIMIT ?`, now.UnixMilli(), MaxDNSCleanup)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT record_json FROM certificate_dns_cleanup WHERE json_extract(record_json,'$.notBefore')<=? ORDER BY created_at,id LIMIT ?`, now.UnixMilli(), MaxDNSCleanup)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +80,6 @@ func (s *Store) PendingDNSCleanup(ctx context.Context, now time.Time) ([]DNSClea
 }
 
 func (s *Store) FinishDNSCleanup(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM certificate_dns_cleanup WHERE id=?`, id)
+	_, err := s.db.Write().ExecContext(ctx, `DELETE FROM certificate_dns_cleanup WHERE id=?`, id)
 	return err
 }

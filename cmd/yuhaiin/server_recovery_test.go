@@ -20,6 +20,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	inboundcontract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -35,7 +36,7 @@ func recoveryServiceDeployment(t *testing.T, marker, inboundAddress string) stri
 	if err := backupstore.New(db.DB()).RecordRecoveryRuntime(t.Context(), contractrecovery.Runtime{ManagementAuth: true, ManagementTLS: "self_signed", WorkingDirectory: directory}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('recovery_drill',?)", marker); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('recovery_drill',?)", marker); err != nil {
 		t.Fatal(err)
 	}
 	if inboundAddress == "" {
@@ -47,10 +48,10 @@ func recoveryServiceDeployment(t *testing.T, marker, inboundAddress string) stri
 	if err := store.NewInboundStore(db.DB()).Save(t.Context(), config, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO dns_settings(id,server,fakedns_enabled) VALUES(1,'',0)"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO dns_settings(id,server,fakedns_enabled) VALUES(1,'',0)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO inbound_settings(id,hijack_dns,hijack_dns_fakeip,sniff_enabled) VALUES(1,0,0,0)"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO inbound_settings(id,hijack_dns,hijack_dns_fakeip,sniff_enabled) VALUES(1,0,0,0)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -62,7 +63,7 @@ func recoveryServiceDeployment(t *testing.T, marker, inboundAddress string) stri
 	}
 	// Complete the initialization latch without emitting an enrollment secret.
 	// This verifier fixture proves persistence/startup, not a login exchange.
-	if _, err := identity.DB().ExecContext(t.Context(), "INSERT INTO management_users(id,login,role,client_salt,credential,created_at,updated_at) VALUES('drill','drill','admin',randomblob(16),randomblob(32),1,1)"); err != nil {
+	if _, err := identity.DB().Write().ExecContext(t.Context(), "INSERT INTO management_users(id,login,role,client_salt,credential,created_at,updated_at) VALUES('drill','drill','admin',randomblob(16),randomblob(32),1,1)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := identity.Close(); err != nil {
@@ -104,7 +105,7 @@ func TestRecoveryServiceStartupDrill(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			items, readErr := store.NewInboundStore(db).List(t.Context())
+			items, readErr := store.NewInboundStore(sqldb.Single(db)).List(t.Context())
 			closeErr := db.Close()
 			address := os.Getenv(addressVariable)
 			if readErr != nil || closeErr != nil || address == "" || len(items) != 1 || !items[0].Enabled || items[0].Network.TCPUDP == nil || items[0].Network.TCPUDP.Host != address {

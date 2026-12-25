@@ -97,7 +97,7 @@ func TestConfigBackupUpgradesLegacyPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	exported, err := ExportConfig(t.Context(), store.DB())
+	exported, err := ExportConfig(t.Context(), store.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestConfigBackupUpgradesLegacyPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RestoreConfig(t.Context(), store.DB(), legacy); err != nil {
+	if err := RestoreConfig(t.Context(), store.DB().Write(), legacy); err != nil {
 		t.Fatal(err)
 	}
 	var data string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT data_json FROM share_feeds`).Scan(&data); err != nil {
+	if err := store.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM share_feeds`).Scan(&data); err != nil {
 		t.Fatal(err)
 	}
 	var feed contractsubscription.ShareFeed

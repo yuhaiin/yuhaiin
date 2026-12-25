@@ -80,17 +80,17 @@ func deployment(t *testing.T, native bool) (string, *age.HybridIdentity) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO statistics_kv(key,value_int,updated_at) VALUES('total_upload',42,1)"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO statistics_kv(key,value_int,updated_at) VALUES('total_upload',42,1)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO traffic_hourly(bucket_start_utc,upload_bytes,download_bytes,updated_at) VALUES(1,100,200,1)"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO traffic_hourly(bucket_start_utc,upload_bytes,download_bytes,updated_at) VALUES(1,100,200,1)"); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := OpenManagement(t.Context(), filepath.Join(directory, "management.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identities.DB().ExecContext(t.Context(), "INSERT INTO management_users(id,login,role,client_salt,credential,created_at,updated_at) VALUES('owner','owner','admin',randomblob(16),randomblob(32),1,1)"); err != nil {
+	if _, err := identities.DB().Write().ExecContext(t.Context(), "INSERT INTO management_users(id,login,role,client_salt,credential,created_at,updated_at) VALUES('owner','owner','admin',randomblob(16),randomblob(32),1,1)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := identities.Close(); err != nil {

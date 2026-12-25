@@ -3,7 +3,6 @@ package node
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"maps"
@@ -18,6 +17,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 const nodeMetricsInterval = 5 * time.Second
@@ -295,7 +295,7 @@ func (n *nodeCounters) status(id string) contract.RuntimeStatus {
 // lock in a packet or stream Read/Write operation.
 type nodeObserver struct {
 	nextGeneration atomic.Uint64
-	db             *sql.DB
+	db             *sqldb.DB
 	mu             sync.Mutex
 	nodes          map[string]*nodeCounters
 	saved          map[string]nodeTotals
@@ -305,9 +305,9 @@ type nodeObserver struct {
 	done           chan struct{}
 }
 
-func newNodeObserver(ctx context.Context, db *sql.DB) (*nodeObserver, error) {
+func newNodeObserver(ctx context.Context, db *sqldb.DB) (*nodeObserver, error) {
 	o := &nodeObserver{db: db, nodes: make(map[string]*nodeCounters), saved: make(map[string]nodeTotals), lastRates: make(map[string][2]uint64), lastSample: time.Now(), stop: make(chan struct{}), done: make(chan struct{})}
-	rows, err := db.QueryContext(ctx, `SELECT node_id, data_json FROM node_runtime_stats`)
+	rows, err := db.Read().QueryContext(ctx, `SELECT node_id, data_json FROM node_runtime_stats`)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +416,7 @@ func (o *nodeObserver) flushLocked(ctx context.Context) error {
 	if len(changed) == 0 {
 		return nil
 	}
-	tx, err := o.db.BeginTx(ctx, nil)
+	tx, err := o.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -469,7 +469,7 @@ func (o *nodeObserver) prune(ctx context.Context, existing map[string]bool) erro
 			delete(o.lastRates, id)
 		}
 	}
-	_, err := o.db.ExecContext(ctx, `DELETE FROM node_runtime_stats WHERE node_id NOT IN(SELECT id FROM nodes_v2)`)
+	_, err := o.db.Write().ExecContext(ctx, `DELETE FROM node_runtime_stats WHERE node_id NOT IN(SELECT id FROM nodes_v2)`)
 	return err
 }
 func (o *nodeObserver) close() error {

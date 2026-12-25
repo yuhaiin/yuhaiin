@@ -26,10 +26,10 @@ func TestTrafficAccessMigrationRollsBackAndRestarts(t *testing.T) {
 	}
 	broken := trafficAccessMigration
 	broken.Statements = append(slices.Clone(broken.Statements), "INTERRUPTED MIGRATION")
-	if err := applyMigration(t.Context(), old.DB(), broken); err == nil {
+	if err := applyMigration(t.Context(), old.DB().Write(), broken); err == nil {
 		t.Fatal("interrupted migration succeeded")
 	}
-	if schemaObjectExists(t, old.DB(), "traffic_access_config") || queryInt(t, old.DB(), `SELECT count(*) FROM migrate`) != int64(trafficGroupsMigration.Version) {
+	if schemaObjectExists(t, old.DB().Write(), "traffic_access_config") || queryInt(t, old.DB().Write(), `SELECT count(*) FROM migrate`) != int64(trafficGroupsMigration.Version) {
 		t.Fatal("partial authorization migration committed")
 	}
 	if err := old.Close(); err != nil {
@@ -39,7 +39,7 @@ func TestTrafficAccessMigrationRollsBackAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !schemaObjectExists(t, upgraded.DB(), "traffic_access_config") || queryInt(t, upgraded.DB(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+	if !schemaObjectExists(t, upgraded.DB().Write(), "traffic_access_config") || queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
 		t.Fatal("migration missing")
 	}
 	if err := upgraded.Close(); err != nil {
@@ -50,7 +50,7 @@ func TestTrafficAccessMigrationRollsBackAndRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	if queryInt(t, restarted.DB(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+	if queryInt(t, restarted.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
 		t.Fatal("migration repeated")
 	}
 }

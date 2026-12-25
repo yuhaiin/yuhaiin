@@ -42,7 +42,7 @@ func TestInboundStoreSaveGetListDelete(t *testing.T) {
 	}
 
 	var networkType, protocolType, transportTypes string
-	if err := sqliteStore.DB().QueryRowContext(ctx, `
+	if err := sqliteStore.DB().Read().QueryRowContext(ctx, `
 		SELECT network_type, protocol_type, transport_types_json
 		FROM inbounds_v2
 		WHERE id = 'reversetcp'

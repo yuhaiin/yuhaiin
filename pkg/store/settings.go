@@ -13,13 +13,14 @@ import (
 	"github.com/Asutorufa/yuhaiin/internal/version"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type SettingsStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
-func NewSettingsStore(db *sql.DB) *SettingsStore {
+func NewSettingsStore(db *sqldb.DB) *SettingsStore {
 	return &SettingsStore{db: db}
 }
 
@@ -106,7 +107,7 @@ func (s *SettingsStore) Save(ctx context.Context, settings contractsettings.Sett
 	if s == nil || s.db == nil {
 		return contractsettings.Settings{}, errors.New("settings store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return contractsettings.Settings{}, fmt.Errorf("begin settings transaction failed: %w", err)
 	}
@@ -175,7 +176,7 @@ func (s *SettingsStore) Save(ctx context.Context, settings contractsettings.Sett
 
 func (s *SettingsStore) load(ctx context.Context, section, key string, out any) error {
 	var data string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db.Read().QueryRowContext(ctx, `
 		SELECT value_json
 		FROM settings_kv
 		WHERE section = ? AND key = ?

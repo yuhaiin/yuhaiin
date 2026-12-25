@@ -53,7 +53,7 @@ func TestResourcePolicyAtomicPersistenceReferencesAndRestart(t *testing.T) {
 	if err := s.DeleteGroup(t.Context(), principal(admin), g.ID, g.Revision); !errors.Is(err, ErrConflict) {
 		t.Fatal("dangling group reference", err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER fail_resource_audit BEFORE INSERT ON management_security_events WHEN NEW.event='resource_policy.updated' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_resource_audit BEFORE INSERT ON management_security_events WHEN NEW.event='resource_policy.updated' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	saved.Enabled = false
@@ -64,10 +64,10 @@ func TestResourcePolicyAtomicPersistenceReferencesAndRestart(t *testing.T) {
 		t.Fatal("audit failure changed active policy")
 	}
 	var revision uint64
-	if err := s.db.QueryRowContext(t.Context(), `SELECT revision FROM resource_config WHERE id=1`).Scan(&revision); err != nil || revision != 1 {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT revision FROM resource_config WHERE id=1`).Scan(&revision); err != nil || revision != 1 {
 		t.Fatalf("audit failure persisted configuration: %d %v", revision, err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `DROP TRIGGER fail_resource_audit`); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `DROP TRIGGER fail_resource_audit`); err != nil {
 		t.Fatal(err)
 	}
 	// A second private-store reader sees the committed policy, without

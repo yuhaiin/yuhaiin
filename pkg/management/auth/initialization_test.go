@@ -41,7 +41,7 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored []byte
-	if err := s.db.QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
+	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte(first.Secret))
@@ -67,7 +67,7 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 	if err := p.CompleteInitialization(t.Context(), first.Secret, "owner", clientCredential(t, "password", params)); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old completion: %v", err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
+	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.InitializationParameters(t.Context(), second.Secret); !errors.Is(err, ErrUnauthorized) {
@@ -158,7 +158,7 @@ func TestConfiguredInitializationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored []byte
-	if err := runtime.store.db.QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
+	if err := runtime.store.db.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte(secret))
@@ -169,7 +169,7 @@ func TestConfiguredInitializationLifecycle(t *testing.T) {
 	if err != nil || len(users) != 0 {
 		t.Fatal("configured startup created an account")
 	}
-	if _, err := runtime.store.db.ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
+	if _, err := runtime.store.db.Write().ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runtime.passwords.InitializationParameters(t.Context(), secret); !errors.Is(err, ErrUnauthorized) {

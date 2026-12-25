@@ -2,7 +2,6 @@ package yuhaiin
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/netip"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
@@ -61,9 +61,9 @@ func coreFakeIPRanges(t *testing.T) []netip.Prefix {
 	return ranges[:]
 }
 
-func withAndroidState(t *testing.T, fn func(*sql.DB)) {
+func withAndroidState(t *testing.T, fn func(*sqldb.DB)) {
 	t.Helper()
-	if err := withStateDB(t.Context(), func(db *sql.DB) error {
+	if err := withStateDB(t.Context(), func(db *sqldb.DB) error {
 		fn(db)
 		return nil
 	}); err != nil {
@@ -73,8 +73,8 @@ func withAndroidState(t *testing.T, fn func(*sql.DB)) {
 
 func setFakeDNSRanges(t *testing.T, ipv4, ipv6 string) {
 	t.Helper()
-	withAndroidState(t, func(db *sql.DB) {
-		if _, err := db.ExecContext(t.Context(),
+	withAndroidState(t, func(db *sqldb.DB) {
+		if _, err := db.Write().ExecContext(t.Context(),
 			"UPDATE dns_settings SET fakedns_ipv4_range = ?, fakedns_ipv6_range = ? WHERE id = 1", ipv4, ipv6); err != nil {
 			t.Fatal(err)
 		}
@@ -123,8 +123,8 @@ func TestAddFakeDnsCidrEmptyDatabaseMatchesCoreAcrossStarts(t *testing.T) {
 
 func TestAddFakeDnsCidrMissingSettingsRowUsesDefaults(t *testing.T) {
 	SetSavePath(t.TempDir())
-	withAndroidState(t, func(db *sql.DB) {
-		if _, err := db.ExecContext(t.Context(), "DELETE FROM dns_settings"); err != nil {
+	withAndroidState(t, func(db *sqldb.DB) {
+		if _, err := db.Write().ExecContext(t.Context(), "DELETE FROM dns_settings"); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -200,7 +200,7 @@ func TestIsIPv6ReadsMigratedSettings(t *testing.T) {
 	if !IsIPv6() {
 		t.Fatal("IsIPv6() = false on a fresh database")
 	}
-	withAndroidState(t, func(db *sql.DB) {
+	withAndroidState(t, func(db *sqldb.DB) {
 		store := plainstore.NewSettingsStore(db)
 		settings, err := store.Load(context.Background())
 		if err != nil {

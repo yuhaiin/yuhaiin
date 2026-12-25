@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/update"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
@@ -167,7 +168,7 @@ func (m Manifest) Check(ctx context.Context, directory string) (contract.Compati
 		if err != nil {
 			return contract.CompatibilityStatus{State: "incompatible", Reason: "management_tls_state_unreadable"}, err
 		}
-		inputs, err := backupstore.LoadRecoveryRuntime(ctx, db)
+		inputs, err := backupstore.LoadRecoveryRuntime(ctx, sqldb.Single(db))
 		err = errors.Join(err, db.Close())
 		if err != nil {
 			return contract.CompatibilityStatus{State: "incompatible", Reason: "management_tls_state_unreadable"}, err

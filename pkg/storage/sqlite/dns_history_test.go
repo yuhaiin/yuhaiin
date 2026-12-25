@@ -43,11 +43,11 @@ func TestDNSQueryHistoryMigrationFromPreviousSchema(t *testing.T) {
 	}
 	defer store.Close()
 	for _, name := range []string{"dns_query_history", "dns_query_history_settings", "dns_query_history_created", "dns_query_history_domain", "dns_query_history_outcome"} {
-		if !schemaObjectExists(t, store.DB(), name) {
+		if !schemaObjectExists(t, store.DB().Write(), name) {
 			t.Fatalf("%s was not created", name)
 		}
 	}
-	if queryInt(t, store.DB(), `SELECT COUNT(*) FROM failed_connection_history WHERE host = 'kept.example:53'`) != 1 {
+	if queryInt(t, store.DB().Write(), `SELECT COUNT(*) FROM failed_connection_history WHERE host = 'kept.example:53'`) != 1 {
 		t.Fatal("existing history was lost")
 	}
 }

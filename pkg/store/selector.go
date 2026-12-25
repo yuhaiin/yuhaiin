@@ -12,14 +12,15 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
-type SelectorStore struct{ db *sql.DB }
+type SelectorStore struct{ db *sqldb.DB }
 
-func NewSelectorStore(db *sql.DB) *SelectorStore { return &SelectorStore{db: db} }
+func NewSelectorStore(db *sqldb.DB) *SelectorStore { return &SelectorStore{db: db} }
 
 func (s *SelectorStore) List(ctx context.Context) ([]contractnode.Selector, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, node_id, revision, policy_json FROM outbound_selectors ORDER BY name, id`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT id, name, node_id, revision, policy_json FROM outbound_selectors ORDER BY name, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +43,7 @@ func (s *SelectorStore) List(ctx context.Context) ([]contractnode.Selector, erro
 func (s *SelectorStore) Get(ctx context.Context, id string) (contractnode.Selector, error) {
 	var item contractnode.Selector
 	var policy string
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, node_id, revision, policy_json FROM outbound_selectors WHERE id = ?`, id).Scan(&item.ID, &item.Name, &item.NodeID, &item.Revision, &policy)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT id, name, node_id, revision, policy_json FROM outbound_selectors WHERE id = ?`, id).Scan(&item.ID, &item.Name, &item.NodeID, &item.Revision, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, fmt.Errorf("%w: selector %s", ErrNotFound, id)
 	}
@@ -70,7 +71,7 @@ func (s *SelectorStore) Save(ctx context.Context, item contractnode.Selector) (c
 	if item.ID == "" {
 		item.ID = uuid.New().String()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return item, err
 	}
@@ -107,11 +108,11 @@ func (s *SelectorStore) Save(ctx context.Context, item contractnode.Selector) (c
 }
 
 func (s *SelectorStore) References(ctx context.Context, id string) ([]contractroute.Reference, error) {
-	return targetReferences(ctx, s.db, "selector", id)
+	return targetReferences(ctx, s.db.Read(), "selector", id)
 }
 
 func (s *SelectorStore) Delete(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -87,7 +87,7 @@ func TestSnapshotsRejectStaleActivationAndKeepImmutableData(t *testing.T) {
 		t.Fatalf("activation: %v", err)
 	}
 	var applied uint64
-	if err := rules.db.QueryRowContext(t.Context(), `SELECT applied_revision FROM route_configuration_state WHERE id = 1`).Scan(&applied); err != nil || applied != current.Revision {
+	if err := rules.db.Read().QueryRowContext(t.Context(), `SELECT applied_revision FROM route_configuration_state WHERE id = 1`).Scan(&applied); err != nil || applied != current.Revision {
 		t.Fatalf("persisted activation: %d, %v", applied, err)
 	}
 }

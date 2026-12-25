@@ -7,11 +7,12 @@ import (
 	"errors"
 	"fmt"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"time"
 )
 
 type RouteSettingsStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 type RouteSettings struct {
@@ -47,7 +48,7 @@ type maxminddbGeoIPJSON struct {
 	Error       string `json:"error"`
 }
 
-func NewRouteSettingsStore(db *sql.DB) *RouteSettingsStore {
+func NewRouteSettingsStore(db *sqldb.DB) *RouteSettingsStore {
 	return &RouteSettingsStore{db: db}
 }
 
@@ -55,7 +56,7 @@ func (s *RouteSettingsStore) Settings(ctx context.Context) (RouteSettings, error
 	if s == nil || s.db == nil {
 		return RouteSettings{}, errors.New("route settings store database is nil")
 	}
-	return readRouteSettings(ctx, s.db)
+	return readRouteSettings(ctx, s.db.Read())
 }
 
 type routeQueryer interface {
@@ -88,7 +89,7 @@ func (s *RouteSettingsStore) SaveSettings(ctx context.Context, settings RouteSet
 	if s == nil || s.db == nil {
 		return errors.New("route settings store database is nil")
 	}
-	return saveRouteSettings(ctx, s.db, settings)
+	return saveRouteSettings(ctx, s.db.Write(), settings)
 }
 
 func saveRouteSettings(ctx context.Context, execer NodeExecer, settings RouteSettings) error {
@@ -126,7 +127,7 @@ func (s *RouteSettingsStore) ListSettings(ctx context.Context) (RouteListSetting
 	// Disk-backed host indexes are the default. A nil pointer below keeps old
 	// settings, which predate this option, on the same default without
 	// overriding an explicit false saved by the user.
-	return readRouteListSettings(ctx, s.db)
+	return readRouteListSettings(ctx, s.db.Read())
 }
 
 func readRouteListSettings(ctx context.Context, q routeQueryer) (RouteListSettings, error) {
@@ -145,7 +146,7 @@ func (s *RouteSettingsStore) SaveListSettings(ctx context.Context, settings Rout
 		return errors.New("route settings store database is nil")
 	}
 	now := time.Now().Unix()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin route list settings transaction failed: %w", err)
 	}

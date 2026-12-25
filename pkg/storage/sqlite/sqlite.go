@@ -8,8 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type Store struct {
@@ -26,7 +30,7 @@ func DriverName() string { return driverName }
 type sharedStore struct {
 	path   string
 	schema string
-	db     *sql.DB
+	db     *sqldb.DB
 	refs   int
 }
 
@@ -100,7 +104,10 @@ func open(ctx context.Context, path, schema string, bootstrap func(context.Conte
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	db, err = openConfiguredStore(path, schema)
+	// The write pool outlives this function but is opened before the handle which
+	// records later durability requirements.
+	var handle atomic.Pointer[sqldb.DB]
+	db, err = openConfiguredStore(path, schema, func() bool { return handle.Load().FullSync() })
 	if err != nil {
 		return nil, err
 	}
@@ -108,16 +115,41 @@ func open(ctx context.Context, path, schema string, bootstrap func(context.Conte
 		_ = db.Close()
 		return nil, err
 	}
+	// Readers join only after the writer has enabled WAL and applied every
+	// migration.
+	read, err := openReaders(ctx, path, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	shared := &sharedStore{
 		path:   path,
 		schema: schema,
-		db:     db,
+		db:     sqldb.New(db, read),
 		refs:   1,
 	}
+	handle.Store(shared.db)
 	sharedSQLite.stores[path] = shared
 
 	return &Store{shared: shared}, nil
+}
+
+// openReaders returns nil when the database must keep a single connection. SQLite
+// reports the journal mode it actually selected: a filesystem without shared
+// memory silently keeps a rollback journal, where readers would block commits.
+func openReaders(ctx context.Context, path string, write *sql.DB) (*sql.DB, error) {
+	if NFSMode() {
+		return nil, nil
+	}
+	var mode string
+	if err := write.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return nil, fmt.Errorf("read sqlite journal mode: %w", err)
+	}
+	if !strings.EqualFold(mode, "wal") {
+		return nil, nil
+	}
+	return openReadPool(path)
 }
 
 func canonicalPath(path string) (string, error) {
@@ -133,7 +165,9 @@ func canonicalPath(path string) (string, error) {
 	return path, nil
 }
 
-func (s *Store) DB() *sql.DB {
+// DB returns the shared read/write handle. Every Store opened on the same path
+// returns the same value.
+func (s *Store) DB() *sqldb.DB {
 	if s == nil || s.shared == nil {
 		return nil
 	}
@@ -162,7 +196,40 @@ func (s *Store) Close() error {
 	}
 
 	delete(sharedSQLite.stores, s.shared.path)
-	return s.shared.db.Close()
+	return s.shared.close()
+}
+
+// close releases readers first, so the writer is the final connection and can
+// checkpoint and remove the WAL. A query_only connection cannot do either.
+func (s *sharedStore) close() error {
+	var err error
+	if read := s.db.Read(); read != s.db.Write() {
+		err = read.Close()
+	}
+	return errors.Join(err, s.db.Write().Close())
+}
+
+// VacuumInto writes a compacted snapshot of the committed database to path. In
+// WAL mode it uses its own short-lived connection, so a long copy blocks neither
+// the write pool nor the read pool. The read pool itself cannot run it, because
+// SQLite rejects VACUUM INTO on query_only connections.
+func (s *Store) VacuumInto(ctx context.Context, path string) (err error) {
+	db := s.DB()
+	if db == nil {
+		return errors.New("sqlite store is not open")
+	}
+	source := db.Write()
+	if db.Read() != source {
+		source, err = openSnapshotSource(s.shared.path, s.shared.schema == "management" || db.FullSync())
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, source.Close()) }()
+	}
+	if _, err := source.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return fmt.Errorf("vacuum sqlite database into snapshot: %w", err)
+	}
+	return nil
 }
 
 func Bootstrap(ctx context.Context, db *sql.DB) error {

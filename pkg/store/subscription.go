@@ -11,13 +11,14 @@ import (
 
 	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type SubscriptionStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
-func NewSubscriptionStore(db *sql.DB) *SubscriptionStore {
+func NewSubscriptionStore(db *sqldb.DB) *SubscriptionStore {
 	return &SubscriptionStore{db: db}
 }
 
@@ -25,7 +26,7 @@ func (s *SubscriptionStore) ListLinks(ctx context.Context) (contractsubscription
 	if s == nil || s.db == nil {
 		return contractsubscription.LinkList{}, errors.New("subscription store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT name, data_json
 		FROM subscriptions
 		ORDER BY name
@@ -61,7 +62,7 @@ func (s *SubscriptionStore) SaveLinks(ctx context.Context, links []contractsubsc
 	if updatedAt == 0 {
 		updatedAt = time.Now().Unix()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin subscription save transaction failed: %w", err)
 	}
@@ -100,7 +101,7 @@ func (s *SubscriptionStore) DeleteLinks(ctx context.Context, names []string) err
 	if s == nil || s.db == nil {
 		return errors.New("subscription store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin subscription delete transaction failed: %w", err)
 	}
@@ -121,7 +122,7 @@ func (s *SubscriptionStore) GetLink(ctx context.Context, name string) (contracts
 		return contractsubscription.Link{}, false, errors.New("subscription store database is nil")
 	}
 	var dataJSON string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db.Read().QueryRowContext(ctx, `
 		SELECT data_json
 		FROM subscriptions
 		WHERE name = ?

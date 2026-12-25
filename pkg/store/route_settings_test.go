@@ -83,7 +83,7 @@ func TestRouteSettingsStoreListSettingsDefaultsHostIndexDisk(t *testing.T) {
 		t.Fatalf("default host index storage = false, want true")
 	}
 
-	if _, err := sqliteStore.DB().ExecContext(ctx, `
+	if _, err := sqliteStore.DB().Write().ExecContext(ctx, `
 		INSERT INTO settings_kv(section, key, value_json, updated_at)
 		VALUES ('route_extra', 'refresh_config', '{"refresh_interval":0}', 1)
 	`); err != nil {

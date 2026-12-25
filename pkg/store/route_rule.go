@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +16,7 @@ import (
 )
 
 type RouteRuleStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 type RouteRuleEntry struct {
@@ -23,7 +24,7 @@ type RouteRuleEntry struct {
 	Priority int
 }
 
-func NewRouteRuleStore(db *sql.DB) *RouteRuleStore {
+func NewRouteRuleStore(db *sqldb.DB) *RouteRuleStore {
 	return &RouteRuleStore{db: db}
 }
 
@@ -31,7 +32,7 @@ func (s *RouteRuleStore) ListRules(ctx context.Context) ([]RouteRuleEntry, error
 	if s == nil || s.db == nil {
 		return nil, errors.New("route rule store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT priority, data_json
 		FROM route_rules_v2
 		ORDER BY priority, name
@@ -66,7 +67,7 @@ func (s *RouteRuleStore) GetRule(ctx context.Context, name string) (RouteRuleEnt
 	}
 	var priority int
 	var dataJSON string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db.Read().QueryRowContext(ctx, `
 		SELECT priority, data_json
 		FROM route_rules_v2
 		WHERE id = ?
@@ -95,7 +96,7 @@ func (s *RouteRuleStore) SaveRule(ctx context.Context, rule contractroute.RouteR
 	if updatedAt == 0 {
 		updatedAt = time.Now().Unix()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin route rule save transaction failed: %w", err)
 	}

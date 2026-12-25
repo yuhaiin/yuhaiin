@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 var (
@@ -20,7 +21,7 @@ type Actor struct {
 	ID string
 	// Authorize rechecks current authority inside the target write transaction.
 	// It must not commit the transaction or activate a runtime snapshot.
-	Authorize func(context.Context, *sql.DB, *sql.Tx, string) error
+	Authorize func(context.Context, *sqldb.DB, *sql.Tx, string) error
 }
 type actorKey struct{}
 
@@ -30,7 +31,7 @@ func WithActor(ctx context.Context, actor Actor) context.Context {
 
 type operation struct {
 	capture                                  *Document
-	database                                 *sql.DB
+	database                                 *sqldb.DB
 	kind, stageID, newResourceID, rollbackOf string
 	restoring                                bool
 }
@@ -81,8 +82,8 @@ func RollbackOf(ctx context.Context) string { return operationFrom(ctx).rollback
 // Begin revalidates the actor before modifying policy or revoking sessions in
 // this transaction. Rechecking after a legitimate self-demotion/revocation
 // would incorrectly reject that very change.
-func Begin(ctx context.Context, db *sql.DB, kind string) (*sql.Tx, error) {
-	tx, err := db.BeginTx(ctx, nil)
+func Begin(ctx context.Context, db *sqldb.DB, kind string) (*sql.Tx, error) {
+	tx, err := db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +103,7 @@ type checkKey struct{}
 func CheckingOnly(ctx context.Context) bool { v, _ := ctx.Value(checkKey{}).(bool); return v }
 
 // Check releases the connection before a control-path network operation.
-func Check(ctx context.Context, db *sql.DB, kind string) error {
+func Check(ctx context.Context, db *sqldb.DB, kind string) error {
 	tx, err := Begin(context.WithValue(ctx, checkKey{}, true), db, kind)
 	if err != nil {
 		return err

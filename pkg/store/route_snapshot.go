@@ -21,7 +21,7 @@ type RouteSnapshot struct {
 }
 
 func (s *RouteRuleStore) Snapshot(ctx context.Context) (RouteSnapshot, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return RouteSnapshot{}, err
 	}
@@ -90,14 +90,14 @@ func ReadRouteSnapshot(ctx context.Context, tx *sql.Tx) (RouteSnapshot, error) {
 
 func (s *RouteRuleStore) ConfigurationRevision(ctx context.Context) (uint64, error) {
 	var revision uint64
-	err := s.db.QueryRowContext(ctx, `SELECT saved_revision FROM route_configuration_state WHERE id = 1`).Scan(&revision)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT saved_revision FROM route_configuration_state WHERE id = 1`).Scan(&revision)
 	return revision, err
 }
 
 // ActivateSnapshot rejects a stale build and commits its marker before the
 // non-failing runtime swap. Subsequent edits have a greater saved revision.
 func (s *RouteRuleStore) ActivateSnapshot(ctx context.Context, revision uint64, install func()) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func MarkRouteSnapshot(ctx context.Context, tx *sql.Tx, revision uint64) error {
 }
 
 func (s *RouteRuleStore) ResetActivation(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE route_configuration_state SET applied_revision = 0, applied_rules_json = '[]', applied_config_json = '{}' WHERE id = 1`)
+	_, err := s.db.Write().ExecContext(ctx, `UPDATE route_configuration_state SET applied_revision = 0, applied_rules_json = '[]', applied_config_json = '{}' WHERE id = 1`)
 	return err
 }
 
