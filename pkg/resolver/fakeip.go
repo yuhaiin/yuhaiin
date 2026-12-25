@@ -233,7 +233,7 @@ func (f *Fakedns) selectResolver(ctx context.Context, domain string) (netapi.Res
 
 	global := f.enabled.Load()
 	if global || netapi.GetContext(ctx).ConnOptions().Resolver().UseFakeIP() {
-		if _, ok := f.whitelist.SearchString(system.RelDomain(domain)); ok {
+		if _, ok := f.whitelist.Lookup(system.RelDomain(domain)); ok {
 			return f.upstream, "whitelist"
 		}
 		if global {
@@ -249,7 +249,7 @@ func (f *Fakedns) LookupIP(ctx context.Context, domain string, opts ...func(*net
 	f.fakeMu.RLock()
 	defer f.fakeMu.RUnlock()
 
-	if _, ok := f.skipCheck.SearchString(system.RelDomain(domain)); ok {
+	if _, ok := f.skipCheck.Lookup(system.RelDomain(domain)); ok {
 		netapi.GetContext(ctx).ConnOptions().Resolver().SetFakeIPSkipCheckUpstream(ok)
 	}
 	return f.resolver(ctx, domain).LookupIP(ctx, domain, opts...)
@@ -269,7 +269,7 @@ func (f *Fakedns) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 
 	skipCheck := false
 	if req.Qtype == dns.TypeAAAA || req.Qtype == dns.TypeA {
-		if _, ok := f.skipCheck.SearchString(system.RelDomain(req.Name)); ok {
+		if _, ok := f.skipCheck.Lookup(system.RelDomain(req.Name)); ok {
 			netapi.GetContext(ctx).ConnOptions().Resolver().SetFakeIPSkipCheckUpstream(ok)
 			skipCheck = true
 		}

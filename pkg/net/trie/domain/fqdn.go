@@ -50,6 +50,13 @@ func (d *Fqdn[T]) SearchString(domain string) []T {
 	return search(d.Root, newReader(domain, d.separate))
 }
 
+// Lookup returns the last mark inserted for the most specific pattern that
+// matches domain. An exact name is more specific than a wildcard that also
+// covers it.
+func (d *Fqdn[T]) Lookup(domain string) (mark T, ok bool) {
+	return lookup(d.Root, newReader(domain, d.separate))
+}
+
 func (d *Fqdn[T]) Remove(domain string, mark T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

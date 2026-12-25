@@ -37,50 +37,75 @@ func insert[T comparable](node *trie[T], z *fqdnReader, mark T) {
 	}
 }
 
-func search[T comparable](root *trie[T], domain *fqdnReader) []T {
-	var res []T
-
+// walk follows domain from its top-level label. It calls visit with the values
+// of every wildcard that covers domain, from the least to the most specific,
+// except one ending at the returned node. The returned node is the one domain
+// ends at, or nil if the trie has no such node.
+func walk[T comparable](root *trie[T], domain *fqdnReader, visit func([]T)) *trie[T] {
 	r, ok := root.child(domain.str(), false)
-	if ok {
-		root = r
-		goto _second // match
-	}
-
-	// wildcard search
-
-	root, ok = root.child("*", false)
 	if !ok {
-		return res
-	}
+		// A pattern such as "example.*" skips any number of trailing labels.
+		root, ok = root.child("*", false)
+		if !ok {
+			return nil
+		}
 
-	for ; domain.hasNext(); domain.next() {
-		if r, ok = root.child(domain.str(), false); ok {
-			root = r
-			goto _second // wildcard match
+		for r, ok = root.child(domain.str(), false); !ok; r, ok = root.child(domain.str(), false) {
+			if !domain.next() {
+				return nil
+			}
 		}
 	}
-
-	return res
-
-_second:
+	root = r
 
 	for domain.next() {
 		if r, ok := root.child("*", false); ok {
-			res = append(res, r.Value...)
+			visit(r.Value)
 		}
 
 		root, ok = root.child(domain.str(), false)
 		if !ok {
-			return res
+			return nil
 		}
 	}
 
-	res = append(res, root.Value...)
-	if r, ok := root.child("*", false); ok {
+	return root
+}
+
+func search[T comparable](root *trie[T], domain *fqdnReader) []T {
+	var res []T
+
+	end := walk(root, domain, func(values []T) { res = append(res, values...) })
+	if end == nil {
+		return res
+	}
+
+	res = append(res, end.Value...)
+	if r, ok := end.child("*", false); ok {
 		res = append(res, r.Value...)
 	}
 
 	return res
+}
+
+func lookup[T comparable](root *trie[T], domain *fqdnReader) (mark T, ok bool) {
+	visit := func(values []T) {
+		if len(values) != 0 {
+			mark, ok = values[len(values)-1], true
+		}
+	}
+
+	end := walk(root, domain, visit)
+	if end == nil {
+		return mark, ok
+	}
+
+	if r, ok := end.child("*", false); ok {
+		visit(r.Value)
+	}
+	visit(end.Value)
+
+	return mark, ok
 }
 
 func remove[T comparable](node *trie[T], domain *fqdnReader, mark T) {

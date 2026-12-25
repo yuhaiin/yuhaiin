@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/codec"
 )
 
 // DefaultMemoryLimit is the approximate size of the mutable in-memory

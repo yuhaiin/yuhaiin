@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/internal/diskio"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/codec"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/internal/diskio"
 )
 
 const (

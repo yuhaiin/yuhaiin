@@ -3,7 +3,7 @@ package disk
 import (
 	"io"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/internal/diskio"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/internal/diskio"
 )
 
 type region = diskio.Region

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/codec"
 )
 
 // Addresses have different /64 prefixes and long empty tails. Unlike a dense

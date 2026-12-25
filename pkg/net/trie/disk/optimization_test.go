@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/codec"
 )
 
 func TestWildcardMetadataSurvivesCompaction(t *testing.T) {

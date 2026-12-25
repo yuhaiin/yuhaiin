@@ -4,8 +4,8 @@ import (
 	"iter"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/disk"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/domain"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/disk"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/domain"
 )
 
 type diskDomain[T comparable] struct {

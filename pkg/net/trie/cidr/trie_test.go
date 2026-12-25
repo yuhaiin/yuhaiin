@@ -1,65 +1,176 @@
 package cidr
 
 import (
+	crand "crypto/rand"
+	"math/rand/v2"
 	"net"
-	"net/netip"
+	"slices"
 	"testing"
 )
 
-func TestTrieOverlappingPrefixesAndDefaults(t *testing.T) {
-	trie := NewTrie[string]()
-	// More-specific routes must survive a later parent or default route.
-	trie.InsertCIDR(netip.MustParsePrefix("10.1.0.0/16"), "specific")
-	trie.InsertCIDR(netip.MustParsePrefix("10.0.0.0/8"), "broad")
-	trie.InsertCIDR(netip.MustParsePrefix("0.0.0.0/0"), "default")
-	for _, tc := range []struct{ ip, want string }{
-		{"10.1.2.3", "specific"},
-		{"10.2.3.4", "broad"},
-		{"8.8.8.8", "default"},
-	} {
-		got, ok := trie.SearchIP(net.ParseIP(tc.ip))
-		if !ok || got != tc.want {
-			t.Errorf("lookup %s: got %q, %v; want %q", tc.ip, got, ok, tc.want)
+func TestTrie(t *testing.T) {
+	t.Run("InsertAndSearch", func(t *testing.T) {
+		trie := NewTrie[string]()
+
+		ip4 := func(s string) net.IP {
+			return net.ParseIP(s).To4()
 		}
-	}
-	trie.InsertCIDR(netip.MustParsePrefix("10.0.0.0/8"), "updated")
-	if got, ok := trie.SearchIP(net.ParseIP("10.1.2.3")); !ok || got != "specific" {
-		t.Fatalf("parent update erased child route: %q, %v", got, ok)
-	}
-	if got, ok := trie.SearchIP(net.ParseIP("10.2.3.4")); !ok || got != "updated" {
-		t.Fatalf("parent update not applied: %q, %v", got, ok)
-	}
+
+		ip1 := ip4("8.8.8.8")
+		ip2 := ip4("8.8.4.4")
+		ip3 := ip4("1.2.3.4")
+
+		trie.Insert(ip1, 32, "GroupA")
+		got := trie.Search(ip1)
+		if !slices.Contains(got, "GroupA") {
+			t.Errorf("Expected GroupA, got %v", got)
+		}
+
+		trie.Insert(ip1, 32, "GroupB")
+		got = trie.Search(ip1)
+		if !slices.Contains(got, "GroupA") || !slices.Contains(got, "GroupB") || len(got) != 2 {
+			t.Errorf("Expected GroupA and GroupB, got %v", got)
+		}
+
+		trie.Insert(ip2, 32, "GroupC")
+		got = trie.Search(ip2)
+		if !slices.Contains(got, "GroupC") || len(got) != 1 {
+			t.Errorf("Expected GroupC, got %v", got)
+		}
+
+		got = trie.Search(ip3)
+		if len(got) != 0 {
+			t.Errorf("Expected no match for %v, got %v", ip3, got)
+		}
+	})
+
+	t.Run("Remove", func(t *testing.T) {
+		ip4 := func(s string) net.IP {
+			return net.ParseIP(s).To4()
+		}
+
+		trie := NewTrie[string]()
+		ip := ip4("8.8.8.8")
+
+		trie.Insert(ip, 32, "GroupA")
+		trie.Insert(ip, 32, "GroupB")
+
+		trie.Remove(ip, 32, "GroupA")
+		got := trie.Search(ip)
+		if !slices.Contains(got, "GroupB") || len(got) != 1 {
+			t.Errorf("Expected only GroupB, got %v", got)
+		}
+
+		trie.Remove(ip, 32, "GroupX")
+		got = trie.Search(ip)
+		if !slices.Contains(got, "GroupB") || len(got) != 1 {
+			t.Errorf("Expected only GroupB after removing non-existing, got %v", got)
+		}
+
+		trie.Remove(ip, 32, "GroupB")
+		got = trie.Search(ip)
+		if len(got) != 0 {
+			t.Errorf("Expected no match after removing all, got %v", got)
+		}
+	})
+
+	t.Run("OverlappingPrefixes", func(t *testing.T) {
+		ip4 := func(s string) net.IP {
+			return net.ParseIP(s).To4()
+		}
+
+		trie := NewTrie[string]()
+
+		trie.Insert(ip4("8.8.0.0"), 16, "GroupA")
+		trie.Insert(ip4("8.8.8.0"), 24, "GroupB")
+		trie.Insert(ip4("8.8.8.8"), 32, "GroupC")
+
+		got := trie.Search(ip4("8.8.8.8"))
+		expected := []string{"GroupA", "GroupB", "GroupC"}
+		for _, e := range expected {
+			if !slices.Contains(got, e) {
+				t.Errorf("Expected %v, got %v", expected, got)
+			}
+		}
+
+		got = trie.Search(ip4("8.8.8.100"))
+		expected = []string{"GroupA", "GroupB"}
+		for _, e := range expected {
+			if !slices.Contains(got, e) {
+				t.Errorf("Expected %v, got %v", expected, got)
+			}
+		}
+
+		got = trie.Search(ip4("8.8.50.50"))
+		expected = []string{"GroupA"}
+		for _, e := range expected {
+			if !slices.Contains(got, e) {
+				t.Errorf("Expected %v, got %v", expected, got)
+			}
+		}
+
+		got = trie.Search(ip4("1.2.3.4"))
+		if len(got) != 0 {
+			t.Errorf("Expected no match, got %v", got)
+		}
+	})
 }
 
-func TestTrieIPv6DefaultAndSpecificRoute(t *testing.T) {
-	trie := NewTrie[string]()
-	trie.InsertCIDR(netip.MustParsePrefix("2001:db8::/32"), "specific")
-	trie.InsertCIDR(netip.MustParsePrefix("::/0"), "default")
-	for _, tc := range []struct{ ip, want string }{
-		{"2001:db8::1", "specific"},
-		{"2001:4860::8888", "default"},
-	} {
-		got, ok := trie.SearchIP(net.ParseIP(tc.ip))
-		if !ok || got != tc.want {
-			t.Errorf("lookup %s: got %q, %v; want %q", tc.ip, got, ok, tc.want)
+func BenchmarkTrie(b *testing.B) {
+	b.Run("IPv4", func(b *testing.B) {
+		ips := make([]net.IP, 1000)
+		for i := range ips {
+			ips[i] = net.IPv4(byte(rand.IntN(256)), byte(rand.IntN(256)), byte(rand.IntN(256)), byte(rand.IntN(256))).To4()
 		}
-	}
-}
 
-func TestTrieInvalidIPDoesNotMatchDefault(t *testing.T) {
-	c := NewTrie[string]()
-	c.InsertCIDR(netip.MustParsePrefix("::/0"), "default")
-	for _, ip := range []net.IP{nil, {}, {192, 0, 2}, make(net.IP, 15), make(net.IP, 17)} {
-		if mark, ok := c.SearchIP(ip); ok {
-			t.Errorf("invalid IP %x matched %q", []byte(ip), mark)
+		b.Run("Insert", func(b *testing.B) {
+			trie := NewTrie[string]()
+			b.ResetTimer()
+			for i := 0; b.Loop(); i++ {
+				trie.Insert(ips[i%len(ips)], 32, "benchmark")
+			}
+		})
+
+		b.Run("Search", func(b *testing.B) {
+			trie := NewTrie[string]()
+			for _, ip := range ips {
+				trie.Insert(ip, 32, "benchmark")
+			}
+			b.ResetTimer()
+			for i := 0; b.Loop(); i++ {
+				trie.Search(ips[i%len(ips)])
+			}
+		})
+	})
+
+	b.Run("IPv6", func(b *testing.B) {
+		ips := make([]net.IP, 1000)
+		for i := range ips {
+			ip := make(net.IP, net.IPv6len)
+			_, err := crand.Read(ip)
+			if err != nil {
+				b.Fatal(err)
+			}
+			ips[i] = ip
 		}
-	}
-}
 
-func TestTrieInvalidIPCannotInsertDefault(t *testing.T) {
-	var trie Trie[string]
-	trie.Insert(nil, 0, "invalid")
-	if mark, ok := trie.Search(net.ParseIP("2001:db8::1")); ok {
-		t.Fatalf("invalid insertion supplied default %q", mark)
-	}
+		b.Run("Insert", func(b *testing.B) {
+			trie := NewTrie[string]()
+			b.ResetTimer()
+			for i := 0; b.Loop(); i++ {
+				trie.Insert(ips[i%len(ips)], 128, "benchmark")
+			}
+		})
+
+		b.Run("Search", func(b *testing.B) {
+			trie := NewTrie[string]()
+			for _, ip := range ips {
+				trie.Insert(ip, 128, "benchmark")
+			}
+			b.ResetTimer()
+			for i := 0; b.Loop(); i++ {
+				trie.Search(ips[i%len(ips)])
+			}
+		})
+	})
 }

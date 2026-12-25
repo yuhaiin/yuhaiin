@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/codec"
 )
 
 // Setup and query generation are outside the timer. Unlike the older miss
