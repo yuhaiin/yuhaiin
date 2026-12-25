@@ -13,8 +13,8 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type NodeStore struct {

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 var appStore Store = &sqlitePreferenceStore{}

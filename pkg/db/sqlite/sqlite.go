@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 )
 
 type Store struct {

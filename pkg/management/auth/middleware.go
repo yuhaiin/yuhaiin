@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/internal/version"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	"github.com/Asutorufa/yuhaiin/pkg/management/mcpserver"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 // Middleware installs local users, setup, password sessions and token RBAC.

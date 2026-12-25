@@ -12,9 +12,9 @@ import (
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )

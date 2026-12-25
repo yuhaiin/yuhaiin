@@ -14,7 +14,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	inbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	node "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	archive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"

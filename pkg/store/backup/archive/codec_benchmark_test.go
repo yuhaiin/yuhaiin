@@ -13,7 +13,7 @@ import (
 	"filippo.io/age"
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 // Measures digesting, schema inspection and external-key archive encryption.

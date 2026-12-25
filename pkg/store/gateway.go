@@ -9,7 +9,7 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 )
 

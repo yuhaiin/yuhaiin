@@ -10,9 +10,9 @@ import (
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	nodecontract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 )

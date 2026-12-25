@@ -19,7 +19,7 @@ on:
       - 'pkg/contract/**'
       - 'pkg/utils/lockfile/**'
       - 'pkg/store/**'
-      - 'pkg/storage/**'
+      - 'pkg/db/**'
       - 'pkg/update/**'
       - 'cmd/yuhaiin/**'
       - 'scripts/build/release.sh'

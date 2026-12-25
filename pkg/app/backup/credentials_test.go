@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	testfixture "github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/testfixture"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {

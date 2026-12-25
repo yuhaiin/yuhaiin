@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func PruneRecovery(ctx context.Context, path string, includeHistory bool) error {

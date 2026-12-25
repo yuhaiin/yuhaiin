@@ -15,8 +15,8 @@ import (
 	"strings"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/update"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 

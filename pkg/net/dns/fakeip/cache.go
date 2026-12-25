@@ -1,7 +1,7 @@
 package fakeip
 
 import (
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"net/netip"
 	"strings"
 	"sync"

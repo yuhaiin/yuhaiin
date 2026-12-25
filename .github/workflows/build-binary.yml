@@ -95,7 +95,7 @@ jobs:
           # Compilation/link qualification only: Linux cannot execute BSD binaries.
           for package in sqlite fakeip migrate; do
             case "$package" in
-              sqlite) source=./pkg/storage/sqlite ;;
+              sqlite) source=./pkg/db/sqlite ;;
               fakeip) source=./pkg/net/dns/fakeip ;;
               migrate) source=./pkg/migrate ;;
             esac

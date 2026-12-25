@@ -28,6 +28,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
@@ -36,7 +37,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/localwrap"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	updatemaintenance "github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )

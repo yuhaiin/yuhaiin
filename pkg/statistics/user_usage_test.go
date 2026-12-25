@@ -14,11 +14,11 @@ import (
 	accesscontract "github.com/Asutorufa/yuhaiin/pkg/contract/access"
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	usage "github.com/Asutorufa/yuhaiin/pkg/contract/usage"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 type usageTestCounter struct{ upload, download atomic.Uint64 }

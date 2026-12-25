@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type quotaStore struct{ db *sqldb.DB }

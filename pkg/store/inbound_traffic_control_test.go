@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 func TestTrafficControlPersistenceAndValidation(t *testing.T) {

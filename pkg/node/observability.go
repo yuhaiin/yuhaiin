@@ -15,9 +15,9 @@ import (
 	"unsafe"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 const nodeMetricsInterval = 5 * time.Second

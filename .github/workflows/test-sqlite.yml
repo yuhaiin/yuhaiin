@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'pkg/storage/**'
+      - 'pkg/db/**'
       - 'internal/sqliteabi/**'
       - 'internal/sqlitetest/**'
       - 'pkg/store/**'
@@ -27,7 +27,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'pkg/storage/**'
+      - 'pkg/db/**'
       - 'internal/sqliteabi/**'
       - 'internal/sqlitetest/**'
       - 'pkg/store/**'
@@ -96,13 +96,13 @@ jobs:
           flags=()
           if [[ "$SQLITE_FLAGS" == '-race' ]]; then flags+=(-race); fi
           if [[ "$CC" == musl-gcc ]]; then flags+=('-ldflags=-linkmode external -extldflags -static'); fi
-          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/storage/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/app/backup/... ./pkg/management/auth             ./pkg/security/configchange ./pkg/update/maintenance
+          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/app/backup/... ./pkg/management/auth             ./pkg/security/configchange ./pkg/update/maintenance
       - name: Verify static test binary has no loader or SQLite dependency
         if: matrix.backend == 'cgo-static'
         run: |
-          go test -c -tags=sqlite_cgo -ldflags='-linkmode external -extldflags -static'             -o "$RUNNER_TEMP/sqlite-static.test" ./pkg/storage/sqlite
+          go test -c -tags=sqlite_cgo -ldflags='-linkmode external -extldflags -static'             -o "$RUNNER_TEMP/sqlite-static.test" ./pkg/db/sqlite
           if readelf -l "$RUNNER_TEMP/sqlite-static.test" | grep 'INTERP'; then exit 1; fi
-          (cd pkg/storage/sqlite && "$RUNNER_TEMP/sqlite-static.test" -test.run=TestLegacyDriverDatabases)
+          (cd pkg/db/sqlite && "$RUNNER_TEMP/sqlite-static.test" -test.run=TestLegacyDriverDatabases)
 
   native-platforms:
     strategy:
@@ -130,7 +130,7 @@ jobs:
             TMPDIR=$(cd "$TMPDIR" && pwd -P)
             export TMPDIR
           fi
-          packages=(./pkg/storage/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
+          packages=(./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
             ./pkg/statistics ./pkg/migrate ./pkg/security/configchange ./pkg/update/maintenance)
           if [[ "$RUNNER_OS" != Windows ]]; then
             packages+=(./pkg/node ./pkg/app/backup/...)
@@ -169,7 +169,7 @@ jobs:
           TARGET_OS: ${{ matrix.os }}
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          packages=(./pkg/storage/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
+          packages=(./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
             ./pkg/statistics ./pkg/migrate ./pkg/security/configchange
             ./pkg/update/maintenance ./pkg/node)
           if [[ "$TARGET_OS" == darwin ]]; then
@@ -207,7 +207,7 @@ jobs:
           compiler=$(bash scripts/build/install-musl-toolchain.sh mipsle)
           export GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=1 CC="$compiler"
           for package in sqlite fakeip; do
-            path=./pkg/storage/sqlite
+            path=./pkg/db/sqlite
             if [[ "$package" == fakeip ]]; then path=./pkg/net/dns/fakeip; fi
             go test -c -ldflags='-linkmode external -extldflags -static' -o "$RUNNER_TEMP/$package.test" "$path"
             if readelf -l "$RUNNER_TEMP/$package.test" | grep 'INTERP'; then exit 1; fi

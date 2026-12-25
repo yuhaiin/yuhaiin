@@ -322,7 +322,7 @@ compression/redirect rejection, time/byte truncation, and durable daily budgets.
 Run:
 
 ```sh
-go test -race ./pkg/node ./pkg/store ./pkg/net/latency ./pkg/httpapi ./pkg/storage/sqlite
+go test -race ./pkg/node ./pkg/store ./pkg/net/latency ./pkg/httpapi ./pkg/db/sqlite
 go test ./pkg/node -run '^$' -bench BenchmarkSelector -benchmem -benchtime=300ms -count=2
 ```
 

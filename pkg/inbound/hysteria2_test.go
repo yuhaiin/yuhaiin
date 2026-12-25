@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 

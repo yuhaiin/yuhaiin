@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 // These tables are owned runtime state or private deployment identity, not

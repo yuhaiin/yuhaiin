@@ -13,10 +13,10 @@ import (
 	"testing"
 	"testing/fstest"
 
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/frontend"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 func TestApplicationManagementGateCoversActualRoutes(t *testing.T) {

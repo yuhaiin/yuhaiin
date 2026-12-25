@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
 func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {

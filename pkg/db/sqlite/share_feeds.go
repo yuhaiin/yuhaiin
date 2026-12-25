@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite/configbackup"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite/configbackup"
 )
 
 // shareFeedsMigration replaces publishes with share feeds. A share feed is

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 // This fixture measures snapshot and sanitization, not network upload or large

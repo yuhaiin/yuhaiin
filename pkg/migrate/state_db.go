@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 // StateDB owns the application SQLite handle. Schema migrations are managed by

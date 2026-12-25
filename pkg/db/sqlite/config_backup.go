@@ -14,7 +14,7 @@ import (
 	"time"
 
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite/configbackup"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite/configbackup"
 )
 
 const MaxConfigBackupBytes = 32 << 20

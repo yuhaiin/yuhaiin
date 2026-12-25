@@ -56,7 +56,7 @@ def main():
         # Build real future-schema executables and their matching descriptors.
         # Go overlays keep fault injection out of all production source files.
         fixtures = []
-        migration_path = root / 'pkg/storage/sqlite/migrations.go'
+        migration_path = root / 'pkg/db/sqlite/migrations.go'
         migrated = migration_path.read_text().rsplit('\n}', 1)[0] + (
             '\n{Version: ' + str(next_schema) + ', Name: "protected_update_drill", '
             'Statements: []string{`INSERT INTO metadata(key,value) '

@@ -8,7 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"slices"
 	"strings"
 	"sync/atomic"

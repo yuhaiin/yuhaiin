@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 
 	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/migrate"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 

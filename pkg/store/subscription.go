@@ -10,8 +10,8 @@ import (
 	"time"
 
 	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type SubscriptionStore struct {
