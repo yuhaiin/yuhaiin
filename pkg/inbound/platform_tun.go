@@ -12,10 +12,10 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/platformvpn"
 )
 
-// contractReconfigurer is implemented by servers that can apply a changed
+// inboundReconfigurer is implemented by servers that can apply a changed
 // inbound configuration without being closed and recreated.
-type contractReconfigurer interface {
-	ReconfigureContract(contract.Inbound) (handled bool, err error)
+type inboundReconfigurer interface {
+	ReconfigureInbound(contract.Inbound) (handled bool, err error)
 }
 
 // platformTunManager and platformTunOpen are replaced in tests.
@@ -77,7 +77,7 @@ func (p *platformTunAccepter) setRoutes(routes []netip.Prefix, managed bool) err
 	return p.SetRoutes(routesCopy, managed)
 }
 
-func (p *platformTunAccepter) ReconfigureContract(req contract.Inbound) (bool, error) {
+func (p *platformTunAccepter) ReconfigureInbound(req contract.Inbound) (bool, error) {
 	if req.ID != p.id || req.Protocol.Type != contract.ProtocolTun || req.Protocol.Tun == nil ||
 		!platformvpn.IsDevice(req.Protocol.Tun.Name) || p.Generation() == 0 {
 		// Revoked or failed interfaces are recreated from scratch.

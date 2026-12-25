@@ -37,7 +37,7 @@ func (s *Store) auditExport(ctx context.Context, actor Principal, q AuditQuery) 
 	if err != nil {
 		return AuditPage{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return AuditPage{}, err
 	}

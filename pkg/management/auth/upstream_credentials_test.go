@@ -2,12 +2,14 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/credential"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 func TestUpstreamSecretsAreIndependentAndRedacted(t *testing.T) {
@@ -83,7 +85,7 @@ func TestProxyCredentialSelfServiceCannotManageOtherOwners(t *testing.T) {
 	}
 }
 
-// Holding the only SQLite connection proves new outbound credential resolution
+// Holding every SQLite connection proves new outbound credential resolution
 // uses the immutable snapshot, rather than timing an accidentally fast query.
 func TestUpstreamLookupNoSQLAndRotationInvalidation(t *testing.T) {
 	s := testStore(t)
@@ -94,11 +96,7 @@ func TestUpstreamLookupNoSQLAndRotationInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.db.SetMaxOpenConns(1)
-	conn, err := s.db.Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := reserveDatabase(t, s.db)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	for range 1000 {
@@ -107,9 +105,7 @@ func TestUpstreamLookupNoSQLAndRotationInvalidation(t *testing.T) {
 			t.Fatal("lookup accessed SQL or lost snapshot", rev, err)
 		}
 	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
+	release()
 	request.Password = "new-secret"
 	u.Changed = func(id string) {
 		value, revision, err := u.Lookup(t.Context(), id)
@@ -127,4 +123,29 @@ func TestUpstreamLookupNoSQLAndRotationInvalidation(t *testing.T) {
 	if u.cache.Load() != nil {
 		t.Fatal("closed runtime retained secret snapshot")
 	}
+}
+
+// reserveDatabase occupies every write and read connection until the returned
+// function runs, so any database access on the tested path blocks.
+func reserveDatabase(t *testing.T, db *sqldb.DB) (release func()) {
+	t.Helper()
+	if db.Read() == db.Write() {
+		t.Fatal("expected separate read and write pools")
+	}
+	var conns []*sql.Conn
+	release = func() {
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}
+	for _, pool := range []*sql.DB{db.Write(), db.Read()} {
+		pool.SetMaxOpenConns(1)
+		conn, err := pool.Conn(t.Context())
+		if err != nil {
+			release()
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	return release
 }

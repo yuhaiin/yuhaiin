@@ -28,7 +28,7 @@ func (s *ResolverConfigStore) ListHostEntries(ctx context.Context, page, pageSiz
 		where = " WHERE instr(lower(host), ?) > 0 OR instr(lower(target), ?) > 0"
 		args = append(args, query, query)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -66,7 +66,7 @@ func (s *ResolverConfigStore) HostEntry(ctx context.Context, host string) (contr
 		return contractresolver.HostEntry{}, errors.New("resolver config store database is nil")
 	}
 	item := contractresolver.HostEntry{Host: host}
-	err := s.db.QueryRowContext(ctx, "SELECT target FROM dns_hosts WHERE host = ?", host).Scan(&item.Target)
+	err := s.db.Read().QueryRowContext(ctx, "SELECT target FROM dns_hosts WHERE host = ?", host).Scan(&item.Target)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, fmt.Errorf("%w: host %s", ErrNotFound, host)
 	}
@@ -83,9 +83,9 @@ func (s *ResolverConfigStore) SaveHostEntry(ctx context.Context, item contractre
 	var result sql.Result
 	var err error
 	if create {
-		result, err = s.db.ExecContext(ctx, "INSERT INTO dns_hosts(host, target) VALUES (?, ?) ON CONFLICT(host) DO NOTHING", item.Host, item.Target)
+		result, err = s.db.Write().ExecContext(ctx, "INSERT INTO dns_hosts(host, target) VALUES (?, ?) ON CONFLICT(host) DO NOTHING", item.Host, item.Target)
 	} else {
-		result, err = s.db.ExecContext(ctx, "UPDATE dns_hosts SET target = ? WHERE host = ?", item.Target, item.Host)
+		result, err = s.db.Write().ExecContext(ctx, "UPDATE dns_hosts SET target = ? WHERE host = ?", item.Target, item.Host)
 	}
 	if err != nil {
 		return item, err
@@ -107,7 +107,7 @@ func (s *ResolverConfigStore) DeleteHostEntry(ctx context.Context, host string) 
 	if s == nil || s.db == nil {
 		return errors.New("resolver config store database is nil")
 	}
-	result, err := s.db.ExecContext(ctx, "DELETE FROM dns_hosts WHERE host = ?", host)
+	result, err := s.db.Write().ExecContext(ctx, "DELETE FROM dns_hosts WHERE host = ?", host)
 	if err != nil {
 		return err
 	}

@@ -16,14 +16,14 @@ func TestInspectBackupSnapshotWALAndSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('wal_fixture','committed in WAL')"); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('wal_fixture','committed in WAL')"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := InspectBackupSnapshot(t.Context(), source, "configuration"); err == nil {
 		t.Fatal("live WAL main file accepted as standalone backup")
 	}
 	snapshot := filepath.Join(directory, "snapshot.db")
-	if _, err := store.DB().ExecContext(t.Context(), "VACUUM INTO ?", snapshot); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), "VACUUM INTO ?", snapshot); err != nil {
 		t.Fatal(err)
 	}
 	version, err := InspectBackupSnapshot(t.Context(), snapshot, "configuration")
@@ -35,7 +35,7 @@ func TestInspectBackupSnapshotWALAndSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	var value string
-	if err := opened.DB().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='wal_fixture'").Scan(&value); err != nil || value != "committed in WAL" {
+	if err := opened.DB().Read().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='wal_fixture'").Scan(&value); err != nil || value != "committed in WAL" {
 		t.Fatal("snapshot lost committed WAL content")
 	}
 	if err := opened.Close(); err != nil {
@@ -74,7 +74,7 @@ func TestInspectBackupSnapshotDoesNotMigrateUnknownFutureOrIncompleteSchema(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.DB().ExecContext(t.Context(), change); err != nil {
+			if _, err := db.DB().Write().ExecContext(t.Context(), change); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.Close(); err != nil {

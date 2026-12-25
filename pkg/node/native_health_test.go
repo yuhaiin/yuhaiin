@@ -64,7 +64,7 @@ func TestBackgroundNodeFactoryCannotStartExpiredCachedVPN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.getContractDialer(netapi.WithBackgroundProbe(t.Context()), n.ID, n, epoch); !errors.Is(err, netapi.ErrBackgroundProbeUnavailable) {
+	if _, err := r.getDialer(netapi.WithBackgroundProbe(t.Context()), n.ID, n, epoch); !errors.Is(err, netapi.ErrBackgroundProbeUnavailable) {
 		t.Fatal(err)
 	}
 	if _, ok := r.proxies.store.Load(n.ID); ok {
@@ -122,7 +122,7 @@ func TestBackgroundProbeCannotAuthenticateThroughCachedSet(t *testing.T) {
 	if _, err := r.Save(t.Context(), n); err != nil {
 		t.Fatal(err)
 	}
-	set, err := NewContractSet([]string{n.ID}, "round_robin", r)
+	set, err := NewSet([]string{n.ID}, "round_robin", r)
 	if err != nil {
 		t.Fatal(err)
 	}

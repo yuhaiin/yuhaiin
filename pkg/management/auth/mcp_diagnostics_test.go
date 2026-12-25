@@ -83,13 +83,13 @@ type diagnosticsFixture struct {
 
 func newDiagnosticsFixture(t *testing.T) *diagnosticsFixture {
 	f := &diagnosticsFixture{logs: &fakeLogTools{}, profiler: &fakeProfiler{}, connections: &fakeConnections{}}
-	f.mcpTest = newMCPTestWith(t, httpapi.V2Services{Tools: f.logs, Profiler: f.profiler, Connections: f.connections})
+	f.mcpTest = newMCPTestWith(t, httpapi.Services{Tools: f.logs, Profiler: f.profiler, Connections: f.connections})
 	return f
 }
 
 func (f *diagnosticsFixture) retrievals() int {
 	var n int
-	if err := f.runtime.store.db.QueryRowContext(f.t.Context(), `SELECT count(*) FROM management_security_events WHERE event='secret.retrieval_authorized' AND subject_id='logs.recent'`).Scan(&n); err != nil {
+	if err := f.runtime.store.db.Read().QueryRowContext(f.t.Context(), `SELECT count(*) FROM management_security_events WHERE event='secret.retrieval_authorized' AND subject_id='logs.recent'`).Scan(&n); err != nil {
 		f.t.Fatal(err)
 	}
 	return n

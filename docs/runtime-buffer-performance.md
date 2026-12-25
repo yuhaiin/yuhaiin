@@ -68,13 +68,13 @@ cleanup are excluded from benchmark timing; use fixed iteration counts.
 Commands:
 
 ```sh
-go test ./pkg/statistics ./pkg/net/sniff ./pkg/net/proxy/http2/v2 ./pkg/metrics \
+go test ./pkg/statistics ./pkg/net/sniff ./pkg/net/proxy/http2 ./pkg/metrics \
   -run '^$' \
   -bench '^(BenchmarkCountedPipeRelay|BenchmarkSniffStream|BenchmarkTunnelRoundTrip|BenchmarkObserveLatency)$' \
   -benchmem -benchtime=1s -count=6
 go test ./pkg/statistics -run '^$' -bench '^BenchmarkCountedIdleRelays$' -benchtime=5x -count=6
 go test ./pkg/net/sniff -run '^$' -bench '^BenchmarkSniffIdleConnections$' -benchtime=10x -count=6
-go test ./pkg/net/proxy/http2/v2 -run '^$' -bench '^BenchmarkIdleTunnels$' -benchtime=3x -count=6
+go test ./pkg/net/proxy/http2 -run '^$' -bench '^BenchmarkIdleTunnels$' -benchtime=3x -count=6
 benchstat before.txt after.txt
 ```
 

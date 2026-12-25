@@ -2,7 +2,6 @@ package statistics
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -13,11 +12,11 @@ import (
 	"time"
 
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
-	"github.com/Asutorufa/yuhaiin/pkg/control"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/id"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/slice"
@@ -28,7 +27,7 @@ type Connections struct {
 	netapi.Proxy
 
 	infoStore InfoCache
-	sqliteDB  *sql.DB
+	sqliteDB  *sqldb.DB
 	sqlite    *storagesqlite.Store
 
 	Cache     *TotalCache
@@ -84,7 +83,7 @@ func NewSQLiteConnStore(path string, dialer netapi.Proxy) *Connections {
 		log.Warn("open sqlite connection store failed", "err", err)
 	}
 
-	var db *sql.DB
+	var db *sqldb.DB
 	if store != nil {
 		db = store.DB()
 	}
@@ -128,7 +127,7 @@ func (c *Connections) allInfos() []contractconnection.Connection {
 	})
 }
 
-func (c *Connections) Notify(s control.ServerStream[contractconnection.Event]) error {
+func (c *Connections) Notify(s eventStream) error {
 	// Subscribe before taking the snapshot so connection events during the
 	// query are queued, including when this is the first subscriber.
 	id, done := c.notify.register(s)

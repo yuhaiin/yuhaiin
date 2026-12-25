@@ -41,7 +41,7 @@ func (r *ResourcePolicies) Report(ctx context.Context, owner, credentialID strin
 		}
 	}
 	profile, limits := policy.Profile, policy.Limits
-	rows, err := r.store.db.QueryContext(ctx, `SELECT g.id,g.name FROM traffic_group_members m JOIN traffic_groups g ON g.id=m.group_id WHERE m.user_id=? AND g.deleted=0 ORDER BY g.id`, owner)
+	rows, err := r.store.db.Read().QueryContext(ctx, `SELECT g.id,g.name FROM traffic_group_members m JOIN traffic_groups g ON g.id=m.group_id WHERE m.user_id=? AND g.deleted=0 ORDER BY g.id`, owner)
 	if err != nil {
 		return report, err
 	}

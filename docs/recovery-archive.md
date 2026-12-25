@@ -22,7 +22,7 @@ Backup and recovery code is grouped by responsibility:
 | `pkg/store/backup/archive` | Streaming encryption, archive framing and authenticated inventory validation. |
 | `pkg/app/backup` | Online scheduling, transfer leases, retention and managed operations. |
 | `pkg/app/backup/recovery` | Offline inventory, snapshot collection, restore planning, activation and startup rollback. |
-| `cmd/yuhaiin/internal/recovery` | CLI parsing and maintenance entry points. |
+| `cmd/yuhaiin/internal/recoverycmd` | CLI parsing and maintenance entry points. |
 | `cmd/yuhaiin/internal/servicehost` | Installed service lifecycle adapters shared by recovery and updates. |
 | `cmd/yuhaiin/internal/startuphealth` | Runtime input recording and local listener readiness checks. |
 
@@ -477,9 +477,9 @@ production capacity.
 Reproduce the Linux RSS test without external Python dependencies:
 
 ```sh
-go build -o /tmp/yuhaiin-recovery-fixture ./scripts/benchmarks/recovery
+go build -o /tmp/yuhaiin-recovery-fixture ./scripts/bench/recovery
 go build -o /tmp/yuhaiin-recovery ./cmd/yuhaiin
-python3 scripts/benchmarks/recovery/memory.py \
+python3 scripts/bench/recovery/memory.py \
   --binary /tmp/yuhaiin-recovery --fixture-binary /tmp/yuhaiin-recovery-fixture
 ```
 

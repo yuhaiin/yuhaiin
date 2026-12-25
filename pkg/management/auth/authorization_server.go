@@ -104,7 +104,7 @@ func readOAuthServerSettings(ctx context.Context, q queryer) (OAuthServerSetting
 
 // Settings returns the current Authorization Server configuration.
 func (a *AuthorizationServer) Settings(ctx context.Context) (OAuthServerSettings, error) {
-	return readOAuthServerSettings(ctx, a.store.db)
+	return readOAuthServerSettings(ctx, a.store.db.Read())
 }
 
 // SaveSettings validates and stores the configuration. Disabling the server,
@@ -134,7 +134,7 @@ func (a *AuthorizationServer) SaveSettings(ctx context.Context, actor Principal,
 	if err != nil {
 		return OAuthServerSettings{}, err
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return OAuthServerSettings{}, err
 	}
@@ -223,7 +223,7 @@ func scanClient(row scanner) (OAuthClient, error) {
 
 // Clients lists every registered client.
 func (a *AuthorizationServer) Clients(ctx context.Context) ([]OAuthClient, error) {
-	rows, err := a.store.db.QueryContext(ctx, `SELECT `+clientColumns+` FROM management_oauth_clients c ORDER BY c.created_at,c.id`)
+	rows, err := a.store.db.Read().QueryContext(ctx, `SELECT `+clientColumns+` FROM management_oauth_clients c ORDER BY c.created_at,c.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +347,7 @@ func (a *AuthorizationServer) registerClient(ctx context.Context, actor string, 
 	if c.Type == "confidential" {
 		secret = oauth.NewSecret(oauth.ClientSecretPrefix)
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedOAuthClient{}, err
 	}
@@ -389,7 +389,7 @@ func (a *AuthorizationServer) registerClient(ctx context.Context, actor string, 
 // validation joins the client row; re-enabling restores nothing that was
 // revoked in the meantime.
 func (a *AuthorizationServer) UpdateClient(ctx context.Context, actor Principal, id string, request OAuthClientRequest) (OAuthClient, error) {
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return OAuthClient{}, err
 	}
@@ -434,12 +434,12 @@ func (a *AuthorizationServer) UpdateClient(ctx context.Context, actor Principal,
 	if err := tx.Commit(); err != nil {
 		return OAuthClient{}, err
 	}
-	return a.client(ctx, a.store.db, id)
+	return a.client(ctx, a.store.db.Read(), id)
 }
 
 // DeleteClient removes a client and, by cascade, all of its grants and tokens.
 func (a *AuthorizationServer) DeleteClient(ctx context.Context, actor Principal, id string) error {
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -483,7 +483,7 @@ func (a *AuthorizationServer) Grants(ctx context.Context, owner string) ([]OAuth
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.store.db.QueryContext(ctx, `SELECT g.id,g.client_id,c.name,c.client_type,c.registration,g.user_id,u.login,g.resource,g.scopes,g.created_at,g.expires_at,g.last_used_at,g.revoked,g.revoked_reason,
+	rows, err := a.store.db.Read().QueryContext(ctx, `SELECT g.id,g.client_id,c.name,c.client_type,c.registration,g.user_id,u.login,g.resource,g.scopes,g.created_at,g.expires_at,g.last_used_at,g.revoked,g.revoked_reason,
 		(SELECT count(*) FROM management_credentials k WHERE k.grant_id=g.id AND k.revoked=0 AND k.expires_at>unixepoch())
 		FROM management_oauth_grants g JOIN management_oauth_clients c ON c.id=g.client_id JOIN management_users u ON u.id=g.user_id
 		WHERE (?='' OR g.user_id=?) ORDER BY g.created_at DESC,g.id LIMIT 1000`, owner, owner)
@@ -514,7 +514,7 @@ func (a *AuthorizationServer) Grants(ctx context.Context, owner string) ([]OAuth
 // RevokeGrant revokes a grant and every token it issued. Users revoke their own
 // grants; revoking another user's grant requires security:write.
 func (a *AuthorizationServer) RevokeGrant(ctx context.Context, actor Principal, id string) error {
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -656,13 +656,13 @@ type OAuthToken struct {
 // Tokens lists the credentials of one grant.
 func (a *AuthorizationServer) Tokens(ctx context.Context, actor Principal, grant string) ([]OAuthToken, error) {
 	var owner string
-	if err := a.store.db.QueryRowContext(ctx, `SELECT user_id FROM management_oauth_grants WHERE id=?`, grant).Scan(&owner); err != nil {
+	if err := a.store.db.Read().QueryRowContext(ctx, `SELECT user_id FROM management_oauth_grants WHERE id=?`, grant).Scan(&owner); err != nil {
 		return nil, err
 	}
 	if owner != actor.UserID && !actor.Allows(SecurityRead) {
 		return nil, ErrForbidden
 	}
-	rows, err := a.store.db.QueryContext(ctx, `SELECT id,grant_id,kind,prefix,scopes,created_at,expires_at,last_seen,revoked FROM management_credentials WHERE grant_id=? ORDER BY created_at DESC,id LIMIT 200`, grant)
+	rows, err := a.store.db.Read().QueryContext(ctx, `SELECT id,grant_id,kind,prefix,scopes,created_at,expires_at,last_seen,revoked FROM management_credentials WHERE grant_id=? ORDER BY created_at DESC,id LIMIT 200`, grant)
 	if err != nil {
 		return nil, err
 	}
@@ -698,7 +698,7 @@ func (a *AuthorizationServer) Authenticate(ctx context.Context, token string, re
 	if err != nil || !settings.resourceEnabled(resource.ID) {
 		return Principal{}, ErrUnauthorized
 	}
-	tx, err := a.store.db.BeginTx(ctx, nil)
+	tx, err := a.store.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return Principal{}, ErrUnauthorized
 	}
@@ -768,8 +768,8 @@ func (a *AuthorizationServer) Authenticate(ctx context.Context, token string, re
 	}
 	p.Permissions = oauth.Intersect(granted, effective, resource.Scopes, allowedScopes)
 	if lastSeen < now-60 {
-		_, _ = a.store.db.ExecContext(ctx, `UPDATE management_credentials SET last_seen=? WHERE id=? AND last_seen<?`, now, p.CredentialID, now-60)
-		_, _ = a.store.db.ExecContext(ctx, `UPDATE management_oauth_grants SET last_used_at=? WHERE id=? AND last_used_at<?`, now, p.GrantID, now-60)
+		_, _ = a.store.db.Write().ExecContext(ctx, `UPDATE management_credentials SET last_seen=? WHERE id=? AND last_seen<?`, now, p.CredentialID, now-60)
+		_, _ = a.store.db.Write().ExecContext(ctx, `UPDATE management_oauth_grants SET last_used_at=? WHERE id=? AND last_used_at<?`, now, p.GrantID, now-60)
 	}
 	return p, nil
 }

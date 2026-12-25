@@ -2,19 +2,19 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
 func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 	for _, test := range []struct {
 		name, insert, valid, invalid string
-		list                         func(context.Context, *sql.DB) ([]string, error)
+		list                         func(context.Context, *sqldb.DB) ([]string, error)
 	}{
 		{
 			name: "inbounds",
@@ -22,7 +22,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 				VALUES (?, ?, 1, 'empty', 'none', '[]', 1, ?)`,
 			valid:   `{"id":%q,"name":%q,"network":{"type":"empty","empty":{}},"protocol":{"type":"none","none":{}}}`,
 			invalid: `{"id":"m-invalid","network":{"type":"empty","empty":{}},"protocol":{"type":"reverse_http"}}`,
-			list: func(ctx context.Context, db *sql.DB) ([]string, error) {
+			list: func(ctx context.Context, db *sqldb.DB) ([]string, error) {
 				items, err := NewInboundStore(db).List(ctx)
 				ids := []string{}
 				for _, item := range items {
@@ -37,7 +37,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 				VALUES (?, ?, 'manual', 'manual', 1, '[]', 1, ?)`,
 			valid:   `{"id":%q,"name":%q,"group":"manual","origin":"manual","enabled":true,"chain":[{"type":"direct","direct":{}}]}`,
 			invalid: `{"id":"m-invalid","name":"invalid","origin":"manual","chain":[{"type":"http_termination"}]}`,
-			list: func(ctx context.Context, db *sql.DB) ([]string, error) {
+			list: func(ctx context.Context, db *sqldb.DB) ([]string, error) {
 				items, err := NewNodeStore(db).List(ctx)
 				ids := []string{}
 				for _, item := range items {
@@ -52,7 +52,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 				VALUES (?, ?, 'manual', 'manual', 1, '[]', 1, ?)`,
 			valid:   `{"id":%q,"name":%q,"group":"manual","origin":"manual","enabled":true,"chain":[{"type":"direct","direct":{}}]}`,
 			invalid: `{"id":"m-invalid","name":"invalid","origin":"manual","chain":[{"type":"http_termination"}]}`,
-			list: func(ctx context.Context, db *sql.DB) ([]string, error) {
+			list: func(ctx context.Context, db *sqldb.DB) ([]string, error) {
 				items, total, err := NewNodeStore(db).ListPage(ctx, "manual", "", false, 1, 100)
 				if err == nil && total != 3 {
 					return nil, fmt.Errorf("persisted row count = %d, want 3", total)
@@ -69,7 +69,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 			insert:  `INSERT INTO resolvers_v2(id,resolver_type,host,updated_at,data_json) VALUES (?, 'udp', ?, 1, ?)`,
 			valid:   `{"id":%q,"name":%q,"type":"udp","host":"127.0.0.1:53"}`,
 			invalid: `{"id":"m-invalid","type":"unsupported","host":"127.0.0.1:53"}`,
-			list: func(ctx context.Context, db *sql.DB) ([]string, error) {
+			list: func(ctx context.Context, db *sqldb.DB) ([]string, error) {
 				items, err := NewResolverStore(db).List(ctx)
 				ids := []string{}
 				for _, item := range items {
@@ -83,7 +83,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 			insert:  `INSERT INTO subscriptions(name,updated_at,data_json) VALUES (?, ?, ?)`,
 			valid:   `{"name":%q,"url":%q,"type":"reserve"}`,
 			invalid: `{"name":"m-invalid","url":""}`,
-			list: func(ctx context.Context, db *sql.DB) ([]string, error) {
+			list: func(ctx context.Context, db *sqldb.DB) ([]string, error) {
 				items, err := NewSubscriptionStore(db).ListLinks(ctx)
 				ids := []string{}
 				for _, item := range items.Items {
@@ -97,7 +97,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 			insert:  `INSERT INTO share_feeds(id,updated_at,data_json) VALUES (?, ?, ?)`,
 			valid:   `{"name":%q,"baseUrl":%q,"entries":[]}`,
 			invalid: `{"name":42}`,
-			list: func(ctx context.Context, db *sql.DB) ([]string, error) {
+			list: func(ctx context.Context, db *sqldb.DB) ([]string, error) {
 				items, err := NewSubscriptionStore(db).ListShareFeeds(ctx)
 				ids := []string{}
 				for _, item := range items.Items {
@@ -123,7 +123,7 @@ func TestIndependentConfigListsSkipInvalidStoredRecords(t *testing.T) {
 				if test.name == "subscriptions" || test.name == "share_feeds" {
 					second = 1
 				}
-				if _, err := db.DB().ExecContext(ctx, test.insert, id, second, data); err != nil {
+				if _, err := db.DB().Write().ExecContext(ctx, test.insert, id, second, data); err != nil {
 					t.Fatal(err)
 				}
 			}

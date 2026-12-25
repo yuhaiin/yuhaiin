@@ -36,7 +36,7 @@ func TestReferencedCredentialRefreshesCachedProxyAndFailsClosed(t *testing.T) {
 	if !ok {
 		t.Fatal("missing proxy")
 	}
-	if before.ContractConfig.Chain[0].HTTP.Password != "" {
+	if before.Config.Chain[0].HTTP.Password != "" {
 		t.Fatal("cache exposed resolved secret as config")
 	}
 	resolver.revision++

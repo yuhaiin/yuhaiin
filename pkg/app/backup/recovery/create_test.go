@@ -13,6 +13,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/backupfs"
 	testfixture "github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/testfixture"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -170,7 +171,7 @@ func TestFullRecoveryCreatesCoherentOwnedEncryptedSet(t *testing.T) {
 	if err := state.QueryRowContext(t.Context(), "SELECT value_int FROM statistics_kv WHERE key='total_upload'").Scan(&count); err != nil || count != 42 {
 		t.Fatal("full backup dropped cumulative counters")
 	}
-	cert, private, _, err := store.NewGatewayStore(state).LoadCA(t.Context())
+	cert, private, _, err := store.NewGatewayStore(sqldb.Single(state)).LoadCA(t.Context())
 	if err != nil || !bytes.Equal(cert, []byte("fixture-gateway-ca")) || !bytes.Equal(private, []byte("fixture-private-gateway-key")) {
 		t.Fatal("full backup lost Gateway CA")
 	}
@@ -314,9 +315,9 @@ func TestFullRecoveryRefusesIncompleteInventoryAndUnsafeWebRoot(t *testing.T) {
 				}
 				switch fault {
 				case "invalid-node":
-					_, err = db.DB().ExecContext(t.Context(), "UPDATE nodes_v2 SET data_json='{}' WHERE id='tls'")
+					_, err = db.DB().Write().ExecContext(t.Context(), "UPDATE nodes_v2 SET data_json='{}' WHERE id='tls'")
 				case "invalid-inbound":
-					_, err = db.DB().ExecContext(t.Context(), "INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,data_json,updated_at) VALUES('broken','Broken',0,'tcp','http','[]','{}',1)")
+					_, err = db.DB().Write().ExecContext(t.Context(), "INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,data_json,updated_at) VALUES('broken','Broken',0,'tcp','http','[]','{}',1)")
 				case "whole-data-web-root":
 					err = backupstore.New(db.DB()).RecordRecoveryRuntime(t.Context(), contractrecovery.Runtime{ManagementTLS: "disabled", WorkingDirectory: directory, ExternalWebDirectory: directory})
 				}

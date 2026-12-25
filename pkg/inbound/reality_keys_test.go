@@ -8,7 +8,7 @@ import (
 
 func TestFillContractReality(t *testing.T) {
 	created := new(contract.RealityTransport)
-	if err := fillContractReality(created); err != nil {
+	if err := fillReality(created); err != nil {
 		t.Fatal(err)
 	}
 	if created.PrivateKey == "" || created.PublicKey == "" || created.MLDSA65Seed == "" || created.MLDSA65Verify == "" {
@@ -16,7 +16,7 @@ func TestFillContractReality(t *testing.T) {
 	}
 	saved := *created
 	saved.MLDSA65Verify = "stale"
-	if err := fillContractReality(&saved); err != nil {
+	if err := fillReality(&saved); err != nil {
 		t.Fatal(err)
 	}
 	if saved.PrivateKey != created.PrivateKey || saved.MLDSA65Seed != created.MLDSA65Seed || saved.MLDSA65Verify != created.MLDSA65Verify {
@@ -25,13 +25,13 @@ func TestFillContractReality(t *testing.T) {
 
 	// An inbound that predates the seed is not given one.
 	legacy := &contract.RealityTransport{PrivateKey: created.PrivateKey, PublicKey: created.PublicKey, MLDSA65Verify: "stale"}
-	if err := fillContractReality(legacy); err != nil {
+	if err := fillReality(legacy); err != nil {
 		t.Fatal(err)
 	}
 	if legacy.MLDSA65Seed != "" || legacy.MLDSA65Verify != "" {
 		t.Fatalf("existing inbound changed: %+v", legacy)
 	}
-	if err := fillContractReality(&contract.RealityTransport{PrivateKey: "x", MLDSA65Seed: "bad"}); err == nil {
+	if err := fillReality(&contract.RealityTransport{PrivateKey: "x", MLDSA65Seed: "bad"}); err == nil {
 		t.Fatal("invalid seed accepted")
 	}
 }

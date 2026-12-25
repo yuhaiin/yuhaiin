@@ -9,7 +9,7 @@ import (
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestHostEntryChangesPersistAndActivateTogether(t *testing.T) {
@@ -18,10 +18,10 @@ func TestHostEntryChangesPersistAndActivateTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	raw := plainstore.NewResolverConfigStore(db.DB())
+	raw := store.NewResolverConfigStore(db.DB())
 	hosts := NewHosts(nil, nil)
-	controller := NewContractConfigController(&ResolverCtr{config: raw, hosts: hosts})
-	facade := plainstore.NewResolverConfigRuntimeStore(raw, controller)
+	controller := NewConfigController(&ResolverCtr{config: raw, hosts: hosts})
+	facade := store.NewResolverConfigRuntimeStore(raw, controller)
 	if _, err := facade.SaveHosts(t.Context(), contractresolver.Hosts{Hosts: map[string]string{"existing.example": "192.0.2.1"}}); err != nil {
 		t.Fatal(err)
 	}

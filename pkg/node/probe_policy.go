@@ -71,7 +71,7 @@ func (r *NodeRuntime) probeDialer(ctx context.Context, id string, n contract.Nod
 	if (b == nil && r.requireProbePolicy) || (b != nil && b.Ready != nil && !b.Ready()) {
 		return nil, errProbePolicyUnavailable
 	}
-	p, err := r.getContractDialer(ctx, id, n, epoch)
+	p, err := r.getDialer(ctx, id, n, epoch)
 	if err != nil {
 		return nil, err
 	}

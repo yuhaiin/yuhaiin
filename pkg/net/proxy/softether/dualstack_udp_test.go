@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
 )
 
 func TestIPv6NeighborDiscovery(t *testing.T) {

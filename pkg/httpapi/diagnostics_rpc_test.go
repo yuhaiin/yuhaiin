@@ -17,7 +17,7 @@ func (recentLogTools) RecentLogs(context.Context, contracttools.LogQuery) (contr
 }
 
 func TestRecentLogsEnforcesSecretRetrieval(t *testing.T) {
-	ops := NewOperations(V2Services{Tools: recentLogTools{}})
+	ops := NewOperations(Services{Tools: recentLogTools{}})
 	diagnostics := managementpermission.WithGranted(t.Context(), []managementpermission.Permission{managementpermission.Diagnostics})
 	if permission, ok := ops.Permission("logs.recent"); !ok || permission != managementpermission.Diagnostics {
 		t.Fatal(permission, ok)

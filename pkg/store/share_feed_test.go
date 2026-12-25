@@ -103,7 +103,7 @@ func TestShareFeedLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var orphaned int
-	if err := feeds.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM share_feed_access`).Scan(&orphaned); err != nil || orphaned != 0 {
+	if err := feeds.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM share_feed_access`).Scan(&orphaned); err != nil || orphaned != 0 {
 		t.Fatalf("orphaned access rows = %d, %v", orphaned, err)
 	}
 }
@@ -189,7 +189,7 @@ func TestResolveShareFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A feed restored from a shared export has no token and is unreachable.
-	if _, err := feeds.db.ExecContext(ctx, `INSERT INTO share_feeds(id,updated_at,data_json) VALUES('empty',1,'{"name":"e","enabled":true,"token":""}')`); err != nil {
+	if _, err := feeds.db.Write().ExecContext(ctx, `INSERT INTO share_feeds(id,updated_at,data_json) VALUES('empty',1,'{"name":"e","enabled":true,"token":""}')`); err != nil {
 		t.Fatal(err)
 	}
 	for _, token := range []string{"", "wrong", feed.Token + "x"} {

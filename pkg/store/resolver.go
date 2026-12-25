@@ -11,17 +11,18 @@ import (
 
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type ResolverStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 type ResolverExecer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func NewResolverStore(db *sql.DB) *ResolverStore {
+func NewResolverStore(db *sqldb.DB) *ResolverStore {
 	return &ResolverStore{db: db}
 }
 
@@ -29,7 +30,7 @@ func (s *ResolverStore) List(ctx context.Context) ([]contractresolver.Resolver, 
 	if s == nil || s.db == nil {
 		return nil, errors.New("resolver store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT id, data_json
 		FROM resolvers_v2
 		ORDER BY id
@@ -63,7 +64,7 @@ func (s *ResolverStore) Get(ctx context.Context, id string) (contractresolver.Re
 		return contractresolver.Resolver{}, errors.New("resolver store database is nil")
 	}
 	var dataJSON string
-	err := s.db.QueryRowContext(ctx, `SELECT data_json FROM resolvers_v2 WHERE id = ?`, id).Scan(&dataJSON)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT data_json FROM resolvers_v2 WHERE id = ?`, id).Scan(&dataJSON)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return contractresolver.Resolver{}, fmt.Errorf("%w: resolver %s not found", ErrNotFound, id)
@@ -77,11 +78,11 @@ func (s *ResolverStore) Save(ctx context.Context, resolver contractresolver.Reso
 	if s == nil || s.db == nil {
 		return errors.New("resolver store database is nil")
 	}
-	return SaveResolverContract(ctx, s.db, resolver, updatedAt)
+	return SaveResolver(ctx, s.db.Write(), resolver, updatedAt)
 }
 
-func SaveResolverContract(ctx context.Context, execer ResolverExecer, resolver contractresolver.Resolver, updatedAt int64) error {
-	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveResolverContract(ctx, tx.(ResolverExecer), resolver, updatedAt) }); handled {
+func SaveResolver(ctx context.Context, execer ResolverExecer, resolver contractresolver.Resolver, updatedAt int64) error {
+	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveResolver(ctx, tx.(ResolverExecer), resolver, updatedAt) }); handled {
 		return err
 	}
 	merged, err := mergeProtected(ctx, execer, resolver, `SELECT data_json FROM resolvers_v2 WHERE id=?`, resolver.ID)
@@ -119,7 +120,7 @@ func (s *ResolverStore) Delete(ctx context.Context, id string) error {
 	if s == nil || s.db == nil {
 		return errors.New("resolver store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

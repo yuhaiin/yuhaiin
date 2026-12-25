@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("anyconnect", func(c node.AnyConnect, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
+	register.RegisterProtocol("anyconnect", func(c node.AnyConnect, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
 }
 func NewOutbound(c node.AnyConnect, up netapi.Proxy) (netapi.Proxy, error) {
 	host, port, err := vpnkit.ParseGateway(c.Gateway, 443)

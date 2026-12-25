@@ -26,10 +26,10 @@ func TestResourceMigrationInterruptedAndRestarted(t *testing.T) {
 	}
 	broken := resourceGovernanceMigration
 	broken.Statements = append(slices.Clone(broken.Statements), "INTERRUPTED MIGRATION")
-	if err := applyMigration(t.Context(), old.DB(), broken); err == nil {
+	if err := applyMigration(t.Context(), old.DB().Write(), broken); err == nil {
 		t.Fatal("interrupted migration committed")
 	}
-	if schemaObjectExists(t, old.DB(), "quota_windows") || queryInt(t, old.DB(), `SELECT count(*) FROM migrate`) != int64(trafficAccessMigration.Version) {
+	if schemaObjectExists(t, old.DB().Write(), "quota_windows") || queryInt(t, old.DB().Write(), `SELECT count(*) FROM migrate`) != int64(trafficAccessMigration.Version) {
 		t.Fatal("partial resource schema committed")
 	}
 	if err := old.Close(); err != nil {
@@ -40,7 +40,7 @@ func TestResourceMigrationInterruptedAndRestarted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !schemaObjectExists(t, db.DB(), "quota_windows") || queryInt(t, db.DB(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+		if !schemaObjectExists(t, db.DB().Write(), "quota_windows") || queryInt(t, db.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
 			t.Fatal("resource migration missing or repeated")
 		}
 		if err := db.Close(); err != nil {

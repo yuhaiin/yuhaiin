@@ -18,10 +18,10 @@ func (privateURLBackupStub) Run(context.Context) error {
 }
 
 func TestBackupRPCExplainsPrivateSourceRefusal(t *testing.T) {
-	handlers := newV2Handlers(V2Services{Backup: privateURLBackupStub{}})
+	handlers := newHandlerSet(Services{Backup: privateURLBackupStub{}})
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/backup.run", strings.NewReader("{}"))
-	if err := handlers.values[v2BackupRun](w, r); err != nil {
+	if err := handlers.values[endpointBackupRun](w, r); err != nil {
 		t.Fatal(err)
 	}
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "private_configuration_url") || !strings.Contains(w.Body.String(), "encrypted full recovery backup") {

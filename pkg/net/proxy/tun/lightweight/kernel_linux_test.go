@@ -104,6 +104,76 @@ func BenchmarkKernelRecovery(b *testing.B) {
 		}
 	}
 }
+
+// kernelPairs connects flows from the Linux TCP stack to s over the TUN.
+func kernelPairs(b *testing.B, s *Stack, flows int) (kernel, guest []net.Conn) {
+	b.Helper()
+	l, err := s.ListenTCP(netip.MustParseAddrPort("192.0.2.2:18080"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = l.Close() })
+	for range flows {
+		c, err := net.DialTimeout("tcp", "192.0.2.2:18080", 3*time.Second)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Cleanup(func() { _ = c.Close() })
+		peer, err := l.Accept()
+		if err != nil {
+			b.Fatal(err)
+		}
+		kernel, guest = append(kernel, c), append(guest, peer)
+	}
+	return kernel, guest
+}
+
+// BenchmarkKernelWorkload covers request/response sizes and one-way streams.
+// Upload is from the kernel peer to the lightweight stack.
+func BenchmarkKernelWorkload(b *testing.B) {
+	for _, flows := range []int{1, 8} {
+		for _, direction := range []string{"upload", "download"} {
+			for _, size := range []int{64, 4096, 65536} {
+				b.Run(fmt.Sprintf("flows=%d/request/payload=%d/%s", flows, size, direction), func(b *testing.B) {
+					kernel, guest := kernelPairs(b, kernelStack(b, "cubic"), flows)
+					transferWorkload(b, kernel, guest, size, direction)
+				})
+			}
+			b.Run(fmt.Sprintf("flows=%d/stream/%s", flows, direction), func(b *testing.B) {
+				const chunk = 32768
+				writers, readers := kernelPairs(b, kernelStack(b, "cubic"), flows)
+				if direction == "download" {
+					writers, readers = readers, writers
+				}
+				b.SetBytes(int64(chunk * flows))
+				b.ResetTimer()
+				done := make(chan error, 2*flows)
+				for i := range flows {
+					go func() {
+						buf := make([]byte, chunk)
+						for range b.N {
+							if _, err := writers[i].Write(buf); err != nil {
+								done <- err
+								return
+							}
+						}
+						done <- nil
+					}()
+					go func() {
+						_, err := io.CopyN(io.Discard, readers[i], int64(b.N)*chunk)
+						done <- err
+					}()
+				}
+				for range 2 * flows {
+					if err := <-done; err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestLinuxKernelTCP(t *testing.T) {
 	for _, algorithm := range []string{"reno", "cubic", "bbr"} {
 		for _, v6 := range []bool{false, true} {

@@ -79,7 +79,10 @@ func (p *bufferPool) canGet(n int) bool {
 	// A cached allocation in another size class can be evicted on pressure.
 	return p.stack.memory.Load()-p.cached.Load()+int64(size+bufferCharge) <= p.stack.config.MemoryLimit
 }
-func (p *bufferPool) get(n int) (*ownedBuffer, error) {
+func (p *bufferPool) get(n int) (*ownedBuffer, error) { return p.getWithin(n, 0) }
+
+// getWithin leaves headroom bytes of the global budget unused by live data.
+func (p *bufferPool) getWithin(n, headroom int) (*ownedBuffer, error) {
 	if n < 0 || n > maxPacketBufferSize {
 		return nil, ErrLimit
 	}
@@ -89,6 +92,9 @@ func (p *bufferPool) get(n int) (*ownedBuffer, error) {
 		return nil, net.ErrClosed
 	}
 	i, size := bufferClass(n)
+	if headroom > 0 && !p.stack.fits(size+bufferCharge+headroom) {
+		return nil, ErrLimit
+	}
 	if i >= 0 {
 		if b := p.classes[i].pop(); b != nil {
 			p.activity.Store(true)

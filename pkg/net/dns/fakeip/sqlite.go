@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 )
 
@@ -22,7 +23,7 @@ const (
 
 type SQLiteFakeIPPool struct {
 	store            *storagesqlite.Store
-	db               *sql.DB
+	db               *sqldb.DB
 	lookupDomainStmt *sql.Stmt
 	lookupIPStmt     *sql.Stmt
 	current          netip.Addr
@@ -63,7 +64,7 @@ func NewSQLiteFakeIPPool(path string, prefix netip.Prefix, maxNum int) (*SQLiteF
 	return pool, nil
 }
 
-func newSQLiteFakeIPPool(db *sql.DB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPool, error) {
+func newSQLiteFakeIPPool(db *sqldb.DB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPool, error) {
 	pool, err := newFakeIPPool(db, prefix, maxNum)
 	if err != nil {
 		return nil, err
@@ -79,7 +80,7 @@ func newSQLiteFakeIPPool(db *sql.DB, prefix netip.Prefix, maxNum int) (*SQLiteFa
 	return pool, nil
 }
 
-func newFakeIPPool(db *sql.DB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPool, error) {
+func newFakeIPPool(db *sqldb.DB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPool, error) {
 	if db == nil {
 		return nil, errors.New("sqlite fakeip db is nil")
 	}
@@ -109,7 +110,7 @@ func newFakeIPPool(db *sql.DB, prefix netip.Prefix, maxNum int) (*SQLiteFakeIPPo
 
 func (p *SQLiteFakeIPPool) prepare(ctx context.Context) error {
 	var err error
-	p.lookupDomainStmt, err = p.db.PrepareContext(ctx, `
+	p.lookupDomainStmt, err = p.db.Read().PrepareContext(ctx, `
 		SELECT ip, last_used_at
 		FROM fakeip_entries
 		WHERE family = ? AND prefix = ? AND domain = ?
@@ -118,7 +119,7 @@ func (p *SQLiteFakeIPPool) prepare(ctx context.Context) error {
 		return err
 	}
 
-	p.lookupIPStmt, err = p.db.PrepareContext(ctx, `
+	p.lookupIPStmt, err = p.db.Read().PrepareContext(ctx, `
 		SELECT domain, last_used_at
 		FROM fakeip_entries
 		WHERE family = ? AND prefix = ? AND ip = ?
@@ -442,7 +443,7 @@ func (p *SQLiteFakeIPPool) flushTouches(ctx context.Context) (err error) {
 		}
 	}()
 
-	tx, err := p.db.BeginTx(ctx, nil)
+	tx, err := p.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -487,7 +488,7 @@ func (p *SQLiteFakeIPPool) requeueTouches(domains map[string]int64, ips map[neti
 }
 
 func (p *SQLiteFakeIPPool) deleteDomain(ctx context.Context, domain string) error {
-	_, err := p.db.ExecContext(ctx, `
+	_, err := p.db.Write().ExecContext(ctx, `
 		DELETE FROM fakeip_entries
 		WHERE family = ? AND prefix = ? AND domain = ?
 	`, p.family, p.key, domain)
@@ -500,7 +501,7 @@ func (p *SQLiteFakeIPPool) deleteDomain(ctx context.Context, domain string) erro
 func (p *SQLiteFakeIPPool) loadCursor(ctx context.Context) error {
 	var idx uint64
 	var ipBytes []byte
-	err := p.db.QueryRowContext(ctx, `
+	err := p.db.Read().QueryRowContext(ctx, `
 		SELECT cursor_idx, cursor_ip
 		FROM fakeip_cursors
 		WHERE family = ? AND prefix = ?
@@ -528,7 +529,7 @@ func (p *SQLiteFakeIPPool) allocate(ctx context.Context, domain string, now time
 			return netip.Addr{}, err
 		}
 	}
-	tx, err := p.db.BeginTx(ctx, nil)
+	tx, err := p.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return netip.Addr{}, err
 	}

@@ -26,7 +26,7 @@ type Shadowsocksr struct {
 }
 
 func init() {
-	register.RegisterContractPoint("shadowsocksr", func(config contractnode.Shadowsocksr, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("shadowsocksr", func(config contractnode.Shadowsocksr, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Server:     config.Server,
 			Port:       config.Port,

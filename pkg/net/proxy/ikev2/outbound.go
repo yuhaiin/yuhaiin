@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("ikev2", func(c node.IKEv2, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
+	register.RegisterProtocol("ikev2", func(c node.IKEv2, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
 }
 func NewOutbound(c node.IKEv2, up netapi.Proxy) (netapi.Proxy, error) {
 	if vpnkit.IsChained(up) && !c.TCP {

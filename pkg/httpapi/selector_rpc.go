@@ -6,22 +6,22 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addSelectorRPCRoutesV2(handlers *v2Handlers, services V2Services) {
-	a := v2API{services: services}
-	addRPCRoute(handlers, v2SelectorsGet, a.selectors)
-	addRPCRoute(handlers, v2SelectorPut, a.saveSelector)
-	addRPCRoute(handlers, v2SelectorDelete, a.deleteSelector)
-	addRPCRoute(handlers, v2SelectorReferences, a.selectorReferences)
-	addRPCRoute(handlers, v2SelectorStatus, a.selectorStatus)
-	addRPCRoute(handlers, v2MonitoringGet, a.monitoringGet)
-	addRPCRoute(handlers, v2MonitoringPut, a.monitoringPut)
-	addRPCRoute(handlers, v2MonitoringNetwork, a.monitoringNetwork)
+func addSelectorRPCRoutes(handlers *handlerSet, services Services) {
+	a := rpcAPI{services: services}
+	addRPCRoute(handlers, endpointSelectorsGet, a.selectors)
+	addRPCRoute(handlers, endpointSelectorPut, a.saveSelector)
+	addRPCRoute(handlers, endpointSelectorDelete, a.deleteSelector)
+	addRPCRoute(handlers, endpointSelectorReferences, a.selectorReferences)
+	addRPCRoute(handlers, endpointSelectorStatus, a.selectorStatus)
+	addRPCRoute(handlers, endpointMonitoringGet, a.monitoringGet)
+	addRPCRoute(handlers, endpointMonitoringPut, a.monitoringPut)
+	addRPCRoute(handlers, endpointMonitoringNetwork, a.monitoringNetwork)
 }
 
-func (a v2API) selectors(ctx context.Context, _ *emptyRequest) (*contractnode.SelectorList, error) {
+func (a rpcAPI) selectors(ctx context.Context, _ *emptyRequest) (*contractnode.SelectorList, error) {
 	if a.services.Selectors == nil {
 		return nil, unavailable("outbound selectors are unavailable")
 	}
@@ -29,7 +29,7 @@ func (a v2API) selectors(ctx context.Context, _ *emptyRequest) (*contractnode.Se
 	return &contractnode.SelectorList{Items: items}, err
 }
 
-func (a v2API) saveSelector(ctx context.Context, request *contractnode.Selector) (*contractnode.Selector, error) {
+func (a rpcAPI) saveSelector(ctx context.Context, request *contractnode.Selector) (*contractnode.Selector, error) {
 	if a.services.Selectors == nil {
 		return nil, unavailable("outbound selectors are unavailable")
 	}
@@ -40,12 +40,12 @@ func (a v2API) saveSelector(ctx context.Context, request *contractnode.Selector)
 	return &item, nil
 }
 
-func (a v2API) deleteSelector(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) deleteSelector(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	if a.services.Selectors == nil {
 		return nil, unavailable("outbound selectors are unavailable")
 	}
 	if err := a.services.Selectors.Delete(ctx, request.ID); err != nil {
-		if errors.Is(err, plainstore.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) {
 			return nil, notFound(err)
 		}
 		return nil, err
@@ -53,7 +53,7 @@ func (a v2API) deleteSelector(ctx context.Context, request *idRequest) (*emptyRe
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) selectorReferences(ctx context.Context, request *idRequest) (*struct {
+func (a rpcAPI) selectorReferences(ctx context.Context, request *idRequest) (*struct {
 	Items []contractroute.Reference `json:"items"`
 }, error) {
 	if a.services.Selectors == nil {
@@ -65,7 +65,7 @@ func (a v2API) selectorReferences(ctx context.Context, request *idRequest) (*str
 	}{Items: refs}, err
 }
 
-func (a v2API) selectorStatus(ctx context.Context, request *idRequest) (*contractnode.SelectorRuntimeStatus, error) {
+func (a rpcAPI) selectorStatus(ctx context.Context, request *idRequest) (*contractnode.SelectorRuntimeStatus, error) {
 	provider, ok := a.services.Selectors.(interface {
 		Status(context.Context, string) (contractnode.SelectorRuntimeStatus, error)
 	})
@@ -73,7 +73,7 @@ func (a v2API) selectorStatus(ctx context.Context, request *idRequest) (*contrac
 		return nil, unavailable("selector runtime is unavailable")
 	}
 	status, err := provider.Status(ctx, request.ID)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
 	return &status, err
@@ -85,7 +85,7 @@ type monitoringProvider interface {
 	SetMonitoringNetworkState(context.Context, contractnode.MonitoringNetworkState) (contractnode.MonitoringStatus, error)
 }
 
-func (a v2API) monitoringGet(ctx context.Context, _ *emptyRequest) (*contractnode.MonitoringStatus, error) {
+func (a rpcAPI) monitoringGet(ctx context.Context, _ *emptyRequest) (*contractnode.MonitoringStatus, error) {
 	p, ok := a.services.Node.(monitoringProvider)
 	if !ok {
 		return nil, unavailable("node monitoring is unavailable")
@@ -93,7 +93,7 @@ func (a v2API) monitoringGet(ctx context.Context, _ *emptyRequest) (*contractnod
 	result, err := p.Monitoring(ctx)
 	return &result, err
 }
-func (a v2API) monitoringPut(ctx context.Context, c *contractnode.MonitoringConfig) (*contractnode.MonitoringStatus, error) {
+func (a rpcAPI) monitoringPut(ctx context.Context, c *contractnode.MonitoringConfig) (*contractnode.MonitoringStatus, error) {
 	p, ok := a.services.Node.(monitoringProvider)
 	if !ok {
 		return nil, unavailable("node monitoring is unavailable")
@@ -104,7 +104,7 @@ func (a v2API) monitoringPut(ctx context.Context, c *contractnode.MonitoringConf
 	}
 	return &result, nil
 }
-func (a v2API) monitoringNetwork(ctx context.Context, n *contractnode.MonitoringNetworkState) (*contractnode.MonitoringStatus, error) {
+func (a rpcAPI) monitoringNetwork(ctx context.Context, n *contractnode.MonitoringNetworkState) (*contractnode.MonitoringStatus, error) {
 	p, ok := a.services.Node.(monitoringProvider)
 	if !ok {
 		return nil, unavailable("node monitoring is unavailable")

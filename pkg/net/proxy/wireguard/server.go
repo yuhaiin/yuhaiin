@@ -12,9 +12,8 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
-	"github.com/tailscale/wireguard-go/conn"
 	"github.com/tailscale/wireguard-go/device"
 )
 
@@ -172,7 +171,7 @@ func newServer(config ServerConfig, handler netapi.Handler, logger *device.Logge
 	if err != nil {
 		return nil, err
 	}
-	flows, err := lightweighttun.NewFromStack(tunnel.Stack(), handler, addresses, "wireguard")
+	flows, err := tun.NewFromStack(tunnel.Stack(), handler, addresses, "wireguard")
 	if err != nil {
 		_ = tunnel.Close()
 		return nil, err
@@ -185,7 +184,7 @@ func newServer(config ServerConfig, handler netapi.Handler, logger *device.Logge
 			},
 		}
 	}
-	dev := device.NewDevice(tunnel, newServerBind(conn.NewDefaultBind()), logger)
+	dev := device.NewDevice(tunnel, newServerBind(newDefaultBind()), logger)
 	if err = dev.IpcSetOperation(ipc); err == nil {
 		err = dev.Up()
 	}

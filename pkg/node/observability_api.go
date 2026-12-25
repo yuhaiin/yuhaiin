@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // Statuses reads only caller-selected node IDs; paging stays at the directory
@@ -26,7 +26,7 @@ func (r *NodeRuntime) Statuses(ctx context.Context, ids []string) ([]contract.Ru
 		}
 		seen[id] = true
 		node, err := nodes.Get(ctx, id)
-		if errors.Is(err, plainstore.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {

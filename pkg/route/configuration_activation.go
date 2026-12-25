@@ -8,7 +8,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type ConfigurationRuntime interface {
@@ -27,7 +27,7 @@ func (r *Rules) CommitConfiguration(ctx context.Context, tx *sql.Tx, validate bo
 	if r.closed.Load() {
 		return errors.New("route runtime is closed")
 	}
-	snapshot, err := plainstore.ReadRouteSnapshot(ctx, tx)
+	snapshot, err := store.ReadRouteSnapshot(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func (r *Rules) CommitConfiguration(ctx context.Context, tx *sql.Tx, validate bo
 		if validate {
 			return configchange.ErrValidation
 		}
-		if err := plainstore.MarkRouteSnapshot(ctx, tx, revision); err != nil {
+		if err := store.MarkRouteSnapshot(ctx, tx, revision); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -75,7 +75,7 @@ func (r *Rules) PrefetchConfiguration(ctx context.Context, extraURLs []string) e
 		return errors.New("configuration runtime is not locked")
 	}
 	book, ok := r.rules.(interface {
-		Snapshot(context.Context) (plainstore.RouteSnapshot, error)
+		Snapshot(context.Context) (store.RouteSnapshot, error)
 	})
 	if !ok {
 		return errors.New("routing snapshots are unavailable")

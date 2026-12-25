@@ -11,7 +11,7 @@ import (
 	routecore "github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // Routing candidate compilation/publication is covered by the core runtime
@@ -47,7 +47,7 @@ func TestConfigurationSeparateStoresRequireDurablePrivateAuthorization(t *testin
 		t.Fatal(err)
 	}
 	f.server.Changes.configuration = backend
-	current, err := plainstore.NewRouteSettingsStore(db.DB()).Settings(t.Context())
+	current, err := store.NewRouteSettingsStore(db.DB()).Settings(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,15 +60,15 @@ func TestConfigurationSeparateStoresRequireDurablePrivateAuthorization(t *testin
 	// There must be no cross-store payload copy, even for an administrator.
 	f.request(t, "GET", "/changes/identity/"+staged.ID, f.proof, nil, 404)
 	targetPath := "/changes/configuration/" + staged.ID + "/commit"
-	if _, err = f.s.db.ExecContext(t.Context(), `CREATE TRIGGER block_private_intent BEFORE INSERT ON management_security_events WHEN NEW.event='configuration.change_authorized' BEGIN SELECT RAISE(FAIL,'audit unavailable');END`); err != nil {
+	if _, err = f.s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER block_private_intent BEFORE INSERT ON management_security_events WHEN NEW.event='configuration.change_authorized' BEGIN SELECT RAISE(FAIL,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	f.request(t, "POST", targetPath, f.proof, struct{}{}, 500)
-	saved, err := plainstore.NewRouteSettingsStore(db.DB()).Settings(t.Context())
+	saved, err := store.NewRouteSettingsStore(db.DB()).Settings(t.Context())
 	if err != nil || saved.Revision != current.Revision {
 		t.Fatal("configuration changed without private authorization", err)
 	}
-	if _, err = f.s.db.ExecContext(t.Context(), `DROP TRIGGER block_private_intent`); err != nil {
+	if _, err = f.s.db.Write().ExecContext(t.Context(), `DROP TRIGGER block_private_intent`); err != nil {
 		t.Fatal(err)
 	}
 	committed := parseConfigurationResponse(t, f.request(t, "POST", targetPath, f.proof, struct{}{}, 200))
@@ -76,10 +76,10 @@ func TestConfigurationSeparateStoresRequireDurablePrivateAuthorization(t *testin
 		t.Fatal("configuration journal not committed")
 	}
 	var count int
-	if err = f.s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM configuration_changes`).Scan(&count); err != nil || count != 0 {
+	if err = f.s.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM configuration_changes`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("configuration payload leaked into private journal", err)
 	}
-	if err = f.s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events WHERE event='configuration.change_authorized'`).Scan(&count); err != nil || count != 1 {
+	if err = f.s.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events WHERE event='configuration.change_authorized'`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("durable intent missing", err)
 	}
 	targets := f.request(t, "GET", "/changes/targets", f.proof, nil, 200).Body.String()

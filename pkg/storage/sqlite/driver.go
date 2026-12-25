@@ -6,7 +6,10 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"runtime"
+	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	nativesqlite "github.com/yuhaiin/purego-sqlite"
 )
 
@@ -67,19 +70,70 @@ func sqliteErrorDetails(err error) string {
 	return fmt.Sprintf(" (code=%d extended_code=%d)", sqliteErr.Code, sqliteErr.ExtendedCode)
 }
 
-// openConfiguredStore is called only after the read-only schema preflight. Init
-// reapplies connection-local settings whenever database/sql replaces a handle.
-func openConfiguredStore(path, schema string) (*sql.DB, error) {
+// openConfiguredStore opens a single read/write connection. It is called only
+// after the read-only schema preflight. Init reapplies connection-local settings
+// whenever database/sql replaces a handle; fullSync reports a durability
+// requirement which was added after the store had been opened.
+func openConfiguredStore(path, schema string, fullSync func() bool) (*sql.DB, error) {
+	db, err := openPool(path, func() []string {
+		pragmas := sqlitePragmas()
+		if schema == "management" || fullSync() {
+			pragmas = append(pragmas, "PRAGMA synchronous = FULL")
+		}
+		return pragmas
+	})
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	return db, nil
+}
+
+// openReadPool opens concurrent WAL readers. The write pool must already have
+// bootstrapped the database. query_only turns a misrouted write into an error
+// instead of a second writer competing for the WAL lock.
+func openReadPool(path string) (*sql.DB, error) {
+	db, err := openPool(path, sqliteReadPragmas)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(readPoolSize(runtime.GOOS, configuration.Lite, runtime.NumCPU()))
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxIdleTime(time.Minute)
+	return db, nil
+}
+
+// openSnapshotSource opens one additional connection to a live WAL database for
+// VACUUM INTO, which gives the copy the durability level of its source.
+func openSnapshotSource(path string, fullSync bool) (*sql.DB, error) {
+	pragmas := []string{"PRAGMA busy_timeout = 5000", "PRAGMA synchronous = NORMAL"}
+	if fullSync {
+		pragmas[1] = "PRAGMA synchronous = FULL"
+	}
+	db, err := openPool(path, func() []string { return pragmas })
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// readPoolSize bounds the page caches held by concurrent readers.
+func readPoolSize(goos string, lite bool, cpus int) int {
+	if lite || goos == "android" || goos == "ios" {
+		return 2
+	}
+	return min(4, max(2, cpus))
+}
+
+func openPool(path string, pragmas func() []string) (*sql.DB, error) {
 	options, err := sqliteOptions()
 	if err != nil {
 		return nil, err
 	}
-	pragmas := sqlitePragmas()
-	if schema == "management" {
-		pragmas = append(pragmas, "PRAGMA synchronous = FULL")
-	}
 	options = append(options, nativesqlite.WithInit(func(ctx context.Context, conn *nativesqlite.Conn) error {
-		for _, statement := range pragmas {
+		for _, statement := range pragmas() {
 			if _, err := conn.ExecContext(ctx, statement, nil); err != nil {
 				return fmt.Errorf("configure sqlite with %q failed: %w", statement, err)
 			}
@@ -90,8 +144,5 @@ func openConfiguredStore(path, schema string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	return db, nil
+	return sql.OpenDB(connector), nil
 }

@@ -297,7 +297,7 @@ func TestDNSHistoryQueriesUseIndexes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, err := store.DB().QueryContext(t.Context(), `EXPLAIN QUERY PLAN SELECT id FROM dns_query_history`+w.sql()+` ORDER BY created_at DESC, id DESC LIMIT 50`, w.args...)
+		rows, err := store.DB().Read().QueryContext(t.Context(), `EXPLAIN QUERY PLAN SELECT id FROM dns_query_history`+w.sql()+` ORDER BY created_at DESC, id DESC LIMIT 50`, w.args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,7 +334,7 @@ func TestDNSHistoryRetentionAndClear(t *testing.T) {
 	h.pruneNow()
 	var count int
 	var oldest int64
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*), MIN(created_at) FROM dns_query_history`).Scan(&count, &oldest); err != nil {
+	if err := store.DB().Read().QueryRowContext(t.Context(), `SELECT COUNT(*), MIN(created_at) FROM dns_query_history`).Scan(&count, &oldest); err != nil {
 		t.Fatal(err)
 	}
 	if count != 100 || oldest < now.Add(50*time.Millisecond).UnixNano() {
@@ -403,7 +403,7 @@ func TestDNSHistoryQueueFullNeverBlocks(t *testing.T) {
 
 func TestDNSHistoryPersistenceFailureIsIsolated(t *testing.T) {
 	h, store := openDNSHistory(t, DNSHistoryOptions{BatchSize: 4, FlushInterval: time.Millisecond})
-	if _, err := store.DB().ExecContext(t.Context(), `DROP TABLE dns_query_history`); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), `DROP TABLE dns_query_history`); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 4 {
@@ -429,7 +429,7 @@ func TestDNSHistoryCloseFlushesQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM dns_query_history`).Scan(&count); err != nil || count != 300 {
+	if err := store.DB().Read().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM dns_query_history`).Scan(&count); err != nil || count != 300 {
 		t.Fatalf("flushed %d, %v", count, err)
 	}
 	// After Close, completed traces are dropped instead of blocking.

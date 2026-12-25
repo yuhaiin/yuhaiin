@@ -13,12 +13,12 @@ import (
 // the same request and response DTOs, permissions and secret redaction; no
 // transport re-implements business logic or calls the API over loopback.
 type Operations struct {
-	handlers *v2Handlers
+	handlers *handlerSet
 }
 
 // NewOperations builds the operation set for services.
-func NewOperations(services V2Services) *Operations {
-	return &Operations{handlers: newV2Handlers(services)}
+func NewOperations(services Services) *Operations {
+	return &Operations{handlers: newHandlerSet(services)}
 }
 
 // ErrUnknownOperation is returned for names that are not RPC operations.
@@ -27,11 +27,11 @@ var ErrUnknownOperation = errors.New("unknown operation")
 // Permission returns the permission required by the named operation. Stream
 // endpoints are not operations.
 func (o *Operations) Permission(name string) (managementpermission.Permission, bool) {
-	endpoint := v2Endpoint(name)
-	if _, ok := o.handlers.operations[endpoint]; !ok || isV2StreamEndpoint(endpoint) {
+	endpoint := endpointID(name)
+	if _, ok := o.handlers.operations[endpoint]; !ok || isStreamEndpoint(endpoint) {
 		return "", false
 	}
-	permission, ok := v2Permissions[endpoint]
+	permission, ok := endpointPermissions[endpoint]
 	return permission, ok && permission != ""
 }
 
@@ -46,7 +46,7 @@ func (o *Operations) Invoke(ctx context.Context, name string, request []byte) (a
 	if !managementpermission.Allowed(ctx, permission) {
 		return nil, &rpcError{status: http.StatusForbidden, code: "permission_denied", message: "missing permission " + string(permission)}
 	}
-	return o.handlers.operations[v2Endpoint(name)](ctx, request)
+	return o.handlers.operations[endpointID(name)](ctx, request)
 }
 
 // RegisterOperations registers the HTTP routes of ops.
@@ -58,7 +58,7 @@ func RegisterOperations(register RegisterFunc, ops *Operations) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	})
-	for _, route := range v2Routes {
-		register(v2RoutePattern(route), ops.handlers.handler(route.endpoint))
+	for _, route := range endpointRoutes {
+		register(routePattern(route), ops.handlers.handler(route.endpoint))
 	}
 }

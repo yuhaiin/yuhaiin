@@ -40,7 +40,7 @@ func recoveryFixture(t *testing.T) (string, contractrecovery.Manifest, *age.Hybr
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('archive_fixture',?)", strings.Repeat("private configuration and key material", 7000)); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('archive_fixture',?)", strings.Repeat("private configuration and key material", 7000)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

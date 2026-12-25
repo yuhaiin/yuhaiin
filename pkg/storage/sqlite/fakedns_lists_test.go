@@ -50,14 +50,14 @@ func TestFakeDNSInlineListsMigrateToSharedLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	assertFakeDNSListsConverted(t, store.DB(), map[string][]string{
+	assertFakeDNSListsConverted(t, store.DB().Write(), map[string][]string{
 		"whitelist_list:fakedns-whitelist":   {"*.tailscale.com", "time.apple.com"},
 		"skip_check_list:fakedns-skip-check": {"local.test.t.com"},
 	})
-	if name := queryString(t, store.DB(), `SELECT name FROM route_lists_v2 WHERE id = 'fakedns-whitelist'`); name != "FakeDNS whitelist 2" {
+	if name := queryString(t, store.DB().Write(), `SELECT name FROM route_lists_v2 WHERE id = 'fakedns-whitelist'`); name != "FakeDNS whitelist 2" {
 		t.Fatalf("converted list name = %q", name)
 	}
-	if data := queryString(t, store.DB(), `SELECT data_json FROM route_lists_v2 WHERE id = 'mine'`); !json.Valid([]byte(data)) || queryInt(t, store.DB(), `SELECT count(*) FROM route_lists_v2 WHERE id = 'mine' AND name = 'FakeDNS whitelist'`) != 1 {
+	if data := queryString(t, store.DB().Write(), `SELECT data_json FROM route_lists_v2 WHERE id = 'mine'`); !json.Valid([]byte(data)) || queryInt(t, store.DB().Write(), `SELECT count(*) FROM route_lists_v2 WHERE id = 'mine' AND name = 'FakeDNS whitelist'`) != 1 {
 		t.Fatal("existing list with the same name was changed")
 	}
 }
@@ -69,10 +69,10 @@ func TestConfigurationRestoreConvertsInlineFakeDNSLists(t *testing.T) {
 	}
 	defer source.Close()
 	// Rows as exported by a Core that predates the shared-lists migration.
-	if _, err := source.DB().ExecContext(t.Context(), `INSERT INTO dns_fakedns_lists(kind, value) VALUES ('whitelist', 'mask.icloud.com')`); err != nil {
+	if _, err := source.DB().Write().ExecContext(t.Context(), `INSERT INTO dns_fakedns_lists(kind, value) VALUES ('whitelist', 'mask.icloud.com')`); err != nil {
 		t.Fatal(err)
 	}
-	data, err := ExportConfig(t.Context(), source.DB())
+	data, err := ExportConfig(t.Context(), source.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,10 +81,10 @@ func TestConfigurationRestoreConvertsInlineFakeDNSLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer target.Close()
-	if err := RestoreConfig(t.Context(), target.DB(), data); err != nil {
+	if err := RestoreConfig(t.Context(), target.DB().Write(), data); err != nil {
 		t.Fatal(err)
 	}
-	assertFakeDNSListsConverted(t, target.DB(), map[string][]string{"whitelist_list:fakedns-whitelist": {"mask.icloud.com"}})
+	assertFakeDNSListsConverted(t, target.DB().Write(), map[string][]string{"whitelist_list:fakedns-whitelist": {"mask.icloud.com"}})
 }
 
 // assertFakeDNSListsConverted checks that no inline rows remain and that each

@@ -1,8 +1,7 @@
-package yuhaiin
+package android
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +15,8 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/migrate"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
 )
 
@@ -91,7 +91,7 @@ type AddRoute interface {
 // withStateDB opens the Android state database with the same migration and
 // first-run seeding used by App.Start, so values read before the core starts
 // are the values the core will load afterwards.
-func withStateDB(ctx context.Context, fn func(*sql.DB) error) error {
+func withStateDB(ctx context.Context, fn func(*sqldb.DB) error) error {
 	if savepath == "" {
 		return errors.New("configuration path is not initialized")
 	}
@@ -112,9 +112,9 @@ func withStateDB(ctx context.Context, fn func(*sql.DB) error) error {
 // defaults through configuration.GetFakeIPRange, exactly as the resolver does.
 func fakeDNSRoutes(ctx context.Context) ([]netip.Prefix, error) {
 	var config contractresolver.FakeDNS
-	err := withStateDB(ctx, func(db *sql.DB) error {
+	err := withStateDB(ctx, func(db *sqldb.DB) error {
 		var err error
-		config, err = plainstore.NewResolverConfigStore(db).FakeDNS(ctx)
+		config, err = store.NewResolverConfigStore(db).FakeDNS(ctx)
 		return err
 	})
 	if err != nil {
@@ -139,8 +139,8 @@ func fakeDNSRoutes(ctx context.Context) ([]netip.Prefix, error) {
 
 func IsIPv6() bool {
 	var ipv6 bool
-	err := withStateDB(context.Background(), func(db *sql.DB) error {
-		settings, err := plainstore.NewSettingsStore(db).Load(context.Background())
+	err := withStateDB(context.Background(), func(db *sqldb.DB) error {
+		settings, err := store.NewSettingsStore(db).Load(context.Background())
 		if err != nil {
 			return err
 		}

@@ -30,7 +30,7 @@ save:
 	if len(r.pendingAlerts) == 0 {
 		return nil
 	}
-	tx, err := r.store.db.BeginTx(ctx, nil)
+	tx, err := r.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (r *ResourcePolicies) Alerts(ctx context.Context, owner, before string, lim
 			return page, ErrInvalid
 		}
 	}
-	rows, err := r.store.db.QueryContext(ctx, `SELECT id,occurred_at,scope,scope_id,quota_id,period,starts_at,threshold FROM quota_alerts
+	rows, err := r.store.db.Read().QueryContext(ctx, `SELECT id,occurred_at,scope,scope_id,quota_id,period,starts_at,threshold FROM quota_alerts
 	 WHERE id<? AND ((scope IN ('user','credential') AND owner_user_id=?) OR (scope='group' AND scope_id IN (SELECT group_id FROM traffic_group_members WHERE user_id=?))) ORDER BY id DESC LIMIT ?`, cursor, owner, owner, limit)
 	if err != nil {
 		return page, err

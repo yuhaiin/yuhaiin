@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"strconv"
 	"time"
 	"uuid"
@@ -88,15 +89,15 @@ func scanChange(row scanner) (Change, error) {
 	return c, err
 }
 
-type Journal struct{ db *sql.DB }
+type Journal struct{ db *sqldb.DB }
 
-func New(db *sql.DB) *Journal        { return &Journal{db: db} }
-func (j *Journal) Database() *sql.DB { return j.db }
+func New(db *sqldb.DB) *Journal        { return &Journal{db: db} }
+func (j *Journal) Database() *sqldb.DB { return j.db }
 func (j *Journal) Get(ctx context.Context, id string) (Change, error) {
-	return scanChange(j.db.QueryRowContext(ctx, `SELECT `+columns+` FROM configuration_changes WHERE id=?`, id))
+	return scanChange(j.db.Read().QueryRowContext(ctx, `SELECT `+columns+` FROM configuration_changes WHERE id=?`, id))
 }
 func (j *Journal) List(ctx context.Context) ([]Change, error) {
-	rows, err := j.db.QueryContext(ctx, `SELECT `+metadataColumns+","+`'null' FROM configuration_changes WHERE state='committed' OR expires_at>? ORDER BY created_at DESC,id DESC LIMIT ?`, time.Now().UnixMilli(), MaxStages+MaxHistory)
+	rows, err := j.db.Read().QueryContext(ctx, `SELECT `+metadataColumns+","+`'null' FROM configuration_changes WHERE state='committed' OR expires_at>? ORDER BY created_at DESC,id DESC LIMIT ?`, time.Now().UnixMilli(), MaxStages+MaxHistory)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func (j *Journal) List(ctx context.Context) ([]Change, error) {
 func (j *Journal) Payload(ctx context.Context, id string) (Document, error) {
 	var d Document
 	var before, after, diff string
-	err := j.db.QueryRowContext(ctx, `SELECT kind,resource_id,revision,before_json,after_json,diff_json FROM configuration_changes WHERE id=?`, id).Scan(&d.Kind, &d.ResourceID, &d.Revision, &before, &after, &diff)
+	err := j.db.Read().QueryRowContext(ctx, `SELECT kind,resource_id,revision,before_json,after_json,diff_json FROM configuration_changes WHERE id=?`, id).Scan(&d.Kind, &d.ResourceID, &d.Revision, &before, &after, &diff)
 	d.Before = jsontext.Value(before)
 	d.After = jsontext.Value(after)
 	d.Diff = jsontext.Value(diff)
@@ -138,7 +139,7 @@ func insert(ctx context.Context, tx *sql.Tx, c Change, d Document) error {
 // Record must be called after validation, before Commit, with the exact before
 // and resolved after values from that same transaction. Public metadata must
 // omit secrets; the private documents remain only in this database.
-func Record(ctx context.Context, db *sql.DB, tx *sql.Tx, d Document) error {
+func Record(ctx context.Context, db *sqldb.DB, tx *sql.Tx, d Document) error {
 	actor, managed := ctx.Value(actorKey{}).(Actor)
 	if !managed {
 		return nil
@@ -186,7 +187,7 @@ func Record(ctx context.Context, db *sql.DB, tx *sql.Tx, d Document) error {
 
 // RecordValues skips all serialization and history limits when the optional
 // managed actor is absent (including native/local-only deployments).
-func RecordValues(ctx context.Context, db *sql.DB, tx *sql.Tx, kind, id string, revision uint64, before, after, publicBefore, publicAfter any) error {
+func RecordValues(ctx context.Context, db *sqldb.DB, tx *sql.Tx, kind, id string, revision uint64, before, after, publicBefore, publicAfter any) error {
 	if _, managed := ctx.Value(actorKey{}).(Actor); !managed {
 		return nil
 	}

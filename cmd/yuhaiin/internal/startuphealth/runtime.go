@@ -2,16 +2,16 @@ package startuphealth
 
 import (
 	"context"
-	"database/sql"
 	"os"
 
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 
 // RecordRuntime persists the actual host startup inputs used by offline recovery.
 func RecordRuntime(ctx context.Context, state interface {
-	SQLDB(context.Context) (*sql.DB, error)
+	SQLDB(context.Context) (*sqldb.DB, error)
 }, inputs contractrecovery.Runtime) error {
 	workingDirectory, err := os.Getwd()
 	if err != nil {

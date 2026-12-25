@@ -20,14 +20,14 @@ const maxRecoveryImportMetadata = 8 << 20
 // A pre-import schema has no pending Web handoff.
 func (s *Store) RecoveryActivationPending(ctx context.Context) (bool, error) {
 	var present int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='backup_recovery_imports'").Scan(&present); err != nil {
+	if err := s.db.Read().QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='backup_recovery_imports'").Scan(&present); err != nil {
 		return false, err
 	}
 	if present == 0 {
 		return false, nil
 	}
 	var active int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM backup_recovery_imports WHERE state='activating'").Scan(&active)
+	err := s.db.Read().QueryRowContext(ctx, "SELECT count(*) FROM backup_recovery_imports WHERE state='activating'").Scan(&active)
 	return active != 0, err
 }
 
@@ -49,7 +49,7 @@ func (s *Store) AddRecoveryImport(ctx context.Context, item RecoveryImportRecord
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func (s *Store) RecoveryImport(ctx context.Context, id string) (RecoveryImportRe
 	}
 	var data, state string
 	var expiry int64
-	err := s.db.QueryRowContext(ctx, "SELECT substr(data_json,1,?),state,expires_at FROM backup_recovery_imports WHERE id=?", maxRecoveryImportMetadata+1, id).Scan(&data, &state, &expiry)
+	err := s.db.Read().QueryRowContext(ctx, "SELECT substr(data_json,1,?),state,expires_at FROM backup_recovery_imports WHERE id=?", maxRecoveryImportMetadata+1, id).Scan(&data, &state, &expiry)
 	if err != nil {
 		return item, err
 	}
@@ -103,7 +103,7 @@ func (s *Store) SaveRecoveryImport(ctx context.Context, item RecoveryImportRecor
 	if err != nil || len(data) > maxRecoveryImportMetadata {
 		return errors.New("recovery upload metadata exceeds its limit")
 	}
-	result, err := s.db.ExecContext(ctx, "UPDATE backup_recovery_imports SET expires_at=?,state=?,data_json=? WHERE id=? AND state=?", item.ExpiresAt.UnixMilli(), item.State, string(data), item.ID, expected)
+	result, err := s.db.Write().ExecContext(ctx, "UPDATE backup_recovery_imports SET expires_at=?,state=?,data_json=? WHERE id=? AND state=?", item.ExpiresAt.UnixMilli(), item.State, string(data), item.ID, expected)
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (s *Store) AdmitRecoveryImport(ctx context.Context, item RecoveryImportReco
 	if err != nil || len(data) > maxRecoveryImportMetadata {
 		return errors.New("recovery activation metadata exceeds its limit")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (s *Store) AdmitRecoveryImport(ctx context.Context, item RecoveryImportReco
 }
 
 func (s *Store) RecoveryImportIDs(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM backup_recovery_imports ORDER BY expires_at,id LIMIT ?", MaxRecoveryImports+1)
+	rows, err := s.db.Read().QueryContext(ctx, "SELECT id FROM backup_recovery_imports ORDER BY expires_at,id LIMIT ?", MaxRecoveryImports+1)
 	if err != nil {
 		return nil, err
 	}
@@ -172,13 +172,13 @@ func (s *Store) RecoveryImportIDs(ctx context.Context) ([]string, error) {
 }
 
 func (s *Store) DeleteRecoveryImport(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM backup_recovery_imports WHERE id=? AND state='deleting'", id)
+	_, err := s.db.Write().ExecContext(ctx, "DELETE FROM backup_recovery_imports WHERE id=? AND state='deleting'", id)
 	return err
 }
 
 func (s *Store) NextRecoveryImportExpiry(ctx context.Context) (time.Time, error) {
 	var expiry sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, "SELECT min(expires_at) FROM backup_recovery_imports").Scan(&expiry); err != nil {
+	if err := s.db.Read().QueryRowContext(ctx, "SELECT min(expires_at) FROM backup_recovery_imports").Scan(&expiry); err != nil {
 		return time.Time{}, err
 	}
 	if !expiry.Valid {

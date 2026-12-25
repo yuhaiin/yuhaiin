@@ -42,7 +42,7 @@ func TestFakeDNSReconfigurePreservesUnchangedFamilyLease(t *testing.T) {
 				t.Fatal("unchanged family's lease owner was replaced")
 			}
 			p := current.(*SQLiteFakeIPPool)
-			if _, err := p.db.ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ? WHERE family = ? AND prefix = ?`, time.Now().Add(-2*time.Hour).UnixNano(), p.family, p.key); err != nil {
+			if _, err := p.db.Write().ExecContext(t.Context(), `UPDATE fakeip_entries SET last_used_at = ? WHERE family = ? AND prefix = ?`, time.Now().Add(-2*time.Hour).UnixNano(), p.family, p.key); err != nil {
 				t.Fatal(err)
 			}
 			if got := current.GetFakeIPForDomain("other.example"); got.IsValid() {

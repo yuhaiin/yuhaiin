@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"strings"
 	"time"
 
@@ -15,14 +16,14 @@ import (
 )
 
 type RouteListStore struct {
-	db *sql.DB
+	db *sqldb.DB
 }
 
 type RouteListExecer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func NewRouteListStore(db *sql.DB) *RouteListStore {
+func NewRouteListStore(db *sqldb.DB) *RouteListStore {
 	return &RouteListStore{db: db}
 }
 
@@ -30,7 +31,7 @@ func (s *RouteListStore) ListRouteLists(ctx context.Context) ([]contractroute.Li
 	if s == nil || s.db == nil {
 		return nil, errors.New("route list store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT data_json
 		FROM route_lists_v2
 		WHERE owner_rule_id IS NULL
@@ -63,7 +64,7 @@ func (s *RouteListStore) ListRouteListDetails(ctx context.Context) ([]contractro
 	if s == nil || s.db == nil {
 		return nil, errors.New("route list store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT data_json
 		FROM route_lists_v2
 		ORDER BY name
@@ -96,7 +97,7 @@ func (s *RouteListStore) GetRouteList(ctx context.Context, name string) (contrac
 		return contractroute.RouteListDetail{}, errors.New("route list store database is nil")
 	}
 	var dataJSON string
-	err := s.db.QueryRowContext(ctx, `SELECT data_json FROM route_lists_v2 WHERE id = ?`, name).Scan(&dataJSON)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT data_json FROM route_lists_v2 WHERE id = ?`, name).Scan(&dataJSON)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return contractroute.RouteListDetail{}, fmt.Errorf("%w: route list %s not found", ErrNotFound, name)
@@ -143,7 +144,7 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 		return ErrConflict
 	}
 	detail.Revision++
-	if err := SaveRouteListContract(ctx, tx, detail, updatedAt); err != nil {
+	if err := SaveRouteList(ctx, tx, detail, updatedAt); err != nil {
 		return err
 	}
 	if configchange.Managed(ctx) {
@@ -162,8 +163,8 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 	return configchange.Commit(ctx, tx)
 }
 
-func SaveRouteListContract(ctx context.Context, execer RouteListExecer, detail contractroute.RouteListDetail, updatedAt int64) error {
-	if handled, err := protectedTransaction(ctx, execer, func(q any) error { return SaveRouteListContract(ctx, q.(RouteListExecer), detail, updatedAt) }); handled {
+func SaveRouteList(ctx context.Context, execer RouteListExecer, detail contractroute.RouteListDetail, updatedAt int64) error {
+	if handled, err := protectedTransaction(ctx, execer, func(q any) error { return SaveRouteList(ctx, q.(RouteListExecer), detail, updatedAt) }); handled {
 		return err
 	}
 	var err error

@@ -22,7 +22,7 @@ import (
 	contractsubscription "github.com/Asutorufa/yuhaiin/pkg/contract/subscription"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/system"
 )
 
@@ -40,10 +40,10 @@ const maxSubscriptionBody = 32 << 20
 
 type Subscribe struct {
 	runtime       *NodeRuntime
-	subscriptions *plainstore.SubscriptionStore
+	subscriptions *store.SubscriptionStore
 }
 
-func NewSubscribe(runtime *NodeRuntime, subscriptions *plainstore.SubscriptionStore) *Subscribe {
+func NewSubscribe(runtime *NodeRuntime, subscriptions *store.SubscriptionStore) *Subscribe {
 	return &Subscribe{
 		runtime:       runtime,
 		subscriptions: subscriptions,
@@ -136,7 +136,7 @@ func (n *Subscribe) fetch(ctx context.Context, link contractsubscription.Link) e
 		nodes[i].Group = link.Name
 		nodes[i].Origin = "remote"
 	}
-	return n.runtime.ReplaceRemoteContractNodes(ctx, link.Name, nodes)
+	return n.runtime.ReplaceRemoteNodes(ctx, link.Name, nodes)
 }
 
 func isShareFeedResponse(contentType string) bool {
@@ -220,7 +220,7 @@ func (n *Subscribe) savePublish(ctx context.Context, link contractsubscription.L
 	if err != nil {
 		return err
 	}
-	return n.runtime.ReplaceRemoteContractNodes(ctx, link.Name, yu.Points)
+	return n.runtime.ReplaceRemoteNodes(ctx, link.Name, yu.Points)
 }
 
 func subscriptionHTTPClient() *http.Client {

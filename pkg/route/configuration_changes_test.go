@@ -21,7 +21,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type routeConfigurationFixture struct {
@@ -42,14 +42,14 @@ func routeConfigurationTest(t *testing.T) *routeConfigurationFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	settings := plainstore.NewRouteSettingsStore(db.DB())
-	book := plainstore.NewRouteRuleStore(db.DB())
-	lists := NewLists(plainstore.NewRouteListStore(db.DB()), settings, t.TempDir())
+	settings := store.NewRouteSettingsStore(db.DB())
+	book := store.NewRouteRuleStore(db.DB())
+	lists := NewLists(store.NewRouteListStore(db.DB()), settings, t.TempDir())
 	t.Cleanup(func() { _ = lists.Close() })
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
 	rules := NewRules(book, settings, router)
 	t.Cleanup(func() { _ = rules.Close() })
-	backend := NewConfigurationChanges(db.DB(), NewContractRuleController(rules))
+	backend := NewConfigurationChanges(db.DB(), NewRuleController(rules))
 	if err = backend.Enable(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestConfigurationDefaultsAtomicActivationAndPersistenceFailure(t *testing.T
 	if got := f.router.ms.Match(netapi.WithContext(f.ctx), addr); got.Mode() == ModeBlock {
 		t.Fatal("staging changed active routing")
 	}
-	if _, err = f.db.DB().ExecContext(f.ctx, `CREATE TRIGGER break_activation BEFORE UPDATE OF applied_revision ON route_configuration_state BEGIN SELECT RAISE(FAIL,'activation persistence unavailable');END`); err != nil {
+	if _, err = f.db.DB().Write().ExecContext(f.ctx, `CREATE TRIGGER break_activation BEFORE UPDATE OF applied_revision ON route_configuration_state BEGIN SELECT RAISE(FAIL,'activation persistence unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	d, err := f.backend.Journal().Payload(f.ctx, staged.ID)
@@ -108,7 +108,7 @@ func TestConfigurationDefaultsAtomicActivationAndPersistenceFailure(t *testing.T
 	if err != nil || entry.State != "staged" {
 		t.Fatalf("partial history=%+v err=%v", entry, err)
 	}
-	if _, err = f.db.DB().ExecContext(f.ctx, `DROP TRIGGER break_activation`); err != nil {
+	if _, err = f.db.DB().Write().ExecContext(f.ctx, `DROP TRIGGER break_activation`); err != nil {
 		t.Fatal(err)
 	}
 	committed := f.commit(t, staged)
@@ -187,7 +187,7 @@ func TestConfigurationRemotePrefetchReleasesDatabaseAndMasksProofs(t *testing.T)
 	f := routeConfigurationTest(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var count int
-		if err := f.db.DB().QueryRowContext(r.Context(), `SELECT count(*) FROM route_rules_v2`).Scan(&count); err != nil {
+		if err := f.db.DB().Read().QueryRowContext(r.Context(), `SELECT count(*) FROM route_rules_v2`).Scan(&count); err != nil {
 			t.Error(err)
 			w.WriteHeader(500)
 			return
@@ -327,7 +327,7 @@ func TestConfigurationOrderStagesRollbackAndReferenceConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = f.backend.journal.Stage(f.ctx, "route-order", "order", committed.ID, func(ctx context.Context) error {
-		return f.backend.Apply(ctx, configchange.Document{Kind: "route-order", ResourceID: "order", Before: configurationJSON(t, []plainstore.RouteOrderEntry{{ID: "one"}, {ID: "two"}, {ID: "three"}})}, true)
+		return f.backend.Apply(ctx, configchange.Document{Kind: "route-order", ResourceID: "order", Before: configurationJSON(t, []store.RouteOrderEntry{{ID: "one"}, {ID: "two"}, {ID: "three"}})}, true)
 	}); !errors.Is(err, configchange.ErrConflict) {
 		t.Fatal("missing reference rollback accepted", err)
 	}

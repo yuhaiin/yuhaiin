@@ -14,7 +14,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type securityListBook struct {
@@ -36,7 +36,7 @@ func TestGeoIPFailureDoesNotExposeSourcePath(t *testing.T) {
 	if lists.LoadGeoip() != nil {
 		t.Fatal("missing GeoIP database was loaded")
 	}
-	_, err := lists.prepareSnapshot(t.Context(), plainstore.RouteSnapshot{ListSettings: settings.value})
+	_, err := lists.prepareSnapshot(t.Context(), store.RouteSnapshot{ListSettings: settings.value})
 	if err == nil {
 		t.Fatal("missing GeoIP database was accepted")
 	}
@@ -85,7 +85,7 @@ func TestRouteRefreshAndApplyDoNotExposeSourceCredentials(t *testing.T) {
 	settings := &listSettingsStub{value: RouteListSettings{MaxMindDBDownloadURL: target.String()}}
 	lists := NewLists(book, settings, t.TempDir())
 	defer func() { _ = lists.Close() }()
-	refreshErr := lists.RefreshContract(t.Context())
+	refreshErr := lists.Refresh(t.Context())
 	if refreshErr == nil || !strings.Contains(refreshErr.Error(), "403") || len(book.item.ErrorMsgs) != 1 {
 		t.Fatal("failed refresh lost its status")
 	}

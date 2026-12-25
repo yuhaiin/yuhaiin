@@ -15,7 +15,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocks/core"
 	ssrcipher "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/cipher"
-	ssr "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/utils"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/ssr"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
 

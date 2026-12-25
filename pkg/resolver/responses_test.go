@@ -29,7 +29,7 @@ func TestResponseRulesPersistActivateAndReload(t *testing.T) {
 	raw := store.NewResolverConfigStore(db.DB())
 	rules := response.New(netapi.ErrorResolver(func(string) error { return fmt.Errorf("unexpected upstream query") }))
 	c := &ResolverCtr{config: raw, responses: rules}
-	controller := NewContractConfigController(c)
+	controller := NewConfigController(c)
 	facade := store.NewResolverConfigRuntimeStore(raw, controller)
 	config := contract.ResponseRules{Rules: []contract.ResponseRule{{Domain: "*.example.com", QueryType: "AAAA", Rcode: "NOERROR", TTL: 120, Answers: []string{"::1"}}}}
 	if _, err := facade.SaveResponseRules(t.Context(), config); err != nil {

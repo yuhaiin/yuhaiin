@@ -6,7 +6,7 @@ import (
 	"reflect"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 var errNodeReconfigured = errors.New("outbound configuration changed before connection creation")
@@ -39,11 +39,11 @@ func (r *NodeRuntime) cachedNode(ctx context.Context, id string) (contract.Node,
 	}
 	snapshot := r.selectors.snapshot.Load()
 	if snapshot == nil {
-		return contract.Node{}, 0, plainstore.ErrNotFound
+		return contract.Node{}, 0, store.ErrNotFound
 	}
 	n, ok := snapshot.nodes[id]
 	if !ok {
-		return n, 0, plainstore.ErrNotFound
+		return n, 0, store.ErrNotFound
 	}
 	return n, snapshot.generations[id], nil
 }

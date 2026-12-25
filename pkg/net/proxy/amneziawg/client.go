@@ -28,7 +28,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("amneziawg", func(cfg contractnode.AmneziaWG, upstream netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("amneziawg", func(cfg contractnode.AmneziaWG, upstream netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(cfg, upstream)
 	})
 }

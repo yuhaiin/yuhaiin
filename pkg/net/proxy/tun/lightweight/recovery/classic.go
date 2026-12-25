@@ -25,29 +25,24 @@ func (*classic) Evaluate(e Event, flight Flight) Decision {
 	}
 	if e.HasSACK {
 		var above uint64
+		// boundary is the highest sequence with three MSS SACKed at or above it.
+		// A repair is lost only if that evidence was sent after the repair, i.e.
+		// lies beyond its retransmission boundary. One pass covers every repair.
+		var boundary uint32
+		reached := false
 		for i := n - 1; i >= 0; i-- {
 			s := flight.At(i)
 			if s.SACKed {
 				above += uint64(s.End - s.Start)
+				if !reached && above >= 3*uint64(e.MSS) {
+					boundary, reached = s.Start, true
+				}
 				continue
 			}
 			if s.Repair || s.Lost {
 				continue
 			}
-			evidence := above
-			if s.Transmissions > 1 {
-				evidence = 0
-				for j := i + 1; j < n; j++ {
-					later := flight.At(j)
-					if later.SACKed && !before(later.Start, s.RetransmitEnd) {
-						evidence += uint64(later.End - later.Start)
-					}
-					if evidence >= 3*uint64(e.MSS) {
-						break
-					}
-				}
-			}
-			if evidence >= 3*uint64(e.MSS) {
+			if reached && (s.Transmissions <= 1 || !before(boundary, s.RetransmitEnd)) {
 				d.lose(s)
 			}
 		}

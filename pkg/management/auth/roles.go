@@ -77,7 +77,7 @@ func (s *Store) Roles(ctx context.Context) ([]Role, error) {
 	for _, id := range []string{Admin, ReadOnly, NoManagement} {
 		out = append(out, Role{ID: id, Name: id, Permissions: RolePermissions(id), BuiltIn: true})
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,description,permissions,revision FROM management_roles ORDER BY name,id`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT id,name,description,permissions,revision FROM management_roles ORDER BY name,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +312,7 @@ func (s *Store) RoleAssignment(ctx context.Context, actor Principal, owner strin
 	if owner != actor.UserID && !actor.Allows(RolesRead) {
 		return RoleAssignment{}, ErrForbidden
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return RoleAssignment{}, err
 	}

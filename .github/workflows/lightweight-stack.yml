@@ -9,7 +9,7 @@ on:
       - 'internal/**'
       - 'go.mod'
       - 'go.sum'
-      - 'scripts/benchmarks/checksum_portable.py'
+      - 'scripts/bench/checksum_portable.py'
       - '.github/actions/setup-go/**'
       - '.github/workflows/lightweight-stack.yml'
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
       # Default race coverage is in tests.yml; exercise only the alternate
       # checksum implementation and privileged fixtures here.
       - name: Portable checksum fallback
-        run: python3 scripts/benchmarks/checksum_portable.py test ./pkg/net/proxy/tun/lightweight -run '^TestChecksum' -count=1
+        run: python3 scripts/bench/checksum_portable.py test ./pkg/net/proxy/tun/lightweight -run '^TestChecksum' -count=1
       - name: Build independent Linux kernel interoperability suite
         env:
           CGO_ENABLED: '1'
@@ -45,7 +45,6 @@ jobs:
           go test -race -c -tags lightweight_kernel -o /tmp/lightweight-kernel.test ./pkg/net/proxy/tun/lightweight
           go test -race -c -tags lightweight_kernel -o /tmp/lightweight-device.test ./pkg/net/proxy/tun/device
           go test -race -c -tags lightweight_kernel -o /tmp/lightweight-tun.test ./pkg/net/proxy/tun
-          go test -race -c -tags lightweight_kernel -o /tmp/lightweight-offload.test ./pkg/net/proxy/tun/lightweighttun
       - name: Classic and RACK-TLP with independent kernel peers and changing PMTU
         run: |
           for recovery in classic rack-tlp; do
@@ -57,7 +56,7 @@ jobs:
       - name: Native TUN event and buffer cleanup after shutdown
         run: sudo unshare --net /tmp/lightweight-device.test -test.run TestLinuxKernelDeviceLifecycle -test.count=1 -test.v -test.timeout=60s
       - name: TCP checksum and segmentation offloads with kernel peers and loss
-        run: sudo unshare --net /tmp/lightweight-offload.test -test.run '^TestLinuxOffload' -test.v -test.timeout=90s
+        run: sudo unshare --net /tmp/lightweight-tun.test -test.run '^TestLinuxOffload' -test.v -test.timeout=90s
 
   portable-core:
     runs-on: ubuntu-latest

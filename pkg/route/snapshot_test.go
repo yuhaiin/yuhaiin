@@ -16,11 +16,11 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type changingSnapshotBook struct {
-	*plainstore.RouteRuleStore
+	*store.RouteRuleStore
 	change func() error
 }
 
@@ -44,14 +44,14 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	settings := plainstore.NewRouteSettingsStore(db.DB())
-	book := &changingSnapshotBook{RouteRuleStore: plainstore.NewRouteRuleStore(db.DB())}
-	lists := NewLists(plainstore.NewRouteListStore(db.DB()), settings, t.TempDir())
+	settings := store.NewRouteSettingsStore(db.DB())
+	book := &changingSnapshotBook{RouteRuleStore: store.NewRouteRuleStore(db.DB())}
+	lists := NewLists(store.NewRouteListStore(db.DB()), settings, t.TempDir())
 	t.Cleanup(func() { _ = lists.Close() })
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
 	rules := NewRules(book, settings, router)
 	t.Cleanup(func() { _ = rules.Close() })
-	editor := plainstore.NewRouteEditorStore(db.DB())
+	editor := store.NewRouteEditorStore(db.DB())
 	draft, err := editor.Save(t.Context(), contractroute.RuleDraft{
 		Rule:  contractroute.RouteRule{ID: "rule", Name: "Websites", Mode: "direct", Rules: []contractroute.RuleExpr{{Type: "host", Host: &contractroute.ListRef{List: "sites"}}}},
 		Lists: []contractroute.RouteListDetail{{ID: "sites", Name: "Sites", Type: "host", Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{Lists: []string{"old.example"}}}}},
@@ -135,7 +135,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 		ID: "remote", Name: "Remote", Type: "host",
 		Source: contractroute.ListSource{Type: "remote", Remote: &contractroute.RemoteSource{URLs: []string{strings.Replace(server.URL, "://", "://user:private-password@", 1) + "/private-route-proof?token=private-query-proof"}}},
 	}
-	if err := plainstore.NewRouteListStore(db.DB()).SaveRouteList(t.Context(), remote, 0); err != nil {
+	if err := store.NewRouteListStore(db.DB()).SaveRouteList(t.Context(), remote, 0); err != nil {
 		t.Fatal(err)
 	}
 	draft.Rule.Rules[0].Host.List = remote.ID
@@ -190,7 +190,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 func TestUnmatchedTrafficUsesConfiguredDefaultAction(t *testing.T) {
 	matchers := newTestMatchers(t)
 	config := &RouteConfig{DefaultMode: "block", DefaultTarget: contractroute.Target{Type: "default"}, DirectResolver: "old"}
-	snapshot := plainstore.RouteSnapshot{Revision: 1}
+	snapshot := store.RouteSnapshot{Revision: 1}
 	activate := func(_ context.Context, _ uint64, install func()) error { install(); return nil }
 	if err := matchers.UpdateSnapshot(t.Context(), snapshot, activate, config, func() {}); err != nil {
 		t.Fatal(err)

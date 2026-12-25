@@ -101,7 +101,7 @@ type httpOBFS struct {
 }
 
 func init() {
-	register.RegisterContractPoint("obfs_http", func(config contractnode.ObfsHTTP, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("obfs_http", func(config contractnode.ObfsHTTP, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewHTTPOBFS(HTTPObfsConfig{
 			Host: config.Host,
 			Port: config.Port,

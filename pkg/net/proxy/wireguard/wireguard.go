@@ -53,7 +53,7 @@ type Wireguard struct {
 }
 
 func init() {
-	register.RegisterContractPoint("wireguard", func(config contractnode.Wireguard, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("wireguard", func(config contractnode.Wireguard, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(wireguardConfigFromContract(config), p)
 	})
 }

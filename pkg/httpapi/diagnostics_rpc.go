@@ -27,17 +27,17 @@ type LogReader interface {
 
 var processStart = time.Now()
 
-func addDiagnosticRPCRoutes(handlers *v2Handlers, services V2Services) {
-	api := v2API{services: services}
-	addRPCRoute(handlers, v2LogsRecent, api.recentLogs)
-	addRPCRoute(handlers, v2RuntimeStats, api.runtimeStats)
-	addRPCRoute(handlers, v2ProfilerSessions, api.profilerSessions)
-	addRPCRoute(handlers, v2ProfilerStart, api.startProfile)
-	addRPCRoute(handlers, v2ProfilerDelete, api.deleteProfile)
-	addRPCRoute(handlers, v2ProfilerAnalyze, api.analyzeProfile)
+func addDiagnosticRPCRoutes(handlers *handlerSet, services Services) {
+	api := rpcAPI{services: services}
+	addRPCRoute(handlers, endpointLogsRecent, api.recentLogs)
+	addRPCRoute(handlers, endpointRuntimeStats, api.runtimeStats)
+	addRPCRoute(handlers, endpointProfilerSessions, api.profilerSessions)
+	addRPCRoute(handlers, endpointProfilerStart, api.startProfile)
+	addRPCRoute(handlers, endpointProfilerDelete, api.deleteProfile)
+	addRPCRoute(handlers, endpointProfilerAnalyze, api.analyzeProfile)
 }
 
-func (a v2API) recentLogs(ctx context.Context, request *contracttools.LogQuery) (*contracttools.RecentLogs, error) {
+func (a rpcAPI) recentLogs(ctx context.Context, request *contracttools.LogQuery) (*contracttools.RecentLogs, error) {
 	reader, ok := a.services.Tools.(LogReader)
 	if !ok {
 		return nil, unavailable("log reader is unavailable")
@@ -60,7 +60,7 @@ func (a v2API) recentLogs(ctx context.Context, request *contracttools.LogQuery) 
 	return pointer(reader.RecentLogs(ctx, *request))
 }
 
-func (a v2API) runtimeStats(context.Context, *emptyRequest) (*contracttools.RuntimeStats, error) {
+func (a rpcAPI) runtimeStats(context.Context, *emptyRequest) (*contracttools.RuntimeStats, error) {
 	var memory runtime.MemStats
 	runtime.ReadMemStats(&memory)
 	lastPause := time.Duration(0)
@@ -77,7 +77,7 @@ func (a v2API) runtimeStats(context.Context, *emptyRequest) (*contracttools.Runt
 	}, nil
 }
 
-func (a v2API) profiler() (ProfilerController, error) {
+func (a rpcAPI) profiler() (ProfilerController, error) {
 	if a.services.Profiler == nil {
 		return nil, unavailable("profiler is unavailable")
 	}
@@ -99,7 +99,7 @@ func profilerError(err error) error {
 	}
 }
 
-func (a v2API) profilerSessions(ctx context.Context, _ *emptyRequest) (*contracttools.ProfileSessions, error) {
+func (a rpcAPI) profilerSessions(ctx context.Context, _ *emptyRequest) (*contracttools.ProfileSessions, error) {
 	p, err := a.profiler()
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (a v2API) profilerSessions(ctx context.Context, _ *emptyRequest) (*contract
 	return pointer(p.Sessions(ctx))
 }
 
-func (a v2API) startProfile(ctx context.Context, request *contracttools.ProfileRequest) (*contracttools.ProfileSession, error) {
+func (a rpcAPI) startProfile(ctx context.Context, request *contracttools.ProfileRequest) (*contracttools.ProfileSession, error) {
 	p, err := a.profiler()
 	if err != nil {
 		return nil, err
@@ -119,7 +119,7 @@ func (a v2API) startProfile(ctx context.Context, request *contracttools.ProfileR
 	return &session, nil
 }
 
-func (a v2API) deleteProfile(ctx context.Context, request *idRequest) (*emptyResponse, error) {
+func (a rpcAPI) deleteProfile(ctx context.Context, request *idRequest) (*emptyResponse, error) {
 	p, err := a.profiler()
 	if err != nil {
 		return nil, err
@@ -130,7 +130,7 @@ func (a v2API) deleteProfile(ctx context.Context, request *idRequest) (*emptyRes
 	return &emptyResponse{}, nil
 }
 
-func (a v2API) analyzeProfile(ctx context.Context, request *contracttools.ProfileAnalysisRequest) (*contracttools.ProfileAnalysis, error) {
+func (a rpcAPI) analyzeProfile(ctx context.Context, request *contracttools.ProfileAnalysisRequest) (*contracttools.ProfileAnalysis, error) {
 	p, err := a.profiler()
 	if err != nil {
 		return nil, err

@@ -8,6 +8,7 @@ import (
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
 type RouteRuleChange struct {
@@ -25,7 +26,7 @@ func readRuleChange(ctx context.Context, tx *sql.Tx, id string) (RouteRuleChange
 	return RouteRuleChange{Draft: draft, Priority: priority}, err
 }
 func (s *RouteRuleStore) RuleChange(ctx context.Context, id string) (RouteRuleChange, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return RouteRuleChange{}, err
 	}
@@ -48,7 +49,7 @@ func publicList(value contractroute.RouteListDetail) contractroute.RouteListDeta
 	}
 	return value
 }
-func recordListChange(ctx context.Context, db *sql.DB, tx *sql.Tx, id string, before *contractroute.RouteListDetail, after *contractroute.RouteListDetail, revision uint64) error {
+func recordListChange(ctx context.Context, db *sqldb.DB, tx *sql.Tx, id string, before *contractroute.RouteListDetail, after *contractroute.RouteListDetail, revision uint64) error {
 	var privateBefore, privateAfter, publicBefore, publicAfter any
 	if before != nil {
 		v := canonicalList(*before)
@@ -98,7 +99,7 @@ func (s *RouteRuleStore) Order(ctx context.Context) ([]RouteOrderEntry, error) {
 	entries, err := s.ListRules(ctx)
 	return routeOrder(entries), err
 }
-func recordRouteOrder(ctx context.Context, db *sql.DB, tx *sql.Tx, before, after []RouteRuleEntry) error {
+func recordRouteOrder(ctx context.Context, db *sqldb.DB, tx *sql.Tx, before, after []RouteRuleEntry) error {
 	if !configchange.Managed(ctx) {
 		return nil
 	}

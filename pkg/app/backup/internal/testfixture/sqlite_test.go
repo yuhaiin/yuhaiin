@@ -26,7 +26,7 @@ func TestDatabaseFixturesKeepIndependentDataAndPreserveExistingFiles(t *testing.
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = first.Close() })
-			if _, err := first.DB().ExecContext(t.Context(), `INSERT INTO metadata(key,value) VALUES('fixture-marker','private')`); err != nil {
+			if _, err := first.DB().Write().ExecContext(t.Context(), `INSERT INTO metadata(key,value) VALUES('fixture-marker','private')`); err != nil {
 				t.Fatal(err)
 			}
 			if err := first.Close(); err != nil {
@@ -38,7 +38,7 @@ func TestDatabaseFixturesKeepIndependentDataAndPreserveExistingFiles(t *testing.
 			}
 			t.Cleanup(func() { _ = reopened.Close() })
 			var value string
-			if err := reopened.DB().QueryRowContext(t.Context(), `SELECT value FROM metadata WHERE key='fixture-marker'`).Scan(&value); err != nil || value != "private" {
+			if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT value FROM metadata WHERE key='fixture-marker'`).Scan(&value); err != nil || value != "private" {
 				t.Fatal("reopening replaced existing fixture data", value, err)
 			}
 			second, err := fixture.open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
@@ -47,7 +47,7 @@ func TestDatabaseFixturesKeepIndependentDataAndPreserveExistingFiles(t *testing.
 			}
 			t.Cleanup(func() { _ = second.Close() })
 			var count int
-			if err := second.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM metadata WHERE key='fixture-marker'`).Scan(&count); err != nil || count != 0 {
+			if err := second.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM metadata WHERE key='fixture-marker'`).Scan(&count); err != nil || count != 0 {
 				t.Fatal("fixture data leaked between databases", count, err)
 			}
 			if err := reopened.Close(); err != nil {

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/tailscale/wireguard-go/conn"
 	wgdevice "github.com/tailscale/wireguard-go/device"
 )
 
@@ -62,7 +61,7 @@ func TestWireGuardInboundReferencePeers(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = client.Close() })
-			engine := wgdevice.NewDevice(client, conn.NewDefaultBind(), &wgdevice.Logger{
+			engine := wgdevice.NewDevice(client, newDefaultBind(), &wgdevice.Logger{
 				Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {},
 			})
 			t.Cleanup(engine.Close)

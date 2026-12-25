@@ -26,7 +26,7 @@ type Tls struct {
 }
 
 func init() {
-	register.RegisterContractPoint("tls", func(config contractnode.TLS, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("tls", func(config contractnode.TLS, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(tlsConfigFromContract(config), p)
 	})
 }

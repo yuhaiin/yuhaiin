@@ -8,7 +8,7 @@ import (
 	dnssystem "github.com/Asutorufa/yuhaiin/pkg/net/dns/system"
 )
 
-func (c ContractConfigController) ResponseRules(ctx context.Context) (contract.ResponseRules, error) {
+func (c ConfigController) ResponseRules(ctx context.Context) (contract.ResponseRules, error) {
 	if c.resolver == nil {
 		return contract.ResponseRules{}, errors.New("resolver controller is unavailable")
 	}
@@ -19,7 +19,7 @@ func (c ContractConfigController) ResponseRules(ctx context.Context) (contract.R
 	return store.ResponseRules(ctx)
 }
 
-func (c ContractConfigController) SaveResponseRules(ctx context.Context, config contract.ResponseRules) (contract.ResponseRules, error) {
+func (c ConfigController) SaveResponseRules(ctx context.Context, config contract.ResponseRules) (contract.ResponseRules, error) {
 	if c.resolver == nil || c.resolver.responses == nil {
 		return config, errors.New("DNS response rules runtime is unavailable")
 	}

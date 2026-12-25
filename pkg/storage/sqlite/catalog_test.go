@@ -15,7 +15,7 @@ func TestInspectStoreCatalogReadsLiveWALWithoutMigrating(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().ExecContext(t.Context(), "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0"); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(path)
@@ -26,7 +26,7 @@ func TestInspectStoreCatalogReadsLiveWALWithoutMigrating(t *testing.T) {
 	if err != nil || len(catalog) != len(migrations) {
 		t.Fatal("actual schema unavailable", err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), "UPDATE metadata SET value='999' WHERE key='schema_version'"); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), "UPDATE metadata SET value='999' WHERE key='schema_version'"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.ReadFile(path)
@@ -37,7 +37,7 @@ func TestInspectStoreCatalogReadsLiveWALWithoutMigrating(t *testing.T) {
 		t.Fatal("schema inspection ignored live WAL", err)
 	}
 	var value string
-	if err := db.DB().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='schema_version'").Scan(&value); err != nil || value != "999" {
+	if err := db.DB().Read().QueryRowContext(t.Context(), "SELECT value FROM metadata WHERE key='schema_version'").Scan(&value); err != nil || value != "999" {
 		t.Fatal("inspection mutated the database", err, value)
 	}
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/tailscale/wireguard-go/conn"
 )
 
 const inboundBenchmarkBlock = 256 << 10
@@ -269,7 +268,7 @@ func BenchmarkWireGuardInboundTCP(b *testing.B) {
 }
 
 func BenchmarkServerBindFromPeer(b *testing.B) {
-	bind := newServerBind(conn.NewDefaultBind())
+	bind := newServerBind(newDefaultBind())
 	endpoint, err := bind.Bind.ParseEndpoint("127.0.0.1:51820")
 	if err != nil {
 		b.Fatal(err)

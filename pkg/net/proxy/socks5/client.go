@@ -56,7 +56,7 @@ type Config struct {
 }
 
 func init() {
-	register.RegisterContractPoint("socks5", func(config contractnode.Socks5, dialer netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("socks5", func(config contractnode.Socks5, dialer netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			User:         config.User,
 			Password:     config.Password,

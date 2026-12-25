@@ -52,7 +52,7 @@ type Client struct {
 }
 
 func init() {
-	register.RegisterContractPoint("reality", func(config contractnode.Reality, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("reality", func(config contractnode.Reality, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			ServerName:    config.ServerName,
 			PublicKey:     config.PublicKey,

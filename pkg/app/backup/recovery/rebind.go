@@ -16,6 +16,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/nebula"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/zerotier"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -36,7 +37,7 @@ func rewriteRecoveryConfiguration(ctx context.Context, stage, instanceID string,
 		return err
 	}
 	for _, table := range []string{"nodes_v2", "inbounds_v2", "gateway_configuration"} {
-		if err := rewriteRecoveryTable(ctx, db.DB(), table, resolve, mode, unavailable); err != nil {
+		if err := rewriteRecoveryTable(ctx, db.DB().Write(), table, resolve, mode, unavailable); err != nil {
 			return err
 		}
 	}
@@ -44,7 +45,7 @@ func rewriteRecoveryConfiguration(ctx context.Context, stage, instanceID string,
 		if err := certificates.New(db.DB()).PrepareClone(ctx); err != nil {
 			return err
 		}
-		if _, err := db.DB().ExecContext(ctx, "DELETE FROM gateway_ca"); err != nil {
+		if _, err := db.DB().Write().ExecContext(ctx, "DELETE FROM gateway_ca"); err != nil {
 			return err
 		}
 		backups := backupstore.New(db.DB())
@@ -72,21 +73,21 @@ func rewriteRecoveryConfiguration(ctx context.Context, stage, instanceID string,
 		if configuration.UploadSpeed != nil {
 			configuration.UploadSpeed.Enabled = false
 		}
-		if err := disableClonedSelectorMonitoring(ctx, db.DB()); err != nil {
+		if err := disableClonedSelectorMonitoring(ctx, db.DB().Write()); err != nil {
 			return err
 		}
 		if err := monitoring.Save(ctx, configuration); err != nil {
 			return err
 		}
 		inputs.ManagementAuth = true
-		if _, err := db.DB().ExecContext(ctx, "DELETE FROM backup_recovery_history"); err != nil {
+		if _, err := db.DB().Write().ExecContext(ctx, "DELETE FROM backup_recovery_history"); err != nil {
 			return err
 		}
-		if _, err := db.DB().ExecContext(ctx, "DELETE FROM backup_recovery_imports"); err != nil {
+		if _, err := db.DB().Write().ExecContext(ctx, "DELETE FROM backup_recovery_imports"); err != nil {
 			return err
 		}
 	}
-	if _, err := db.DB().ExecContext(ctx, "UPDATE metadata SET value=? WHERE key='recovery_instance_id'", instanceID); err != nil {
+	if _, err := db.DB().Write().ExecContext(ctx, "UPDATE metadata SET value=? WHERE key='recovery_instance_id'", instanceID); err != nil {
 		return err
 	}
 	if err := backupstore.New(db.DB()).RecordRecoveryRuntime(ctx, *inputs); err != nil {
@@ -299,7 +300,7 @@ func recoveryIdentityReplacements(ctx context.Context, stage, target string) ([]
 		}
 		return nil
 	}
-	err = store.NewNodeStore(db).RangeForRecovery(ctx, func(node nodecontract.Node) error { return walk(node.Chain) }, func(store.UnsupportedResource) error { return nil })
+	err = store.NewNodeStore(sqldb.Single(db)).RangeForRecovery(ctx, func(node nodecontract.Node) error { return walk(node.Chain) }, func(store.UnsupportedResource) error { return nil })
 	return removals, err
 }
 

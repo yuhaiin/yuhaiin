@@ -41,7 +41,7 @@ func (s *SubscriptionStore) ListShareFeeds(ctx context.Context) (contractsubscri
 	if s == nil || s.db == nil {
 		return contractsubscription.ShareFeedList{}, errors.New("subscription store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.Read().QueryContext(ctx, `
 		SELECT f.id, f.data_json, COALESCE(a.last_access, 0), COALESCE(a.access_count, 0)
 		FROM share_feeds f
 		LEFT JOIN share_feed_access a ON a.id = f.id
@@ -78,11 +78,11 @@ func (s *SubscriptionStore) GetShareFeed(ctx context.Context, id string) (contra
 	if s == nil || s.db == nil {
 		return contractsubscription.ShareFeed{}, errors.New("subscription store database is nil")
 	}
-	feed, err := getShareFeed(ctx, s.db, id)
+	feed, err := getShareFeed(ctx, s.db.Read(), id)
 	if err != nil {
 		return feed, err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT last_access, access_count FROM share_feed_access WHERE id = ?`, id).Scan(&feed.LastAccess, &feed.AccessCount)
+	err = s.db.Read().QueryRowContext(ctx, `SELECT last_access, access_count FROM share_feed_access WHERE id = ?`, id).Scan(&feed.LastAccess, &feed.AccessCount)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return feed, fmt.Errorf("query share feed access failed: %w", err)
 	}
@@ -104,7 +104,7 @@ func (s *SubscriptionStore) CreateShareFeed(ctx context.Context, request contrac
 	feed.Token = NewShareFeedToken()
 	feed.CreatedAt, feed.UpdatedAt = now, now
 	feed.LastAccess, feed.AccessCount = 0, 0
-	if err := putShareFeed(ctx, s.db, feed, true); err != nil {
+	if err := putShareFeed(ctx, s.db.Write(), feed, true); err != nil {
 		return contractsubscription.ShareFeed{}, err
 	}
 	return feed, nil
@@ -135,7 +135,7 @@ func (s *SubscriptionStore) modifyShareFeed(ctx context.Context, id string, chan
 	if s == nil || s.db == nil {
 		return contractsubscription.ShareFeed{}, errors.New("subscription store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return contractsubscription.ShareFeed{}, err
 	}
@@ -161,7 +161,7 @@ func (s *SubscriptionStore) DeleteShareFeed(ctx context.Context, id string) erro
 	if s == nil || s.db == nil {
 		return errors.New("subscription store database is nil")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ func (s *SubscriptionStore) PreviewShareFeed(ctx context.Context, entries []cont
 	if err != nil {
 		return contractsubscription.ShareFeedPreview{}, err
 	}
-	_, preview, err := expandShareFeed(ctx, s.db, entries)
+	_, preview, err := expandShareFeed(ctx, s.db.Read(), entries)
 	return preview, err
 }
 
@@ -202,7 +202,7 @@ func (s *SubscriptionStore) ResolveShareFeed(ctx context.Context, token string) 
 		return "", document, false, nil
 	}
 	want := sha256.Sum256([]byte(token))
-	rows, err := s.db.QueryContext(ctx, `SELECT id, data_json FROM share_feeds`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT id, data_json FROM share_feeds`)
 	if err != nil {
 		return "", document, false, fmt.Errorf("query share feeds failed: %w", err)
 	}
@@ -230,7 +230,7 @@ func (s *SubscriptionStore) ResolveShareFeed(ctx context.Context, token string) 
 	if found == nil || !found.Enabled {
 		return "", document, false, nil
 	}
-	nodes, _, err := expandShareFeed(ctx, s.db, found.Entries)
+	nodes, _, err := expandShareFeed(ctx, s.db.Read(), found.Entries)
 	if err != nil {
 		return "", document, false, err
 	}
@@ -247,7 +247,7 @@ func (s *SubscriptionStore) RecordShareFeedAccess(ctx context.Context, id string
 	if s == nil || s.db == nil {
 		return errors.New("subscription store database is nil")
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.db.Write().ExecContext(ctx, `
 		INSERT INTO share_feed_access(id, last_access, access_count)
 		SELECT id, ?, ? FROM share_feeds WHERE id = ?
 		ON CONFLICT(id) DO UPDATE SET
@@ -288,7 +288,7 @@ func expandShareFeed(ctx context.Context, queryer NodeQueryer, entries []contrac
 	for _, entry := range entries {
 		switch entry.Kind {
 		case contractsubscription.ShareFeedEntryNode:
-			node, err := getNodeContract(ctx, queryer, entry.Value)
+			node, err := getNode(ctx, queryer, entry.Value)
 			if err != nil {
 				if !errors.Is(err, ErrNotFound) {
 					log.Warn("share feed skips unreadable node", "id", entry.Value, "err", err)
@@ -298,7 +298,7 @@ func expandShareFeed(ctx context.Context, queryer NodeQueryer, entries []contrac
 			}
 			add(node, contractsubscription.ShareFeedEntryNode)
 		case contractsubscription.ShareFeedEntryGroup:
-			group, err := groupNodeContracts(ctx, queryer, entry.Value)
+			group, err := groupNodes(ctx, queryer, entry.Value)
 			if err != nil {
 				return nil, preview, err
 			}
@@ -314,8 +314,8 @@ func expandShareFeed(ctx context.Context, queryer NodeQueryer, entries []contrac
 	return nodes, preview, nil
 }
 
-// groupNodeContracts lists a group in the node list's order.
-func groupNodeContracts(ctx context.Context, queryer NodeQueryer, group string) ([]contractnode.Node, error) {
+// groupNodes lists a group in the node list's order.
+func groupNodes(ctx context.Context, queryer NodeQueryer, group string) ([]contractnode.Node, error) {
 	rows, err := queryer.QueryContext(ctx, `
 		SELECT id, data_json FROM nodes_v2
 		WHERE COALESCE(NULLIF(group_name, ''), ?) = ?
@@ -331,7 +331,7 @@ func groupNodeContracts(ctx context.Context, queryer NodeQueryer, group string) 
 		if err := rows.Scan(&id, &dataJSON); err != nil {
 			return nil, fmt.Errorf("scan node failed: %w", err)
 		}
-		node, err := decodeNodeContract(dataJSON)
+		node, err := decodeNode(dataJSON)
 		if err != nil {
 			log.Warn("share feed skips unreadable node", "id", id, "err", err)
 			continue

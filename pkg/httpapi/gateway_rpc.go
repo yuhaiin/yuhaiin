@@ -24,8 +24,8 @@ type gatewayCARevisionRequest struct {
 	Revision uint64 `json:"revision"`
 }
 
-func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
-	addRPCRoute(handlers, v2GatewayFilterRefresh, func(ctx context.Context, r *idRequest) (*contract.Workspace, error) {
+func addGatewayRPCRoutes(handlers *handlerSet, services Services) {
+	addRPCRoute(handlers, endpointGatewayFilterRefresh, func(ctx context.Context, r *idRequest) (*contract.Workspace, error) {
 		if services.Gateway == nil {
 			return nil, unavailable("gateway is unavailable")
 		}
@@ -45,7 +45,7 @@ func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
 		}
 		return services.Gateway, nil
 	}
-	addRPCRoute(handlers, v2GatewayWorkspaceGet, func(_ context.Context, _ *emptyRequest) (*contract.Workspace, error) {
+	addRPCRoute(handlers, endpointGatewayWorkspaceGet, func(_ context.Context, _ *emptyRequest) (*contract.Workspace, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -56,7 +56,7 @@ func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
 		}
 		return &workspace, nil
 	})
-	addRPCRoute(handlers, v2GatewayWorkspacePut, func(ctx context.Context, r *contract.Workspace) (*contract.Workspace, error) {
+	addRPCRoute(handlers, endpointGatewayWorkspacePut, func(ctx context.Context, r *contract.Workspace) (*contract.Workspace, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -83,21 +83,21 @@ func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
 		}
 		return &workspace, nil
 	})
-	addRPCRoute(handlers, v2GatewayStatus, func(_ context.Context, _ *emptyRequest) (*contract.RuntimeStatus, error) {
+	addRPCRoute(handlers, endpointGatewayStatus, func(_ context.Context, _ *emptyRequest) (*contract.RuntimeStatus, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
 		}
 		return new(s.Status()), nil
 	})
-	addRPCRoute(handlers, v2GatewayStatistics, func(_ context.Context, _ *emptyRequest) (*contract.StatisticsReport, error) {
+	addRPCRoute(handlers, endpointGatewayStatistics, func(_ context.Context, _ *emptyRequest) (*contract.StatisticsReport, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
 		}
 		return new(s.Statistics()), nil
 	})
-	addRPCRoute(handlers, v2GatewayStatisticsReset, func(ctx context.Context, r *idRequest) (*emptyResponse, error) {
+	addRPCRoute(handlers, endpointGatewayStatisticsReset, func(ctx context.Context, r *idRequest) (*emptyResponse, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -107,7 +107,7 @@ func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
 		}
 		return new(emptyResponse), nil
 	})
-	addRPCRoute(handlers, v2GatewayTest, func(_ context.Context, r *contract.TestRequest) (*contract.TestResult, error) {
+	addRPCRoute(handlers, endpointGatewayTest, func(_ context.Context, r *contract.TestRequest) (*contract.TestResult, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -118,14 +118,14 @@ func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
 		}
 		return &v, nil
 	})
-	addRPCRoute(handlers, v2GatewayCAStatus, func(_ context.Context, _ *emptyRequest) (*contract.CAStatus, error) {
+	addRPCRoute(handlers, endpointGatewayCAStatus, func(_ context.Context, _ *emptyRequest) (*contract.CAStatus, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
 		}
 		return new(s.CAStatus()), nil
 	})
-	addRPCRoute(handlers, v2GatewayCAGenerate, func(ctx context.Context, r *gatewayCARevisionRequest) (*contract.CAStatus, error) {
+	addRPCRoute(handlers, endpointGatewayCAGenerate, func(ctx context.Context, r *gatewayCARevisionRequest) (*contract.CAStatus, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err
@@ -136,7 +136,7 @@ func addGatewayRPCRoutesV2(handlers *v2Handlers, services V2Services) {
 		}
 		return &v, nil
 	})
-	addRPCRoute(handlers, v2GatewayCAImport, func(ctx context.Context, r *contract.CAImport) (*contract.CAStatus, error) {
+	addRPCRoute(handlers, endpointGatewayCAImport, func(ctx context.Context, r *contract.CAImport) (*contract.CAStatus, error) {
 		s, err := service()
 		if err != nil {
 			return nil, err

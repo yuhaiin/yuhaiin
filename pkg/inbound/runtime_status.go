@@ -102,7 +102,7 @@ func configuredListen(config contract.Inbound) string {
 	return ""
 }
 
-func (s *ContractStore) Statuses(ctx context.Context) ([]contract.RuntimeStatus, error) {
+func (s *Store) Statuses(ctx context.Context) ([]contract.RuntimeStatus, error) {
 	configs, err := s.store.List(ctx)
 	if err != nil {
 		return nil, err
@@ -114,7 +114,7 @@ func (s *ContractStore) Statuses(ctx context.Context) ([]contract.RuntimeStatus,
 	return statuses, nil
 }
 
-func (s *ContractStore) Events(ctx context.Context, id string) ([]contract.RuntimeEvent, error) {
+func (s *Store) Events(ctx context.Context, id string) ([]contract.RuntimeEvent, error) {
 	if _, err := s.store.Get(ctx, id); err != nil {
 		return nil, err
 	}
@@ -125,10 +125,10 @@ func (s *ContractStore) Events(ctx context.Context, id string) ([]contract.Runti
 	return events, nil
 }
 
-func (s *ContractStore) Retry(ctx context.Context, id string) error {
+func (s *Store) Retry(ctx context.Context, id string) error {
 	config, err := s.store.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	return s.runtime.SaveContract(config)
+	return s.runtime.Save(config)
 }

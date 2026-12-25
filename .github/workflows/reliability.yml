@@ -24,7 +24,7 @@ on:
       - 'cmd/yuhaiin/**'
       - 'scripts/build/release.sh'
       - '.github/workflows/build-binary.yml'
-      - 'scripts/benchmarks/recovery/**'
+      - 'scripts/bench/recovery/**'
       - 'scripts/bench/recovery-maintenance/**'
       - 'go.mod'
       - 'go.sum'

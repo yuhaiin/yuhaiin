@@ -15,22 +15,22 @@ import (
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func TestRegisterV2PatternsAreServeMuxCompatible(t *testing.T) {
+func TestRegisterPatternsAreServeMuxCompatible(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			_ = handler(w, r)
 		})
-	}, V2Services{})
+	}, Services{})
 }
 
-func TestV2RouteTableHasExactlyOneHandlerPerPattern(t *testing.T) {
-	handlers := newV2Handlers(V2Services{})
-	seen := make(map[string]struct{}, len(v2Routes))
-	for _, route := range v2Routes {
+func TestRouteTableHasExactlyOneHandlerPerPattern(t *testing.T) {
+	handlers := newHandlerSet(Services{})
+	seen := make(map[string]struct{}, len(endpointRoutes))
+	for _, route := range endpointRoutes {
 		if _, exists := seen[route.pattern]; exists {
 			t.Fatalf("duplicate route pattern %q", route.pattern)
 		}
@@ -39,15 +39,15 @@ func TestV2RouteTableHasExactlyOneHandlerPerPattern(t *testing.T) {
 			t.Fatalf("route %q has no handler for endpoint %q", route.pattern, route.endpoint)
 		}
 	}
-	if len(handlers.values) != len(v2Routes) {
-		t.Fatalf("handlers=%d routes=%d: handler registration and route table diverged", len(handlers.values), len(v2Routes))
+	if len(handlers.values) != len(endpointRoutes) {
+		t.Fatalf("handlers=%d routes=%d: handler registration and route table diverged", len(handlers.values), len(endpointRoutes))
 	}
 }
 
-func TestV2RoutePatternsUsePostRPCExceptStreams(t *testing.T) {
-	for _, route := range v2Routes {
-		pattern := v2RoutePattern(route)
-		if isV2StreamEndpoint(route.endpoint) {
+func TestRoutePatternsUsePostRPCExceptStreams(t *testing.T) {
+	for _, route := range endpointRoutes {
+		pattern := routePattern(route)
+		if isStreamEndpoint(route.endpoint) {
 			if pattern != route.pattern {
 				t.Fatalf("stream route %q changed from %q to %q", route.endpoint, route.pattern, pattern)
 			}
@@ -70,12 +70,12 @@ func (s nodeExtraInfoControllerStub) ExtraInfo(context.Context, string) (contrac
 	return s.info, s.err
 }
 
-func TestV2NodeExtraInfo(t *testing.T) {
+func TestNodeExtraInfo(t *testing.T) {
 	want := contractnode.NodeExtraInfo{GlobalProtect: &contractnode.GlobalProtectInfo{
 		TunnelPrefix:     "192.0.2.8/32",
 		AccessRoutesIPv4: []string{"198.51.100.0/24"},
 	}}
-	api := v2API{services: V2Services{Node: nodeExtraInfoControllerStub{info: want}}}
+	api := rpcAPI{services: Services{Node: nodeExtraInfoControllerStub{info: want}}}
 	got, err := api.nodeExtraInfo(t.Context(), &idRequest{ID: "pa-node"})
 	if err != nil {
 		t.Fatalf("node extra info failed: %v", err)
@@ -85,7 +85,7 @@ func TestV2NodeExtraInfo(t *testing.T) {
 		t.Fatalf("node extra info = %+v, want %+v", got, want)
 	}
 
-	api.services.Node = nodeExtraInfoControllerStub{err: plainstore.ErrNotFound}
+	api.services.Node = nodeExtraInfoControllerStub{err: store.ErrNotFound}
 	if _, err := api.nodeExtraInfo(t.Context(), &idRequest{ID: "inactive-node"}); err == nil {
 		t.Fatal("missing runtime extra info was accepted")
 	} else if rpcErr, ok := err.(*rpcError); !ok || rpcErr.status != http.StatusNotFound {
@@ -111,15 +111,15 @@ func (resolverCacheAPIStub) ClearCache(_ context.Context, resolver, domain strin
 	return contractresolver.DNSCacheClearResponse{Removed: 2}, nil
 }
 
-func TestV2ResolverCacheAPI(t *testing.T) {
+func TestResolverCacheAPI(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Errorf("handler %s: %v", pattern, err)
 			}
 		})
-	}, V2Services{ResolverCache: resolverCacheAPIStub{}})
+	}, Services{ResolverCache: resolverCacheAPIStub{}})
 
 	listRecorder := httptest.NewRecorder()
 	mux.ServeHTTP(listRecorder, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/resolver.cache.get", strings.NewReader(`{}`)))
@@ -147,7 +147,7 @@ func TestV2ResolverCacheAPI(t *testing.T) {
 }
 
 type listConfigRuntimeStub struct {
-	store *plainstore.RouteSettingsStore
+	store *store.RouteSettingsStore
 }
 
 type routeRuntimeStub struct {
@@ -184,16 +184,16 @@ func (s activationListRuntimeStub) ActivationStatus(context.Context) (contractro
 	return contractroute.ListActivationStatus{HostIndexRefreshAt: s.refreshAt}, nil
 }
 
-func TestV2RouteActivationIsCombined(t *testing.T) {
+func TestRouteActivationIsCombined(t *testing.T) {
 	listApplied, ruleApplied := 0, 0
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Fatal(err)
 			}
 		})
-	}, V2Services{
+	}, Services{
 		Lists: activationListRuntimeStub{refreshAt: 123, applied: &listApplied},
 		Rules: routeRuntimeStub{applyAt: 456, applied: &ruleApplied},
 	})
@@ -211,7 +211,7 @@ func TestV2RouteActivationIsCombined(t *testing.T) {
 	}
 }
 
-func TestV2RuleDraftOwnsListsAndRejectsStaleUpdates(t *testing.T) {
+func TestRuleDraftOwnsListsAndRejectsStaleUpdates(t *testing.T) {
 	ctx := t.Context()
 	db, err := storagesqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -219,13 +219,13 @@ func TestV2RuleDraftOwnsListsAndRejectsStaleUpdates(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Fatal(err)
 			}
 		})
-	}, V2Services{RouteRules: plainstore.NewRouteRuleStore(db.DB()), RouteLists: plainstore.NewRouteListStore(db.DB()), RouteEditor: plainstore.NewRouteEditorStore(db.DB())})
+	}, Services{RouteRules: store.NewRouteRuleStore(db.DB()), RouteLists: store.NewRouteListStore(db.DB()), RouteEditor: store.NewRouteEditorStore(db.DB())})
 	body := `{"rule":{"id":"rule-a","name":"Websites","mode":"direct","revision":0,"rules":[{"type":"host","host":{"list":"private-a"}}]},"lists":[{"id":"private-a","name":"Websites","type":"host","source":{"type":"local","local":{"lists":["example.com"]}}}]}`
 	call := func(operation, data string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
@@ -253,7 +253,7 @@ func TestV2RuleDraftOwnsListsAndRejectsStaleUpdates(t *testing.T) {
 	if deleted := call("route.rule.delete", `{"id":"rule-a"}`); deleted.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", deleted.Code, deleted.Body.String())
 	}
-	if _, err := plainstore.NewRouteListStore(db.DB()).GetRouteList(ctx, "private-a"); !errors.Is(err, plainstore.ErrNotFound) {
+	if _, err := store.NewRouteListStore(db.DB()).GetRouteList(ctx, "private-a"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("private data survived rule deletion: %v", err)
 	}
 }
@@ -265,21 +265,21 @@ func (listConfigRuntimeStub) ActivationStatus(context.Context) (contractroute.Li
 	return contractroute.ListActivationStatus{}, nil
 }
 
-func TestV2RouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
+func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	ctx := t.Context()
 	sqliteStore, err := storagesqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sqliteStore.Close()
-	settings := plainstore.NewRouteSettingsStore(sqliteStore.DB())
-	if err := settings.SaveListSettings(ctx, plainstore.RouteListSettings{LastRefreshTime: 999}); err != nil {
+	settings := store.NewRouteSettingsStore(sqliteStore.DB())
+	if err := settings.SaveListSettings(ctx, store.RouteListSettings{LastRefreshTime: 999}); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{Lists: listConfigRuntimeStub{store: settings}, RouteSettings: settings})
+	}, Services{Lists: listConfigRuntimeStub{store: settings}, RouteSettings: settings})
 	body := `{"refreshInterval":"60","lastRefreshTime":"0","error":"NOT DOWNLOAD","hostIndexDisk":true,"maxMindDbGeoIp":{"downloadUrl":"https://example.com/geo.mmdb","error":"NOT DOWNLOAD"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/route.lists.config.put", strings.NewReader(body))
 	recorder := httptest.NewRecorder()
@@ -299,7 +299,7 @@ func TestV2RouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	}
 }
 
-func TestV2InboundCRUD(t *testing.T) {
+func TestInboundCRUD(t *testing.T) {
 	ctx := t.Context()
 	sqliteStore, err := storagesqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -308,13 +308,13 @@ func TestV2InboundCRUD(t *testing.T) {
 	defer func() { _ = sqliteStore.Close() }()
 
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				_ = writeError(w, http.StatusInternalServerError, "internal", err.Error())
 			}
 		})
-	}, V2Services{Inbounds: plainstore.NewInboundStore(sqliteStore.DB())})
+	}, Services{Inbounds: store.NewInboundStore(sqliteStore.DB())})
 
 	inbound := contractinbound.Inbound{
 		ID:      "reversetcp",
@@ -362,7 +362,7 @@ func TestV2InboundCRUD(t *testing.T) {
 	}
 }
 
-func TestV2TunAutoFakeIPRouteRoundTrip(t *testing.T) {
+func TestTunAutoFakeIPRouteRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	db, err := storagesqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -370,13 +370,13 @@ func TestV2TunAutoFakeIPRouteRoundTrip(t *testing.T) {
 	}
 	defer db.Close()
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Fatal(err)
 			}
 		})
-	}, V2Services{Inbounds: plainstore.NewInboundStore(db.DB())})
+	}, Services{Inbounds: store.NewInboundStore(db.DB())})
 	for _, flag := range []string{`,"autoFakeIpRoute":true`, `,"autoFakeIpRoute":false`, ""} {
 		body := `{"id":"tun","name":"tun","enabled":false,"network":{"type":"empty","empty":{}},"protocol":{"type":"tun","tun":{"routes":["192.0.2.0/24"]` + flag + `}}}`
 		saved := httptest.NewRecorder()
@@ -405,15 +405,15 @@ func (fakeDNSRouteSyncErrorStub) SaveFakeDNS(_ context.Context, req contractreso
 	return req, errors.New("update FakeIP routes for TUN: injected route failure")
 }
 
-func TestV2FakeDNSRouteSyncErrorIsReturned(t *testing.T) {
+func TestFakeDNSRouteSyncErrorIsReturned(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Fatal(err)
 			}
 		})
-	}, V2Services{ResolverConfig: fakeDNSRouteSyncErrorStub{}})
+	}, Services{ResolverConfig: fakeDNSRouteSyncErrorStub{}})
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/resolver.fakedns.put", strings.NewReader(`{"ipv4Range":"198.19.0.0/16","ipv6Range":"2001:2::/64"}`)))
 	if recorder.Code == http.StatusOK || !strings.Contains(recorder.Body.String(), "injected route failure") {

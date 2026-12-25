@@ -65,7 +65,7 @@ func completeImportStartup(t *testing.T, directory string, abort bool) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(db.DB().PingContext(t.Context()), db.Close()); err != nil {
+	if err := errors.Join(db.DB().Write().PingContext(t.Context()), db.Close()); err != nil {
 		return err
 	}
 	return startup.Complete()

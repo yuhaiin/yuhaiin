@@ -9,7 +9,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native"
 )
 
 // NewOutbound preserves the original fail-closed behavior unless reconnect

@@ -19,7 +19,7 @@ type direct struct {
 }
 
 func init() {
-	register.RegisterContractPoint("direct", func(config contractnode.Direct, _ netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("direct", func(config contractnode.Direct, _ netapi.Proxy) (netapi.Proxy, error) {
 		if iface := config.NetworkInterface; iface != "" {
 			return &direct{iface: iface}, nil
 		}

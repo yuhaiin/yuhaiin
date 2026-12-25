@@ -31,7 +31,7 @@ import (
 type ProxyEntry struct {
 	Proxy          netapi.Proxy
 	TCPDiagnostics lightweight.DiagnosticProvider
-	ContractConfig *contractnode.Node
+	Config         *contractnode.Node
 	Name           string
 	mu             sync.RWMutex
 }
@@ -65,8 +65,8 @@ func (p *ProxyStore) LoadOrCreate(ctx context.Context, hash string, f func() (*P
 	if store := netapi.GetContextOrNil(ctx); store != nil {
 		store.Hash = hash
 		store.NodeName = pp.Name
-		if store.NodeName == "" && pp.ContractConfig != nil {
-			store.NodeName = pp.ContractConfig.Name
+		if store.NodeName == "" && pp.Config != nil {
+			store.NodeName = pp.Config.Name
 		}
 	}
 
@@ -115,5 +115,5 @@ func (p *ProxyStore) UpdateMetadata(id string, node contractnode.Node) {
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 	entry.Name = node.Name
-	entry.ContractConfig = &node
+	entry.Config = &node
 }

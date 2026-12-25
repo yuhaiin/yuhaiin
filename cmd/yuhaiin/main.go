@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	recoverycmd "github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/recovery"
+	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/recoverycmd"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/servicehost"
-	updatecmd "github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/update"
+	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/updatecmd"
 	"github.com/Asutorufa/yuhaiin/internal/version"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/log"

@@ -82,12 +82,12 @@ type mcpTest struct {
 func newMCPTest(t *testing.T) *mcpTest {
 	t.Helper()
 	nodes := &fakeNodes{}
-	m := newMCPTestWith(t, httpapi.V2Services{Settings: fakeSettings{}, Node: nodes})
+	m := newMCPTestWith(t, httpapi.Services{Settings: fakeSettings{}, Node: nodes})
 	m.nodes = nodes
 	return m
 }
 
-func newMCPTestWith(t *testing.T, services httpapi.V2Services) *mcpTest {
+func newMCPTestWith(t *testing.T, services httpapi.Services) *mcpTest {
 	t.Helper()
 	runtime, err := OpenRuntime(t.Context(), t.TempDir())
 	if err != nil {

@@ -21,7 +21,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/tailscale/wireguard-go/conn"
 	wgdevice "github.com/tailscale/wireguard-go/device"
 )
 
@@ -47,7 +46,7 @@ func TestLightweightWireGuardInterop(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = peerNet.Close() })
-	peer := wgdevice.NewDevice(peerNet, conn.NewDefaultBind(), &wgdevice.Logger{Verbosef: func(string, ...any) {}, Errorf: t.Logf})
+	peer := wgdevice.NewDevice(peerNet, newDefaultBind(), &wgdevice.Logger{Verbosef: func(string, ...any) {}, Errorf: t.Logf})
 	t.Cleanup(peer.Close)
 	if err := peer.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=0\npublic_key=%s\nallowed_ip=192.0.2.1/32\nallowed_ip=2001:db8::1/128\n", hex.EncodeToString(peerKey.Bytes()), hex.EncodeToString(clientKey.PublicKey().Bytes()))); err != nil {
 		t.Fatal(err)

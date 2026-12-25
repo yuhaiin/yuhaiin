@@ -83,8 +83,9 @@ func (r *UserUsage) Report(ctx context.Context, q usage.Query) (usage.Report, er
 		return usage.Report{}, err
 	}
 	// SQLite uses a deferred transaction for a consistent multi-query snapshot;
-	// it has no per-transaction read-only mode. This report only runs SELECTs.
-	tx, err := r.db.BeginTx(ctx, nil)
+	// it has no per-transaction read-only mode. The read pool enforces that this
+	// report only runs SELECTs.
+	tx, err := r.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return usage.Report{}, err
 	}
@@ -238,7 +239,7 @@ func (r *UserUsage) Audit(ctx context.Context, q usage.Query) (usage.AuditPage, 
 		return usage.AuditPage{}, err
 	}
 	args = append(args, q.Limit+1)
-	rows, err := r.db.QueryContext(ctx, `SELECT data_json FROM user_usage_audit WHERE `+where+` ORDER BY started_at DESC,id DESC LIMIT ?`, args...)
+	rows, err := r.db.Read().QueryContext(ctx, `SELECT data_json FROM user_usage_audit WHERE `+where+` ORDER BY started_at DESC,id DESC LIMIT ?`, args...)
 	if err != nil {
 		return usage.AuditPage{}, err
 	}
@@ -277,7 +278,7 @@ func (r *UserUsage) UsageUsers(ctx context.Context, after string, limit int) ([]
 	if limit < 1 || limit > 200 {
 		return nil, ErrUsageQuery
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT DISTINCT user_id FROM user_usage_totals WHERE (?='' OR user_id>?) ORDER BY user_id LIMIT ?`, after, after, limit)
+	rows, err := r.db.Read().QueryContext(ctx, `SELECT DISTINCT user_id FROM user_usage_totals WHERE (?='' OR user_id>?) ORDER BY user_id LIMIT ?`, after, after, limit)
 	if err != nil {
 		return nil, err
 	}

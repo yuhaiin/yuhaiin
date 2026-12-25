@@ -137,7 +137,7 @@ func TestUserUsageRetentionKeepsLifetimeDailyRollupAndActiveAudit(t *testing.T) 
 		t.Fatalf("daily=%+v err=%v", day, err)
 	}
 	var hours int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM user_usage_buckets WHERE period='hour'`).Scan(&hours); err != nil || hours != 0 {
+	if err := r.db.Read().QueryRow(`SELECT COUNT(*) FROM user_usage_buckets WHERE period='hour'`).Scan(&hours); err != nil || hours != 0 {
 		t.Fatalf("expired hours=%d err=%v", hours, err)
 	}
 	for range 110 {
@@ -255,7 +255,7 @@ func TestUserUsageFailedFlushRetainsImmutableBatch(t *testing.T) {
 	s := r.register(usageInfo("alice", "phone", "one"), c, nil)
 	c.upload.Add(10)
 	r.sample(time.Now())
-	if _, err := r.db.Exec(`CREATE TRIGGER usage_write_failure BEFORE INSERT ON user_usage_totals BEGIN SELECT RAISE(ABORT,'test failure'); END`); err != nil {
+	if _, err := r.db.Write().Exec(`CREATE TRIGGER usage_write_failure BEFORE INSERT ON user_usage_totals BEGIN SELECT RAISE(ABORT,'test failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Flush(t.Context()); err == nil || !r.Health().PersistenceError {
@@ -264,7 +264,7 @@ func TestUserUsageFailedFlushRetainsImmutableBatch(t *testing.T) {
 	c.upload.Add(20)
 	s.end()
 	r.sample(time.Now())
-	if _, err := r.db.Exec(`DROP TRIGGER usage_write_failure`); err != nil {
+	if _, err := r.db.Write().Exec(`DROP TRIGGER usage_write_failure`); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Flush(t.Context()); err != nil {
@@ -315,7 +315,7 @@ func TestUserUsageRestartRetainsHistoryAndMarksInterrupted(t *testing.T) {
 	// sessions first, while real recovery only runs before any session exists.
 	var result string
 	var endedAt int64
-	if err := r.db.QueryRowContext(t.Context(), `SELECT result, json_extract(data_json,'$.endedAt') FROM user_usage_audit WHERE user_id='alice'`).Scan(&result, &endedAt); err != nil {
+	if err := r.db.Read().QueryRowContext(t.Context(), `SELECT result, json_extract(data_json,'$.endedAt') FROM user_usage_audit WHERE user_id='alice'`).Scan(&result, &endedAt); err != nil {
 		t.Fatal(err)
 	}
 	if result != "interrupted" || endedAt == 0 {

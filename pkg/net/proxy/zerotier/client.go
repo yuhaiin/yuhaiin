@@ -63,7 +63,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("zerotier", func(c contractnode.ZeroTier, previous netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("zerotier", func(c contractnode.ZeroTier, previous netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(c, previous)
 	})
 }

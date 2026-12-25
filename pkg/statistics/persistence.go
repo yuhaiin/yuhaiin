@@ -9,13 +9,14 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 )
 
-func prepareStatisticStatement(db *sql.DB, query string) *sql.Stmt {
+func prepareStatisticStatement(db *sqldb.DB, query string) *sql.Stmt {
 	if db == nil {
 		return nil
 	}
-	stmt, err := db.PrepareContext(context.Background(), query)
+	stmt, err := db.Write().PrepareContext(context.Background(), query)
 	if err != nil {
 		log.Warn("prepare statistic statement failed", "err", err)
 	}
@@ -29,7 +30,7 @@ func closeStatisticStatement(stmt *sql.Stmt) error {
 	return stmt.Close()
 }
 
-func execStatisticStatement(ctx context.Context, tx *sql.Tx, stmt *sql.Stmt, db *sql.DB, query string, args ...any) error {
+func execStatisticStatement(ctx context.Context, tx *sql.Tx, stmt *sql.Stmt, db *sqldb.DB, query string, args ...any) error {
 	var err error
 	switch {
 	case tx != nil && stmt != nil:
@@ -39,7 +40,7 @@ func execStatisticStatement(ctx context.Context, tx *sql.Tx, stmt *sql.Stmt, db 
 	case stmt != nil:
 		_, err = stmt.ExecContext(ctx, args...)
 	default:
-		_, err = db.ExecContext(ctx, query, args...)
+		_, err = db.Write().ExecContext(ctx, query, args...)
 	}
 	return err
 }
@@ -56,7 +57,7 @@ func storeSQLiteConnection(s *sqliteInfoStore, h *SQLiteHistory, id uint64, info
 		return err
 	}
 	ctx := context.Background()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -89,7 +90,7 @@ type pendingConnectionHistory struct {
 }
 
 type connectionPersistence struct {
-	db      *sql.DB
+	db      *sqldb.DB
 	session *sqliteInfoStore
 	history *SQLiteHistory
 
@@ -106,7 +107,7 @@ type connectionPersistence struct {
 	closeOnce sync.Once
 }
 
-func newConnectionPersistence(db *sql.DB, session *sqliteInfoStore, history *SQLiteHistory) *connectionPersistence {
+func newConnectionPersistence(db *sqldb.DB, session *sqliteInfoStore, history *SQLiteHistory) *connectionPersistence {
 	if db == nil || session == nil || history == nil {
 		return nil
 	}
@@ -226,7 +227,7 @@ func (p *connectionPersistence) flush() error {
 	p.mu.Unlock()
 
 	ctx := context.Background()
-	tx, err := p.db.BeginTx(ctx, nil)
+	tx, err := p.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		p.requeue(upserts, deletes, historyQ)
 		return err
@@ -344,7 +345,7 @@ func (s *sqliteInfoStore) loadMany(ids []uint64) []contractconnection.Connection
 	if s.db == nil || len(ids) == 0 {
 		return infos
 	}
-	rows, err := s.db.QueryContext(context.Background(), `SELECT id, summary_json FROM connection_sessions`)
+	rows, err := s.db.Read().QueryContext(context.Background(), `SELECT id, summary_json FROM connection_sessions`)
 	if err != nil {
 		log.Warn("load sqlite connection sessions failed", "err", err)
 		return infos

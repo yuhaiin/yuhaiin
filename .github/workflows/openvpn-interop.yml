@@ -12,7 +12,7 @@ on:
       - "pkg/net/proxy/tun/lightweight/**"
       - "pkg/net/proxy/openvpn/**"
       - "pkg/contract/node/**"
-      - "pkg/register/point.go"
+      - "pkg/register/register.go"
       - "scripts/bench/openvpn/**"
       - ".github/workflows/openvpn-interop.yml"
   workflow_dispatch:

@@ -26,7 +26,7 @@ type Set struct {
 	strategy string
 }
 
-func NewContractSet(nodes []string, strategy string, runtime *NodeRuntime) (netapi.Proxy, error) {
+func NewSet(nodes []string, strategy string, runtime *NodeRuntime) (netapi.Proxy, error) {
 	ns := slices.Compact(nodes)
 	if len(ns) == 0 {
 		return nil, fmt.Errorf("nodes is empty")

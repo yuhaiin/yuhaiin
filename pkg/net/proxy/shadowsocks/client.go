@@ -22,7 +22,7 @@ type Shadowsocks struct {
 }
 
 func init() {
-	register.RegisterContractPoint("shadowsocks", func(config contractnode.Shadowsocks, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("shadowsocks", func(config contractnode.Shadowsocks, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Method:   config.Method,
 			Password: config.Password,

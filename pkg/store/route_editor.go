@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"strings"
 	"time"
 	"uuid"
@@ -30,12 +31,12 @@ func (e *ResourceInUseError) Error() string {
 
 // RouteEditorStore owns rule/list lifecycle and transactions. It deliberately
 // has no dependency on matching indexes or proxy implementations.
-type RouteEditorStore struct{ db *sql.DB }
+type RouteEditorStore struct{ db *sqldb.DB }
 
-func NewRouteEditorStore(db *sql.DB) *RouteEditorStore { return &RouteEditorStore{db: db} }
+func NewRouteEditorStore(db *sqldb.DB) *RouteEditorStore { return &RouteEditorStore{db: db} }
 
 func (s *RouteEditorStore) Get(ctx context.Context, id string) (contractroute.RuleDraft, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Read().BeginTx(ctx, nil)
 	if err != nil {
 		return contractroute.RuleDraft{}, err
 	}
@@ -207,7 +208,7 @@ func (s *RouteEditorStore) Save(ctx context.Context, draft contractroute.RuleDra
 	}
 	draft.Rule.Revision = revision + 1
 	now := time.Now().Unix()
-	if err := SaveRouteRuleContract(ctx, tx, draft.Rule, priority, now); err != nil {
+	if err := SaveRouteRule(ctx, tx, draft.Rule, priority, now); err != nil {
 		return contractroute.RuleDraft{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM route_lists_v2 WHERE owner_rule_id = ?`, draft.Rule.ID); err != nil {
@@ -221,7 +222,7 @@ func (s *RouteEditorStore) Save(ctx context.Context, draft contractroute.RuleDra
 		} else {
 			private = append(private, list)
 		}
-		if err := SaveRouteListContract(ctx, tx, list, now); err != nil {
+		if err := SaveRouteList(ctx, tx, list, now); err != nil {
 			return contractroute.RuleDraft{}, err
 		}
 	}
@@ -280,7 +281,7 @@ func validateTarget(ctx context.Context, tx *sql.Tx, rule contractroute.RouteRul
 			return fmt.Errorf("default destination cannot contain an ID")
 		}
 	case "node":
-		node, err := getNodeContract(ctx, tx, rule.Target.ID)
+		node, err := getNode(ctx, tx, rule.Target.ID)
 		if err != nil {
 			return err
 		}
@@ -292,7 +293,7 @@ func validateTarget(ctx context.Context, tx *sql.Tx, rule contractroute.RouteRul
 		if err := tx.QueryRowContext(ctx, `SELECT node_id FROM outbound_selectors WHERE id = ?`, rule.Target.ID).Scan(&id); err != nil {
 			return fmt.Errorf("selected outbound is unavailable: %w", err)
 		}
-		node, err := getNodeContract(ctx, tx, id)
+		node, err := getNode(ctx, tx, id)
 		if err != nil {
 			return err
 		}

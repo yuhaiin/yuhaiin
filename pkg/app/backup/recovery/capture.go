@@ -13,6 +13,7 @@ import (
 	"time"
 
 	backupfs "github.com/Asutorufa/yuhaiin/pkg/app/backup/internal/backupfs"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
@@ -121,7 +122,7 @@ func withRecoveryJobStore(ctx context.Context, directory string, fn func(*backup
 	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF"); err != nil {
 		return err
 	}
-	return fn(backupstore.New(db))
+	return fn(backupstore.New(sqldb.Single(db)))
 }
 
 // Capture coordinates one immutable queued request. The existing

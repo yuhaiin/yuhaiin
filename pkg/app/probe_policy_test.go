@@ -19,7 +19,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/node"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // Start owns global DNS/metrics/network monitors. A subprocess exercises the
@@ -42,13 +42,13 @@ func TestApplicationProbePolicyStartupAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := plainstore.NewInboundStore(db.DB()).TrafficControl(t.Context()); err != nil {
+	if _, err := store.NewInboundStore(db.DB()).TrafficControl(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO inbound_traffic_control(id,config_json) VALUES(1,'{"enabled":true,"defaultProfile":"missing"}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO inbound_traffic_control(id,config_json) VALUES(1,'{"enabled":true,"defaultProfile":"missing"}')`); err != nil {
 		t.Fatal(err)
 	}
-	rules := plainstore.NewRouteRuleStore(db.DB())
+	rules := store.NewRouteRuleStore(db.DB())
 	rule := contractroute.RouteRule{ID: "probe-policy", Name: "Probe policy", Mode: "block", Rules: []contractroute.RuleExpr{{Type: "always", Always: &contractroute.MatchAllExpr{}}}}
 	if err := rules.SaveRule(t.Context(), rule, 1, 0); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestApplicationProbePolicyStartupAndRecovery(t *testing.T) {
 	if _, err := runtime.NodeRuntime.Latency(t.Context(), "a", request); err == nil {
 		t.Fatal("uninitialized traffic policy admitted a probe")
 	}
-	cfgStore := inbound.NewContractStore(plainstore.NewInboundStore(db.DB()), runtime.Inbound)
+	cfgStore := inbound.NewStore(store.NewInboundStore(db.DB()), runtime.Inbound)
 	if err := cfgStore.SaveTrafficControl(t.Context(), trafficcontrol.Config{}); err != nil {
 		t.Fatal(err)
 	}

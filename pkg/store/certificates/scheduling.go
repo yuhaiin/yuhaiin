@@ -15,7 +15,7 @@ const ManualAttemptInterval = 5 * time.Minute
 // Queue records an explicit initial/manual request. Manual clicks cannot defeat
 // failure backoff, Retry-After, an active lease, or the minimum attempt interval.
 func (s *Store) Queue(ctx context.Context, id string, revision uint64, now time.Time) (contract.Resource, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return contract.Resource{}, err
 	}
@@ -60,7 +60,7 @@ func (s *Store) Queue(ctx context.Context, id string, revision uint64, now time.
 
 func (s *Store) NextDNSCleanup(ctx context.Context) (time.Time, error) {
 	var due sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT MIN(json_extract(record_json,'$.notBefore')) FROM certificate_dns_cleanup`).Scan(&due)
+	err := s.db.Read().QueryRowContext(ctx, `SELECT MIN(json_extract(record_json,'$.notBefore')) FROM certificate_dns_cleanup`).Scan(&due)
 	if err != nil || !due.Valid {
 		return time.Time{}, err
 	}

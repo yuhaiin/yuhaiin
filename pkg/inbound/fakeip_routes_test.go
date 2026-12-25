@@ -148,7 +148,7 @@ func TestInboundSavingUnchangedTUNRetriesRoutesWithoutRestart(t *testing.T) {
 	server := &routeAccepterStub{}
 	config := contract.Inbound{ID: "tun", Name: "tun", Enabled: true, Protocol: contract.NewTypedProtocol(contract.TunProtocol{AutoFakeIPRoute: true})}
 	l.store.Store("tun", entry{contractConfig: &config, server: server})
-	if err := l.SaveContract(config); err != nil {
+	if err := l.Save(config); err != nil {
 		t.Fatal(err)
 	}
 	if server.closed || len(server.calls) != 1 {
@@ -156,7 +156,7 @@ func TestInboundSavingUnchangedTUNRetriesRoutesWithoutRestart(t *testing.T) {
 	}
 	disabled := config
 	disabled.Enabled = false
-	if err := l.SaveContract(disabled); err != nil {
+	if err := l.Save(disabled); err != nil {
 		t.Fatal(err)
 	}
 	if !server.closed || l.Interfaces().Len() != 0 {

@@ -1,8 +1,7 @@
-package yuhaiin
+package android
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -10,10 +9,11 @@ import (
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/migrate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/platformvpn"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func testStateDB(t *testing.T) *sql.DB {
+func testStateDB(t *testing.T) *sqldb.DB {
 	t.Helper()
 	state := migrate.NewStateDB(filepath.Join(t.TempDir(), "state.db"))
 	t.Cleanup(func() { _ = state.Close() })
@@ -29,8 +29,8 @@ func testStateDB(t *testing.T) *sql.DB {
 
 // legacyV1ConfigureTUN reproduces what the v1 Android APK writes on every VPN
 // start, so the migration and rollback contract can be tested.
-func legacyV1ConfigureTUN(ctx context.Context, db *sql.DB, fd int, cc string) error {
-	store := plainstore.NewInboundStore(db)
+func legacyV1ConfigureTUN(ctx context.Context, db *sqldb.DB, fd int, cc string) error {
+	store := store.NewInboundStore(db)
 	return store.Save(ctx, contractinbound.Inbound{ID: "tun", Name: "tun", Enabled: true,
 		Network: contractinbound.NewTypedNetwork(contractinbound.EmptyNetwork{}),
 		Protocol: contractinbound.NewTypedProtocol(contractinbound.TunProtocol{
@@ -39,9 +39,9 @@ func legacyV1ConfigureTUN(ctx context.Context, db *sql.DB, fd int, cc string) er
 		})}, 0)
 }
 
-func androidTunOf(t *testing.T, db *sql.DB) contractinbound.Inbound {
+func androidTunOf(t *testing.T, db *sqldb.DB) contractinbound.Inbound {
 	t.Helper()
-	list, err := plainstore.NewInboundStore(db).List(t.Context())
+	list, err := store.NewInboundStore(db).List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestEnsureAndroidTUNCreatesDisabledPlatformInbound(t *testing.T) {
 	if err := ensureAndroidTUNInbound(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := plainstore.NewInboundStore(db).List(t.Context())
+	list, _ := store.NewInboundStore(db).List(t.Context())
 	tuns := 0
 	for _, in := range list {
 		if in.Protocol.Type == contractinbound.ProtocolTun {
@@ -102,7 +102,7 @@ func TestEnsureAndroidTUNMigratesLegacyAndStaysRollbackSafe(t *testing.T) {
 	// The user enables and tunes the VPN in v2; later starts keep it.
 	in.Enabled = true
 	in.Protocol.Tun.MTU = 1400
-	if err := plainstore.NewInboundStore(db).Save(ctx, in, 0); err != nil {
+	if err := store.NewInboundStore(db).Save(ctx, in, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := ensureAndroidTUNInbound(ctx, db); err != nil {

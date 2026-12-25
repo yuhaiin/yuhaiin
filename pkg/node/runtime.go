@@ -25,7 +25,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 )
 
@@ -52,7 +52,7 @@ type NodeRuntime struct {
 
 	mu         sync.Mutex
 	sqlite     *storagesqlite.Store
-	nodes      *plainstore.NodeStore
+	nodes      *store.NodeStore
 	closed     bool
 	proxies    *ProxyStore
 	observer   *nodeObserver
@@ -74,7 +74,7 @@ func NewNodeRuntime(path string, options ...RuntimeOption) *NodeRuntime {
 	return r
 }
 
-func (r *NodeRuntime) openNodes(ctx context.Context) (*plainstore.NodeStore, error) {
+func (r *NodeRuntime) openNodes(ctx context.Context) (*store.NodeStore, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -94,7 +94,7 @@ func (r *NodeRuntime) openNodes(ctx context.Context) (*plainstore.NodeStore, err
 		return nil, fmt.Errorf("load outbound runtime statistics: %w", err)
 	}
 	r.sqlite = sqliteStore
-	r.nodes = plainstore.NewNodeStore(sqliteStore.DB())
+	r.nodes = store.NewNodeStore(sqliteStore.DB())
 	r.observer = observer
 	selectors, err := newSelectorRuntime(ctx, r, r.nodes)
 	if err != nil {
@@ -179,7 +179,7 @@ func (r *NodeRuntime) Save(ctx context.Context, node contractnode.Node) (contrac
 	return node, nil
 }
 
-func (r *NodeRuntime) ReplaceRemoteContractNodes(ctx context.Context, group string, points []contractnode.Node) error {
+func (r *NodeRuntime) ReplaceRemoteNodes(ctx context.Context, group string, points []contractnode.Node) error {
 	nodes, err := r.openNodes(ctx)
 	if err != nil {
 		return err
@@ -235,7 +235,7 @@ func (r *NodeRuntime) Remove(ctx context.Context, id string) error {
 	}
 	deleteNode := func() error {
 		err := nodes.Delete(ctx, id)
-		if errors.Is(err, plainstore.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
 		return err
@@ -273,7 +273,7 @@ func (r *NodeRuntime) Select(ctx context.Context, selection contractnode.Selecti
 	return r.clearIdleProxies(ctx, nodes)
 }
 
-func (r *NodeRuntime) clearIdleProxies(ctx context.Context, nodes *plainstore.NodeStore) error {
+func (r *NodeRuntime) clearIdleProxies(ctx context.Context, nodes *store.NodeStore) error {
 	ids, err := nodes.UsingIDs(ctx)
 	if err != nil {
 		return err
@@ -327,8 +327,8 @@ func (r *NodeRuntime) Active(context.Context) ([]contractnode.Node, error) {
 		}
 		value.mu.RLock()
 		defer value.mu.RUnlock()
-		if value.ContractConfig != nil {
-			items = append(items, *value.ContractConfig)
+		if value.Config != nil {
+			items = append(items, *value.Config)
 		}
 		return true
 	})
@@ -404,7 +404,7 @@ func (r *NodeRuntime) ExtraInfo(ctx context.Context, id string) (contractnode.No
 		if status := r.idleLANLinkStatus(ctx, id); status != nil {
 			return contractnode.NodeExtraInfo{LANLink: status}, nil
 		}
-		return contractnode.NodeExtraInfo{}, plainstore.ErrNotFound
+		return contractnode.NodeExtraInfo{}, store.ErrNotFound
 	}
 	return info, nil
 }
@@ -425,7 +425,7 @@ func (r *NodeRuntime) Latency(ctx context.Context, id string, req contractnode.L
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	node, epoch, err := r.cachedNode(ctx, id)
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return contractnode.LatencyResponse{}, fmt.Errorf("node not found")
 	}
 	if err != nil {
@@ -514,7 +514,7 @@ func (r *NodeRuntime) Latency(ctx context.Context, id string, req contractnode.L
 	return result, err
 }
 
-func (r *NodeRuntime) getContractDialer(ctx context.Context, id string, node contractnode.Node, expected ...uint64) (netapi.Proxy, error) {
+func (r *NodeRuntime) getDialer(ctx context.Context, id string, node contractnode.Node, expected ...uint64) (netapi.Proxy, error) {
 	if id == "" {
 		return nil, fmt.Errorf("node ID is empty")
 	}
@@ -549,11 +549,11 @@ func (r *NodeRuntime) getContractDialer(ctx context.Context, id string, node con
 		if netapi.IsBackgroundProbe(ctx) && requiresEstablishedClient(resolved.Chain) {
 			return nil, netapi.ErrBackgroundProbeUnavailable
 		}
-		proxy, diagnostics, err := register.ContractDialerWithDiagnostics(resolved)
+		proxy, diagnostics, err := register.DialerWithDiagnostics(resolved)
 		if err != nil {
 			return nil, err
 		}
-		return &ProxyEntry{Proxy: proxy, TCPDiagnostics: diagnostics, ContractConfig: &node, Name: node.Name}, nil
+		return &ProxyEntry{Proxy: proxy, TCPDiagnostics: diagnostics, Config: &node, Name: node.Name}, nil
 	})
 	if err != nil {
 		if r.observer != nil && !localProbeDenial(err) {
@@ -610,7 +610,7 @@ func (r *NodeRuntime) selected(ctx context.Context, network string) (netapi.Prox
 	if !ok {
 		return nil, fmt.Errorf("selected %s node not found", network)
 	}
-	return r.getContractDialer(ctx, id, n, snapshot.generations[id])
+	return r.getDialer(ctx, id, n, snapshot.generations[id])
 }
 
 func (r *NodeRuntime) GetDialerByID(ctx context.Context, id string) (netapi.Proxy, error) {
@@ -618,7 +618,7 @@ func (r *NodeRuntime) GetDialerByID(ctx context.Context, id string) (netapi.Prox
 	if err != nil {
 		return nil, err
 	}
-	return r.getContractDialer(ctx, id, n, epoch)
+	return r.getDialer(ctx, id, n, epoch)
 }
 
 type latencyDialer struct {

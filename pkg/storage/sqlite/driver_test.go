@@ -34,7 +34,7 @@ func TestNativeExecPragmaScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	conn, err := store.DB().Conn(t.Context())
+	conn, err := store.DB().Write().Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,18 +63,18 @@ func TestStorePoolReplacementPreservesPragmas(t *testing.T) {
 			}
 			defer store.Close()
 			// Recreate physical connections, as database/sql can after invalidation.
-			store.DB().SetMaxIdleConns(0)
-			if got := queryInt(t, store.DB(), "PRAGMA foreign_keys"); got != 1 {
+			store.DB().Write().SetMaxIdleConns(0)
+			if got := queryInt(t, store.DB().Write(), "PRAGMA foreign_keys"); got != 1 {
 				t.Fatalf("replacement connection lost foreign_keys: %d", got)
 			}
 			want := int64(sqliteExpectedSynchronous)
 			if kind == "management" {
 				want = 2
 			}
-			if got := queryInt(t, store.DB(), "PRAGMA synchronous"); got != want {
+			if got := queryInt(t, store.DB().Write(), "PRAGMA synchronous"); got != want {
 				t.Fatalf("replacement synchronous: %d, want %d", got, want)
 			}
-			if got := queryInt(t, store.DB(), "PRAGMA busy_timeout"); got != sqliteExpectedBusyTimeout {
+			if got := queryInt(t, store.DB().Write(), "PRAGMA busy_timeout"); got != sqliteExpectedBusyTimeout {
 				t.Fatalf("replacement busy timeout: %d", got)
 			}
 		})
@@ -90,14 +90,14 @@ func TestNativeCancellationKeepsStoreUsable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	var sum int64
-	err = store.DB().QueryRowContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n`).Scan(&sum)
+	err = store.DB().Read().QueryRowContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n`).Scan(&sum)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("cancel query: %v", err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('after_cancel',?)", []byte{0, 1}); err != nil {
+	if _, err := store.DB().Write().ExecContext(t.Context(), "INSERT INTO metadata(key,value) VALUES('after_cancel',?)", []byte{0, 1}); err != nil {
 		t.Fatal(err)
 	}
-	if got := queryInt(t, store.DB(), "PRAGMA foreign_keys"); got != 1 {
+	if got := queryInt(t, store.DB().Write(), "PRAGMA foreign_keys"); got != 1 {
 		t.Fatalf("foreign keys after cancellation: %d", got)
 	}
 }

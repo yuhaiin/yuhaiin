@@ -12,8 +12,8 @@ func TestEveryRegisteredActionHasReviewedPermission(t *testing.T) {
 	for _, definition := range managementpermission.Catalog() {
 		known[definition.ID] = true
 	}
-	for _, route := range v2Routes {
-		pattern := v2RoutePattern(route)
+	for _, route := range endpointRoutes {
+		pattern := routePattern(route)
 		permission := permissions[pattern]
 		if permission == "" {
 			t.Errorf("unclassified actual registration: %s (%s)", pattern, route.endpoint)
@@ -23,7 +23,7 @@ func TestEveryRegisteredActionHasReviewedPermission(t *testing.T) {
 			t.Errorf("route %s uses permission %q missing from catalog", pattern, permission)
 		}
 	}
-	if len(permissions) != len(v2Routes) {
+	if len(permissions) != len(endpointRoutes) {
 		t.Fatal("route registry contains duplicate actual patterns")
 	}
 }

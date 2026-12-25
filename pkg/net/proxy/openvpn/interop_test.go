@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native"
 )
 
 func interopConfig(t testing.TB) Config {

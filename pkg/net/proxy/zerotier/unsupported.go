@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("zerotier", func(_ contractnode.ZeroTier, _ netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("zerotier", func(_ contractnode.ZeroTier, _ netapi.Proxy) (netapi.Proxy, error) {
 		return nil, errors.New("zerotier: native bridge is unavailable on this target (Android ARM64 requires CGO and NDK)")
 	})
 }

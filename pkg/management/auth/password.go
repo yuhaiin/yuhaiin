@@ -57,15 +57,15 @@ type PasswordService struct {
 
 func NewPasswordService(ctx context.Context, store *Store) (*PasswordService, error) {
 	p := &PasswordService{store: store, work: make(chan struct{}, 2), rates: make(map[string]rateWindow)}
-	if err := store.db.QueryRowContext(ctx, `SELECT setup FROM management_auth_setup WHERE id=1`).Scan(&p.key); err != nil {
+	if err := store.db.Read().QueryRowContext(ctx, `SELECT setup FROM management_auth_setup WHERE id=1`).Scan(&p.key); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		key := clientSalt()
-		if _, err := store.db.ExecContext(ctx, `INSERT INTO management_auth_setup(id,setup) VALUES(1,?) ON CONFLICT(id) DO NOTHING`, key); err != nil {
+		if _, err := store.db.Write().ExecContext(ctx, `INSERT INTO management_auth_setup(id,setup) VALUES(1,?) ON CONFLICT(id) DO NOTHING`, key); err != nil {
 			return nil, err
 		}
-		if err := store.db.QueryRowContext(ctx, `SELECT setup FROM management_auth_setup WHERE id=1`).Scan(&p.key); err != nil {
+		if err := store.db.Read().QueryRowContext(ctx, `SELECT setup FROM management_auth_setup WHERE id=1`).Scan(&p.key); err != nil {
 			return nil, err
 		}
 	}
@@ -127,7 +127,7 @@ func (p *PasswordService) Parameters(ctx context.Context, login string) (Passwor
 		return PasswordParameters{}, ErrInvalid
 	}
 	var salt []byte
-	err := p.store.db.QueryRowContext(ctx, `SELECT client_salt FROM management_users WHERE login=? COLLATE NOCASE`, login).Scan(&salt)
+	err := p.store.db.Read().QueryRowContext(ctx, `SELECT client_salt FROM management_users WHERE login=? COLLATE NOCASE`, login).Scan(&salt)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return PasswordParameters{}, err
@@ -164,7 +164,7 @@ func (p *PasswordService) Login(ctx context.Context, login, credential string) (
 	var id, kdf string
 	var salt, verifier []byte
 	var generation int64
-	err := p.store.db.QueryRowContext(ctx, `SELECT id,server_salt,credential,generation,password_kdf FROM management_users WHERE login=? COLLATE NOCASE AND disabled=0 AND credential IS NOT NULL`, login).Scan(&id, &salt, &verifier, &generation, &kdf)
+	err := p.store.db.Read().QueryRowContext(ctx, `SELECT id,server_salt,credential,generation,password_kdf FROM management_users WHERE login=? COLLATE NOCASE AND disabled=0 AND credential IS NOT NULL`, login).Scan(&id, &salt, &verifier, &generation, &kdf)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return IssuedCredential{}, err
@@ -186,7 +186,7 @@ func (p *PasswordService) Login(ctx context.Context, login, credential string) (
 			upgraded = nil
 		}
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedCredential{}, err
 	}
@@ -228,7 +228,7 @@ func (p *PasswordService) enrollment(ctx context.Context, secret string) (string
 	var id string
 	var generation int64
 	var salt []byte
-	err := p.store.db.QueryRowContext(ctx, `SELECT u.id,u.generation,COALESCE(c.enrollment_salt,u.client_salt) FROM management_credentials c JOIN management_users u ON u.id=c.user_id
+	err := p.store.db.Read().QueryRowContext(ctx, `SELECT u.id,u.generation,COALESCE(c.enrollment_salt,u.client_salt) FROM management_credentials c JOIN management_users u ON u.id=c.user_id
  WHERE c.verifier=? AND c.kind='enrollment' AND c.revoked=0 AND c.expires_at>? AND u.disabled=0 AND c.generation=u.generation`, verifier[:], time.Now().Unix()).Scan(&id, &generation, &salt)
 	if err != nil {
 		return "", 0, nil, ErrUnauthorized
@@ -254,7 +254,7 @@ func (p *PasswordService) Enroll(ctx context.Context, secret, credential string)
 	if err != nil {
 		return ErrInvalid
 	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
+	tx, err := p.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 
@@ -26,7 +26,7 @@ func TestConfigurationSnapshotRedactsEndpointsAcrossBoundedBatches(t *testing.T)
 		t.Fatal(err)
 	}
 	defer db.Close()
-	tx, err := db.DB().BeginTx(t.Context(), nil)
+	tx, err := db.DB().Write().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestConfigurationSnapshotRedactsEndpointsAcrossBoundedBatches(t *testing.T)
 	}
 	defer copy.Close()
 	var count, enabled int
-	if err := copy.DB().QueryRowContext(t.Context(), `SELECT count(*),sum(enabled) FROM nodes_v2`).Scan(&count, &enabled); err != nil || count != 130 || enabled != 0 {
+	if err := copy.DB().Read().QueryRowContext(t.Context(), `SELECT count(*),sum(enabled) FROM nodes_v2`).Scan(&count, &enabled); err != nil || count != 130 || enabled != 0 {
 		t.Fatal("some endpoints were skipped or enabled", count, enabled, err)
 	}
 }
@@ -74,7 +74,7 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite failed: %v", err)
 	}
-	settings := plainstore.NewSettingsStore(sqliteStore.DB())
+	settings := store.NewSettingsStore(sqliteStore.DB())
 	if err := backupstore.New(sqliteStore.DB()).RecordRecoveryRuntime(t.Context(), contractrecovery.Runtime{ManagementTLS: "disabled", WorkingDirectory: dir}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,17 +82,17 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if _, err := settings.Save(t.Context(), contractsettings.Settings{NetInterface: "before"}); err != nil {
 		t.Fatalf("write initial sqlite config failed: %v", err)
 	}
-	if _, err := sqliteStore.DB().ExecContext(t.Context(), `INSERT INTO subscriptions(name,updated_at,data_json) VALUES('source',1,'{"name":"source","url":"https://example.org/source-secret","type":"reserve"}')`); err != nil {
+	if _, err := sqliteStore.DB().Write().ExecContext(t.Context(), `INSERT INTO subscriptions(name,updated_at,data_json) VALUES('source',1,'{"name":"source","url":"https://example.org/source-secret","type":"reserve"}')`); err != nil {
 		t.Fatal(err)
 	}
 	shaping := trafficcontrol.Config{Enabled: true, Global: trafficcontrol.Profile{Upload: trafficcontrol.Rate{BytesPerSecond: 2048, BurstBytes: 2048}}}
-	if err := plainstore.NewInboundStore(sqliteStore.DB()).SaveTrafficControl(t.Context(), shaping); err != nil {
+	if err := store.NewInboundStore(sqliteStore.DB()).SaveTrafficControl(t.Context(), shaping); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqliteStore.DB().ExecContext(t.Context(), `INSERT INTO user_usage_settings(id,options_json) VALUES(1,'{"auditDays":30,"maxAuditRows":100000,"hourlyDays":30,"dailyDays":365}'); UPDATE route_configuration_state SET saved_revision=42,applied_revision=41,applied_rules_json='[]',applied_config_json='{}' WHERE id=1`); err != nil {
+	if _, err := sqliteStore.DB().Write().ExecContext(t.Context(), `INSERT INTO user_usage_settings(id,options_json) VALUES(1,'{"auditDays":30,"maxAuditRows":100000,"hourlyDays":30,"dailyDays":365}'); UPDATE route_configuration_state SET saved_revision=42,applied_revision=41,applied_rules_json='[]',applied_config_json='{}' WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	jsonConfiguration, err := storagesqlite.ExportConfig(t.Context(), sqliteStore.DB())
+	jsonConfiguration, err := storagesqlite.ExportConfig(t.Context(), sqliteStore.DB().Write())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,19 +101,19 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer jsonTarget.Close()
-	if err := storagesqlite.RestoreConfig(t.Context(), jsonTarget.DB(), jsonConfiguration); err != nil {
+	if err := storagesqlite.RestoreConfig(t.Context(), jsonTarget.DB().Write(), jsonConfiguration); err != nil {
 		t.Fatal("configuration JSON could not be restored into a fresh database", err)
 	}
-	jsonShaping, err := plainstore.NewInboundStore(jsonTarget.DB()).TrafficControl(t.Context())
+	jsonShaping, err := store.NewInboundStore(jsonTarget.DB()).TrafficControl(t.Context())
 	if err != nil || !jsonShaping.Enabled || jsonShaping.Global.Upload.BytesPerSecond != 2048 {
 		t.Fatal("configuration JSON lost traffic control", jsonShaping, err)
 	}
 	var jsonSavedRevision, jsonAppliedRevision int
-	if err := jsonTarget.DB().QueryRowContext(t.Context(), `SELECT saved_revision,applied_revision FROM route_configuration_state WHERE id=1`).Scan(&jsonSavedRevision, &jsonAppliedRevision); err != nil || jsonSavedRevision != 42 || jsonAppliedRevision != 41 {
+	if err := jsonTarget.DB().Read().QueryRowContext(t.Context(), `SELECT saved_revision,applied_revision FROM route_configuration_state WHERE id=1`).Scan(&jsonSavedRevision, &jsonAppliedRevision); err != nil || jsonSavedRevision != 42 || jsonAppliedRevision != 41 {
 		t.Fatal("configuration JSON lost route activation state", jsonSavedRevision, jsonAppliedRevision, err)
 	}
 	var jsonUsage string
-	if err := jsonTarget.DB().QueryRowContext(t.Context(), `SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&jsonUsage); err != nil || !strings.Contains(jsonUsage, `"maxAuditRows":100000`) {
+	if err := jsonTarget.DB().Read().QueryRowContext(t.Context(), `SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&jsonUsage); err != nil || !strings.Contains(jsonUsage, `"maxAuditRows":100000`) {
 		t.Fatal("configuration JSON lost usage settings", jsonUsage, err)
 	}
 
@@ -132,10 +132,10 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := historical.DB().ExecContext(t.Context(), `INSERT INTO route_registries(id,name,url,enabled,builtin,updated_at) VALUES('old-private','Old registry','https://example.org/manifest?token=legacy-private-source',1,0,1)`); err != nil {
+	if _, err := historical.DB().Write().ExecContext(t.Context(), `INSERT INTO route_registries(id,name,url,enabled,builtin,updated_at) VALUES('old-private','Old registry','https://example.org/manifest?token=legacy-private-source',1,0,1)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := historical.DB().ExecContext(t.Context(), `INSERT INTO nodes(hash,group_name,name,origin,updated_at,data_json) VALUES('archived','','Archived',1,1,'{"identityRecord":"historical-node-marker"}'); INSERT INTO inbounds(name,enabled,inbound_type,updated_at,data_json) VALUES('archived',0,'http',1,'{"identityRecord":"historical-inbound-marker"}'); INSERT INTO node_tags(tag_name,target_kind,target_id,updated_at) VALUES('archived-tag','node','archived',1)`); err != nil {
+	if _, err := historical.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes(hash,group_name,name,origin,updated_at,data_json) VALUES('archived','','Archived',1,1,'{"identityRecord":"historical-node-marker"}'); INSERT INTO inbounds(name,enabled,inbound_type,updated_at,data_json) VALUES('archived',0,'http',1,'{"identityRecord":"historical-inbound-marker"}'); INSERT INTO node_tags(tag_name,target_kind,target_id,updated_at) VALUES('archived-tag','node','archived',1)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := historical.Close(); err != nil {
@@ -153,10 +153,10 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 	if err := backupstore.New(sqliteStore.DB()).Save(t.Context(), backupOptions); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqliteStore.DB().ExecContext(t.Context(), `INSERT INTO gateway_ca VALUES(1,1,'target-cert','target-private-key')`); err != nil {
+	if _, err := sqliteStore.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_ca VALUES(1,1,'target-cert','target-private-key')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqliteStore.DB().ExecContext(t.Context(), `INSERT INTO subscriptions(name,updated_at,data_json) VALUES('target',1,'{"name":"target","url":"https://example.org/target-secret","type":"reserve"}')`); err != nil {
+	if _, err := sqliteStore.DB().Write().ExecContext(t.Context(), `INSERT INTO subscriptions(name,updated_at,data_json) VALUES('target',1,'{"name":"target","url":"https://example.org/target-secret","type":"reserve"}')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := sqliteStore.Close(); err != nil {
@@ -172,22 +172,22 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 		t.Fatalf("reopen sqlite failed: %v", err)
 	}
 	defer reopened.Close()
-	reopenedSettings := plainstore.NewSettingsStore(reopened.DB())
+	reopenedSettings := store.NewSettingsStore(reopened.DB())
 	var legacyURL string
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT url FROM route_registries WHERE id='old-private'`).Scan(&legacyURL); err != nil || legacyURL != "https://example.org/manifest?token=legacy-private-source" {
+	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT url FROM route_registries WHERE id='old-private'`).Scan(&legacyURL); err != nil || legacyURL != "https://example.org/manifest?token=legacy-private-source" {
 		t.Fatal("local restoration changed the historical private source", err)
 	}
 	for _, table := range []string{"nodes", "inbounds"} {
 		var historicalDocument string
-		if err := reopened.DB().QueryRowContext(t.Context(), "SELECT data_json FROM "+table).Scan(&historicalDocument); err != nil || !strings.Contains(historicalDocument, "historical-") {
+		if err := reopened.DB().Read().QueryRowContext(t.Context(), "SELECT data_json FROM "+table).Scan(&historicalDocument); err != nil || !strings.Contains(historicalDocument, "historical-") {
 			t.Fatal("local restoration lost an inactive historical document", table, err)
 		}
 	}
 	var legacyTag string
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT tag_name FROM node_tags`).Scan(&legacyTag); err != nil || legacyTag != "archived-tag" {
+	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT tag_name FROM node_tags`).Scan(&legacyTag); err != nil || legacyTag != "archived-tag" {
 		t.Fatal("local restoration lost its historical tag", err)
 	}
-	if data, err := storagesqlite.ExportConfig(t.Context(), reopened.DB()); err == nil || len(data) != 0 {
+	if data, err := storagesqlite.ExportConfig(t.Context(), reopened.DB().Write()); err == nil || len(data) != 0 {
 		t.Fatal("restored historical URL was permitted in a new plaintext export")
 	}
 	got, err := reopenedSettings.Load(t.Context())
@@ -202,23 +202,23 @@ func TestBackupSQLiteSnapshotRestore(t *testing.T) {
 		t.Fatal("legacy configuration restore did not preserve local backup settings", restoredBackup, err)
 	}
 	var caKey string
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT private_key_pem FROM gateway_ca`).Scan(&caKey); err != nil || caKey != "target-private-key" {
+	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT private_key_pem FROM gateway_ca`).Scan(&caKey); err != nil || caKey != "target-private-key" {
 		t.Fatal("legacy configuration restore changed local CA identity", err)
 	}
 	var subscriptions int
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&subscriptions); err != nil || subscriptions != 0 {
+	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&subscriptions); err != nil || subscriptions != 0 {
 		t.Fatal("legacy configuration restore retained old subscriptions", subscriptions, err)
 	}
-	restoredShaping, err := plainstore.NewInboundStore(reopened.DB()).TrafficControl(t.Context())
+	restoredShaping, err := store.NewInboundStore(reopened.DB()).TrafficControl(t.Context())
 	if err != nil || !restoredShaping.Enabled || restoredShaping.Global.Upload.BytesPerSecond != 2048 {
 		t.Fatal("S3 configuration restore lost traffic control", restoredShaping, err)
 	}
 	var savedRevision, appliedRevision int
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT saved_revision,applied_revision FROM route_configuration_state WHERE id=1`).Scan(&savedRevision, &appliedRevision); err != nil || savedRevision != 42 || appliedRevision != 41 {
+	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT saved_revision,applied_revision FROM route_configuration_state WHERE id=1`).Scan(&savedRevision, &appliedRevision); err != nil || savedRevision != 42 || appliedRevision != 41 {
 		t.Fatal("S3 configuration restore lost route activation state", savedRevision, appliedRevision, err)
 	}
 	var usageOptions string
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&usageOptions); err != nil || !strings.Contains(usageOptions, `"maxAuditRows":100000`) {
+	if err := reopened.DB().Read().QueryRowContext(t.Context(), `SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&usageOptions); err != nil || !strings.Contains(usageOptions, `"maxAuditRows":100000`) {
 		t.Fatal("S3 configuration restore lost usage settings", usageOptions, err)
 	}
 }
@@ -238,7 +238,7 @@ func TestLegacyBackupRestoreCannotReplaceActiveSQLiteOwner(t *testing.T) {
 	if err := backup.restoreStateDB(t.Context(), snapshot); err == nil {
 		t.Fatal("legacy restore replaced an actively owned WAL database")
 	}
-	if err := db.DB().PingContext(t.Context()); err != nil {
+	if err := db.DB().Write().PingContext(t.Context()); err != nil {
 		t.Fatal("rejected restore invalidated the current database owner", err)
 	}
 }
@@ -253,7 +253,7 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 	}
 	defer sqliteStore.Close()
 
-	settings := plainstore.NewSettingsStore(sqliteStore.DB())
+	settings := store.NewSettingsStore(sqliteStore.DB())
 	if _, err := settings.Save(t.Context(), contractsettings.Settings{NetInterface: "before"}); err != nil {
 		t.Fatalf("write initial sqlite config failed: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 	}
 
 	db := sqliteStore.DB()
-	if _, err := db.Exec(`
+	if _, err := db.Write().Exec(`
 		INSERT INTO statistics_kv(key, value_int, updated_at) VALUES ('total_upload', 100, 1);
 		INSERT INTO traffic_hourly(bucket_start_utc, upload_bytes, download_bytes, updated_at) VALUES (1, 100, 200, 1);
 		INSERT INTO connection_history(protocol, addr, process_name, hit_count, last_seen_at, last_connection_json)
@@ -328,7 +328,7 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 	}
 
 	// Runtime-only updates must not invalidate the S3 snapshot hash.
-	if _, err := db.Exec(`
+	if _, err := db.Write().Exec(`
 		UPDATE user_usage_audit SET checkpoint_at = 3, data_json = '{"result":"closed","upload":"100"}' WHERE id = 'audit-1';
 		INSERT INTO user_usage_audit(id,user_id,credential_id,inbound_id,node_id,protocol,source,target,result,started_at,checkpoint_at,data_json)
 		VALUES ('audit-2','user','','','','tcp','client','example.net:443','closed',3,4,'{"result":"closed"}');
@@ -357,7 +357,7 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 
 	for _, table := range []string{"configuration_changes", "statistics_kv", "traffic_hourly", "connection_history", "fakeip_entries", "telemetry_dimension_values", "traffic_dimension_hourly", "traffic_dimension_daily", "failure_dimension_hourly", "failure_dimension_daily", "user_usage_audit", "user_usage_totals", "user_usage_buckets", "user_usage_activity", "user_usage_users", "user_usage_flush", "gateway_statistics", "inbound_statistics"} {
 		var count int
-		if err := snapshotStore.DB().QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
+		if err := snapshotStore.DB().Read().QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatalf("count sanitized table %s failed: %v", table, err)
 		}
 		if count != 0 {
@@ -366,7 +366,7 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 	}
 
 	var backupData string
-	if err := snapshotStore.DB().QueryRow(`SELECT data_json FROM backup_settings WHERE id = 1`).Scan(&backupData); err != nil {
+	if err := snapshotStore.DB().Read().QueryRow(`SELECT data_json FROM backup_settings WHERE id = 1`).Scan(&backupData); err != nil {
 		t.Fatalf("read sanitized backup settings failed: %v", err)
 	}
 	gotBackup, err := backupstore.New(snapshotStore.DB()).Get(t.Context())
@@ -380,21 +380,21 @@ func TestBackupSQLiteSnapshotExcludesRuntimeState(t *testing.T) {
 		t.Fatalf("sanitized backup interval = %d, want 30", gotBackup.Interval)
 	}
 	var savedUsageOptions string
-	if err := snapshotStore.DB().QueryRow(`SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&savedUsageOptions); err != nil {
+	if err := snapshotStore.DB().Read().QueryRow(`SELECT options_json FROM user_usage_settings WHERE id=1`).Scan(&savedUsageOptions); err != nil {
 		t.Fatalf("read preserved usage settings failed: %v", err)
 	}
 	if !strings.Contains(savedUsageOptions, `"maxAuditRows":100000`) {
 		t.Fatalf("usage settings were not preserved: %s", savedUsageOptions)
 	}
 	var savedTrafficControl string
-	if err := snapshotStore.DB().QueryRow(`SELECT config_json FROM inbound_traffic_control WHERE id=1`).Scan(&savedTrafficControl); err != nil {
+	if err := snapshotStore.DB().Read().QueryRow(`SELECT config_json FROM inbound_traffic_control WHERE id=1`).Scan(&savedTrafficControl); err != nil {
 		t.Fatalf("read preserved inbound traffic control failed: %v", err)
 	}
 	if savedTrafficControl != "{}" {
 		t.Fatalf("inbound traffic control was not preserved: %s", savedTrafficControl)
 	}
 	var localAuditCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM user_usage_audit`).Scan(&localAuditCount); err != nil {
+	if err := db.Read().QueryRow(`SELECT COUNT(*) FROM user_usage_audit`).Scan(&localAuditCount); err != nil {
 		t.Fatal(err)
 	}
 	if localAuditCount != 2 {
@@ -413,7 +413,7 @@ func TestBackupSQLiteRejectsUnclassifiedTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, err := store.DB().Exec(`CREATE TABLE unexpected_events (event TEXT)`); err != nil {
+	if _, err := store.DB().Write().Exec(`CREATE TABLE unexpected_events (event TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 

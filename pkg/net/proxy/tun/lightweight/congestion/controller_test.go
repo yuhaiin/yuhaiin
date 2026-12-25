@@ -146,3 +146,22 @@ func TestRenoGrowthRecovery(t *testing.T) {
 		t.Fatal("timeout")
 	}
 }
+
+func TestRenoInflatesOnlyWithoutSACK(t *testing.T) {
+	const mss = 1000
+	for _, delivered := range []uint64{0, mss} {
+		c := newReno(Config{MSS: mss, MaxWindow: 1 << 20})
+		c.OnLoss(LossEvent{BytesInFlight: 40 * mss})
+		before := c.CongestionWindow()
+		for range 10 {
+			c.OnAck(AckEvent{InRecovery: true, NewlyDelivered: delivered})
+		}
+		want := before
+		if delivered == 0 {
+			want += 10 * mss
+		}
+		if got := c.CongestionWindow(); got != want {
+			t.Fatalf("delivered %d per ACK: window %d, want %d", delivered, got, want)
+		}
+	}
+}

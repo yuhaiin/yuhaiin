@@ -541,7 +541,7 @@ func (l *Inbound) ListenerSnapshot(id string) (registered bool, streams, packets
 	return true, entry.counters.streams.Load(), entry.counters.packets.Load(), entry.counters.pings.Load()
 }
 
-func (l *Inbound) SaveContract(req contract.Inbound) (result error) {
+func (l *Inbound) Save(req contract.Inbound) (result error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -594,8 +594,8 @@ func (l *Inbound) SaveContract(req contract.Inbound) (result error) {
 				l.store.Store(key, entry{contractConfig: &req, server: x.server, counters: x.counters})
 				return nil
 			}
-			if r, ok := x.server.(contractReconfigurer); ok {
-				if handled, err := r.ReconfigureContract(req); handled {
+			if r, ok := x.server.(inboundReconfigurer); ok {
+				if handled, err := r.ReconfigureInbound(req); handled {
 					if err == nil {
 						l.store.Store(key, entry{contractConfig: &req, server: x.server, counters: x.counters})
 					}
@@ -626,7 +626,7 @@ func (l *Inbound) SaveContract(req contract.Inbound) (result error) {
 		counters = new(ingressCounters)
 		l.countersByID[key] = counters
 	}
-	server, err := listenContractWith(req, &handlerWrap{id: req.ID, name: req.Name, handler: l, counters: counters}, l.fakeIPRanges,
+	server, err := listenWith(req, &handlerWrap{id: req.ID, name: req.Name, handler: l, counters: counters}, l.fakeIPRanges,
 		listenDeps{provider: l.authentication, hostLoopbackDialer: l.hostLoopbackDialer})
 	if err != nil {
 		log.Error("start contract server failed", "name", req.Name, "id", req.ID, "err", err)

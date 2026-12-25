@@ -24,7 +24,7 @@ func readAuditConfiguration(ctx context.Context, q auditRowReader) (auditConfigu
 	return out, err
 }
 func (s *Store) AuditSettings(ctx context.Context) (AuditSettings, error) {
-	cfg, err := readAuditConfiguration(ctx, s.db)
+	cfg, err := readAuditConfiguration(ctx, s.db.Read())
 	return publicAuditSettings(cfg), err
 }
 

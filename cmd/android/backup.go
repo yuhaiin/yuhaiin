@@ -1,4 +1,4 @@
-package yuhaiin
+package android
 
 import (
 	"context"
@@ -42,7 +42,7 @@ func withConfigDB(fn func(context.Context, *storagesqlite.Store) error) error {
 func ExportConfig() ([]byte, error) {
 	var data []byte
 	err := withConfigDB(func(ctx context.Context, store *storagesqlite.Store) (err error) {
-		data, err = storagesqlite.ExportDeviceBackup(ctx, store.DB())
+		data, err = storagesqlite.ExportDeviceBackup(ctx, store.DB().Write())
 		return err
 	})
 	return data, err
@@ -50,7 +50,7 @@ func ExportConfig() ([]byte, error) {
 
 func ValidateConfig(data []byte) error {
 	return withConfigDB(func(ctx context.Context, store *storagesqlite.Store) error {
-		return storagesqlite.ValidateConfig(ctx, store.DB(), data)
+		return storagesqlite.ValidateConfig(ctx, store.DB().Write(), data)
 	})
 }
 
@@ -63,7 +63,7 @@ func ImportConfig(data []byte) error {
 	}
 	defer func() { _ = lock.Close() }()
 	return withConfigDB(func(ctx context.Context, store *storagesqlite.Store) error {
-		return storagesqlite.RestoreConfig(ctx, store.DB(), data)
+		return storagesqlite.RestoreConfig(ctx, store.DB().Write(), data)
 	})
 }
 

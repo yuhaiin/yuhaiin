@@ -15,7 +15,7 @@ func (s *InboundStore) LoadIngressStatistics(ctx context.Context) (map[string]co
 	if s == nil || s.db == nil {
 		return nil, errors.New("inbound store database is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT inbound_id,accepted_streams,received_packets,received_pings FROM inbound_statistics`)
+	rows, err := s.db.Read().QueryContext(ctx, `SELECT inbound_id,accepted_streams,received_packets,received_pings FROM inbound_statistics`)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (s *InboundStore) SaveIngressStatistics(ctx context.Context, values map[str
 	if len(values) == 0 {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

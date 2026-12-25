@@ -36,7 +36,7 @@ func TestPodmanLiveConnectivity(t *testing.T) {
 	configuration.DataDir.Store(t.TempDir())
 	t.Cleanup(func() { configuration.DataDir.Store(oldDir) })
 
-	proxy, err := register.ContractDialer(contractnode.Node{
+	proxy, err := register.Dialer(contractnode.Node{
 		ID: "codex-podman-live-e2e", Name: "Podman ZeroTier live test", Origin: "test",
 		Chain: []contractnode.Protocol{{
 			Type:     "zerotier",

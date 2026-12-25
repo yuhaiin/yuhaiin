@@ -100,9 +100,12 @@ func (c *TCPConn) retransmit(now time.Time) {
 		}
 	}
 }
-func (c *TCPConn) onTimer(now time.Time) {
+func (c *TCPConn) onTimer(time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// Ignore the scheduler's clock: waiting for the lock may take milliseconds, and
+	// loss detection relies on transmission times that follow the send order.
+	now := time.Now()
 	if c.state == Closed {
 		return
 	}

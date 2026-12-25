@@ -35,11 +35,11 @@ func TestSubscriptionStoreSaveListDeleteLinks(t *testing.T) {
 	}
 
 	var dataJSON string
-	if err := sqliteStore.DB().QueryRowContext(ctx, `SELECT data_json FROM subscriptions WHERE name = 'remote'`).Scan(&dataJSON); err != nil {
+	if err := sqliteStore.DB().Read().QueryRowContext(ctx, `SELECT data_json FROM subscriptions WHERE name = 'remote'`).Scan(&dataJSON); err != nil {
 		t.Fatal(err)
 	}
 	var stored contractsubscription.Link
-	if err := jsonUnmarshalContract(dataJSON, &stored); err != nil {
+	if err := jsonUnmarshal(dataJSON, &stored); err != nil {
 		t.Fatalf("link decode failed: %v; json=%s", err, dataJSON)
 	}
 	if stored.Type != "trojan" {
@@ -58,6 +58,6 @@ func TestSubscriptionStoreSaveListDeleteLinks(t *testing.T) {
 	}
 }
 
-func jsonUnmarshalContract(data string, out any) error {
+func jsonUnmarshal(data string, out any) error {
 	return json.Unmarshal([]byte(data), out)
 }

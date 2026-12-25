@@ -12,7 +12,7 @@ func (s *Store) StartPasswordChange(ctx context.Context, actor Principal) (Issue
 	if actor.CredentialType != "session" || !actor.Allows(IdentityRead) {
 		return IssuedCredential{}, ErrForbidden
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return IssuedCredential{}, err
 	}

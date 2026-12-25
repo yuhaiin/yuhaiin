@@ -55,7 +55,7 @@ type Client struct {
 }
 
 func init() {
-	register.RegisterContractPoint("trojan", func(config contractnode.Trojan, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("trojan", func(config contractnode.Trojan, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Password: config.Password,
 			Peer:     config.Peer,

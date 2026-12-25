@@ -47,7 +47,7 @@ func TestSet(t *testing.T) {
 	_, err = runtime.Save(t.Context(), p2)
 	assert.NoError(t, err)
 
-	se, err := NewContractSet([]string{"a", "b"}, "round_robin", runtime)
+	se, err := NewSet([]string{"a", "b"}, "round_robin", runtime)
 	assert.NoError(t, err)
 
 	c, err := netapi.ParseAddress("tcp", "www.example.com")
@@ -99,7 +99,7 @@ func TestSetPublishesTheWinningCandidateMetadata(t *testing.T) {
 	started := make(chan struct{})
 	runtime.proxies.store.Store(first.ID, &ProxyEntry{Name: first.Name, Proxy: setCandidateProxy{laterStarted: started, winner: true}})
 	runtime.proxies.store.Store(later.ID, &ProxyEntry{Name: later.Name, Proxy: setCandidateProxy{laterStarted: started}})
-	proxy, err := NewContractSet([]string{first.ID, later.ID}, "round_robin", runtime)
+	proxy, err := NewSet([]string{first.ID, later.ID}, "round_robin", runtime)
 	if err != nil {
 		t.Fatal(err)
 	}

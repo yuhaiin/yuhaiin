@@ -11,7 +11,7 @@ import (
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestActionAndOrderChangesReuseMatchingIndexes(t *testing.T) {
@@ -254,13 +254,13 @@ func TestDegradedRuleKeepsHealthyORBranches(t *testing.T) {
 	not := func(child contractroute.RuleExpr) contractroute.RuleExpr {
 		return contractroute.RuleExpr{Type: "not", Not: &child}
 	}
-	snapshot := plainstore.RouteSnapshot{
+	snapshot := store.RouteSnapshot{
 		Revision: 42,
 		Lists: []contractroute.RouteListDetail{
 			{ID: "ads", Name: "Ads", Type: "host", Source: contractroute.ListSource{Type: "remote", Remote: &contractroute.RemoteSource{URLs: []string{goodURL}}}},
 			{ID: "malware", Name: "Malware", Type: "host", Source: contractroute.ListSource{Type: "remote", Remote: &contractroute.RemoteSource{URLs: []string{missingURL}}}},
 		},
-		Rules: []plainstore.RouteRuleEntry{
+		Rules: []store.RouteRuleEntry{
 			{Rule: contractroute.RouteRule{ID: "block", Name: "Block unsafe", Mode: "block", Rules: []contractroute.RuleExpr{any(host("malware"), host("ads"))}}},
 		},
 	}
@@ -314,7 +314,7 @@ func TestDegradedRuleKeepsHealthyORBranches(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			snapshot.Rules = []plainstore.RouteRuleEntry{{Rule: contractroute.RouteRule{ID: "block", Mode: "block", Rules: []contractroute.RuleExpr{tc.expr}}}}
+			snapshot.Rules = []store.RouteRuleEntry{{Rule: contractroute.RouteRule{ID: "block", Mode: "block", Rules: []contractroute.RuleExpr{tc.expr}}}}
 			apply()
 			for _, check := range []struct {
 				domain string
@@ -330,7 +330,7 @@ func TestDegradedRuleKeepsHealthyORBranches(t *testing.T) {
 
 	// Once the missing list is available, the normal compiled matcher
 	// becomes active again without editing or disabling the block rule.
-	snapshot.Rules = []plainstore.RouteRuleEntry{{Rule: contractroute.RouteRule{ID: "block", Mode: "block", Rules: []contractroute.RuleExpr{any(host("malware"), host("ads"))}}}}
+	snapshot.Rules = []store.RouteRuleEntry{{Rule: contractroute.RouteRule{ID: "block", Mode: "block", Rules: []contractroute.RuleExpr{any(host("malware"), host("ads"))}}}}
 	if err := os.WriteFile(missingPath, []byte("malware.example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

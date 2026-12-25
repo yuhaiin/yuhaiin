@@ -16,7 +16,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestInboundRuntimeRPCReportsFailedStartAndRetriesPersistedConfiguration(t *testing.T) {
@@ -26,7 +26,7 @@ func TestInboundRuntimeRPCReportsFailedStartAndRetriesPersistedConfiguration(t *
 	}
 	runtime := inbound.NewInbound(netapi.NewErrProxy(errors.New("unused test proxy")))
 	t.Cleanup(func() { _ = runtime.Close(); _ = db.Close() })
-	configStore := inbound.NewContractStore(plainstore.NewInboundStore(db.DB()), runtime)
+	configStore := inbound.NewStore(store.NewInboundStore(db.DB()), runtime)
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -37,13 +37,13 @@ func TestInboundRuntimeRPCReportsFailedStartAndRetriesPersistedConfiguration(t *
 		t.Fatal("occupied port accepted")
 	}
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := handler(w, r); err != nil {
 				t.Errorf("handler: %v", err)
 			}
 		})
-	}, V2Services{Inbounds: configStore})
+	}, Services{Inbounds: configStore})
 	call := func(operation, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		response := httptest.NewRecorder()

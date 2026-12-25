@@ -220,7 +220,7 @@ func (h *DNSHistory) List(ctx context.Context, r contract.ListRequest) (contract
 		return contract.ListResponse{}, err
 	}
 	var total int
-	if err := h.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM dns_query_history`+w.sql(), w.args...).Scan(&total); err != nil {
+	if err := h.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM dns_query_history`+w.sql(), w.args...).Scan(&total); err != nil {
 		return contract.ListResponse{}, err
 	}
 	if r.Page < 0 || r.Page > dnsHistoryMaxPage || r.Page > 1 && r.Cursor != "" {
@@ -242,7 +242,7 @@ func (h *DNSHistory) List(ctx context.Context, r contract.ListRequest) (contract
 		w.add(`(created_at < ? OR (created_at = ? AND id < ?))`, createdAt, createdAt, id)
 	}
 	args := append(w.args, limit+1, (page-1)*limit)
-	rows, err := h.db.QueryContext(ctx, `SELECT `+dnsHistoryListColumns+` FROM dns_query_history`+w.sql()+` ORDER BY `+order+` LIMIT ? OFFSET ?`, args...)
+	rows, err := h.db.Read().QueryContext(ctx, `SELECT `+dnsHistoryListColumns+` FROM dns_query_history`+w.sql()+` ORDER BY `+order+` LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return contract.ListResponse{}, err
 	}
@@ -273,7 +273,7 @@ func (h *DNSHistory) List(ctx context.Context, r contract.ListRequest) (contract
 var ErrDNSHistoryNotFound = errors.New("dns history record not found")
 
 func (h *DNSHistory) Get(ctx context.Context, id int64) (contract.Record, error) {
-	row := h.db.QueryRowContext(ctx, `SELECT `+dnsHistoryDetailColumns+` FROM dns_query_history WHERE id = ?`, id)
+	row := h.db.Read().QueryRowContext(ctx, `SELECT `+dnsHistoryDetailColumns+` FROM dns_query_history WHERE id = ?`, id)
 	record, _, err := scanDNSHistory(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contract.Record{}, ErrDNSHistoryNotFound
@@ -351,7 +351,7 @@ func (h *DNSHistory) Stats(ctx context.Context, r contract.StatsRequest) (contra
 	s := contract.Stats{From: from, To: to, Recorder: h.Status()}
 	var avg sql.NullFloat64
 	var sums [7]sql.NullInt64
-	err := h.db.QueryRowContext(ctx, `SELECT COUNT(*),
+	err := h.db.Read().QueryRowContext(ctx, `SELECT COUNT(*),
 		SUM(`+dnsHistoryAnsweredSQL+`), SUM(outcome = 'dropped'), SUM(outcome = 'timeout'), SUM(outcome = 'write_error'),
 		SUM(fakeip_returned), SUM(cache_status = 'hit'), SUM(cache_status = 'miss'), AVG(duration_ns)
 		FROM dns_query_history WHERE created_at >= ? AND created_at < ?`,
