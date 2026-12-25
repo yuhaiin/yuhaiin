@@ -136,7 +136,7 @@ verification before versus 88.1–88.3 ms after, and 0 versus 796 allocated byte
 of password guessing. It affects the optional embedded Basic API, not forwarding
 or account-session verification. Reproduce with `go test ./pkg/app -run '^$'
 -bench '^BenchmarkLegacyBasicAuth$' -benchmem -benchtime=1s -count=2`; retained
-results are in [the benchmark fixture directory](benchmarks/data/legacy-basic-auth-2026-10-30/).
+results are in [the benchmark fixture directory](archive/benchmarks/legacy-basic-auth-2026-10-30/).
 
 Lost/expired enrollment or lost-password recovery requires local execution:
 

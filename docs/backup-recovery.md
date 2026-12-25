@@ -157,8 +157,8 @@ With current-format Node and Inbound field validation, the same fixture measured
 versus 33.77–34.18 ms and about 2.61 MB/58,200 allocations after it (three runs,
 `-benchtime=2s`, same host, local warm filesystem). This measures backup
 creation rather than transfer or forwarding; allocation counts are cumulative.
-Raw [before](benchmarks/data/configuration-backup-2026-10-30/before-typed-validation.txt)
-and [after](benchmarks/data/configuration-backup-2026-10-30/after-typed-validation.txt)
+Raw [before](archive/benchmarks/configuration-backup-2026-10-30/before-typed-validation.txt)
+and [after](archive/benchmarks/configuration-backup-2026-10-30/after-typed-validation.txt)
 results are retained.
 After excluding inactive legacy copies, the base fixture (1,000 legacy and 1,000
 current nodes plus 10,000 runtime rows) measured 33.72–33.79 ms before versus
@@ -167,24 +167,24 @@ allocations (three runs, `BenchmarkConfigurationSnapshot`, `-benchtime=2s`, same
 Ryzen 5 5600G and warm filesystem). The sanitized output now omits the inactive
 1,000-row legacy set; this compares the changed backup content, not an identical
 payload or forwarding. Byte counts are cumulative allocations, not peak RSS.
-Raw [before](benchmarks/data/retired-config-copies-2026-10-30/before.txt) and
-[after](benchmarks/data/retired-config-copies-2026-10-30/after.txt) data are retained.
+Raw [before](archive/benchmarks/retired-config-copies-2026-10-30/before.txt) and
+[after](archive/benchmarks/retired-config-copies-2026-10-30/after.txt) data are retained.
 The same fixture plus 1,000 route lists containing refresh errors measured
 36.80–36.91 ms and about 2.61 MB/58,200 allocations before removing those
 errors, versus 59.77–59.97 ms and about 4.71 MB/99,600 allocations after (three
 runs, `BenchmarkConfigurationSnapshotWithRouteRefreshErrors`, `-benchtime=2s`,
 same host and warm filesystem). This exercises worst-case error-bearing list
 documents; allocations are cumulative, not peak RSS. Raw
-[before](benchmarks/data/route-backup-2026-10-30/before-redaction.txt) and
-[after](benchmarks/data/route-backup-2026-10-30/after-redaction.txt) results are
+[before](archive/benchmarks/route-backup-2026-10-30/before-redaction.txt) and
+[after](archive/benchmarks/route-backup-2026-10-30/after-redaction.txt) results are
 retained.
 The public-source URL check on this same route-list fixture measured
 60.33–60.84 ms and about 4.71 MB/99,600 allocations before, versus
 66.70–67.44 ms and about 7.04 MB/143,800 allocations after (three runs,
 `-benchtime=2s`). Validation reads one row at a time and does not retain the
 database in memory; allocated bytes are cumulative, not peak RSS. Raw
-[before](benchmarks/data/source-url-guard-2026-10-30/before.txt) and
-[after](benchmarks/data/source-url-guard-2026-10-30/after.txt) results are retained.
+[before](archive/benchmarks/source-url-guard-2026-10-30/before.txt) and
+[after](archive/benchmarks/source-url-guard-2026-10-30/after.txt) results are retained.
 The sanitizer processes at most 128 rows and roughly 1 MiB of replacements per
 batch, plus one potentially larger configuration document. The fixture excludes
 S3 transfer and does not establish performance for a large production database.
@@ -259,8 +259,8 @@ sizes can differ. The [AWS SDK upload documentation](https://docs.aws.amazon.com
 describes seekable-source behavior; this component uses sequential SDK object
 operations rather than a concurrently buffering upload manager.
 
-Raw [parent](benchmarks/data/backup-2026-10-26/parent.txt) and
-[current](benchmarks/data/backup-2026-10-26/current.txt) results are retained.
+Raw [parent](archive/benchmarks/backup-2026-10-26/parent.txt) and
+[current](archive/benchmarks/backup-2026-10-26/current.txt) results are retained.
 
 Tests use local HTTP/TLS servers and SQLite databases: exact upload/download,
 finite retries, cancelled headers/transfers, chunked oversize and truncated

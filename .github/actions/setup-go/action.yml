@@ -88,15 +88,15 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ steps.go-env.outputs.build }}
-        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
+        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
         restore-keys: |
-          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-
+          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-
 
     - name: Restore Go build cache
       if: inputs.build-cache == 'true' && steps.policy.outputs.save != 'true'
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.go-env.outputs.build }}
-        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
+        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-${{ inputs.dependency-key }}-${{ github.sha }}
         restore-keys: |
-          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'makefile') }}-
+          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.image }}-${{ steps.go-env.outputs.version }}-${{ inputs.cache-scope }}-${{ hashFiles('.github/actions/setup-go/action.yml', 'scripts/build/*.sh', 'Makefile') }}-

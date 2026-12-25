@@ -41,7 +41,7 @@ combine match results and choose an action. Obsolete tag/mirror paths are remove
 
 All listed flows are implemented in the two checkouts above. Browser interactions,
 request outcomes, inspected screenshots and validation limits are documented in
-[UX_AUDIT.md](UX_AUDIT.md).
+[ux-audit.md](ux-audit.md).
 
 - SQLite migrations 8–11 introduce stable identities, owned/shared lists, selectors
   and saved/applied revisions. RuleDraft saves matching data and rules atomically;

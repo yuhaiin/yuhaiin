@@ -103,7 +103,7 @@ process environment. Install IANA zoneinfo data (usually `tzdata`) to support
 regional time zones and daylight saving transitions.
 
 Run `yuhaiin wrap -socket /your/socket.sock -- <program> [args...]` when using
-a nondefault socket path. See [the design notes](research-cli-netns-wrap.md)
+a nondefault socket path. See [the design notes](archive/research-cli-netns-wrap.md)
 for sources and alternatives.
 
 ## Validation and benchmarks

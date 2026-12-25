@@ -167,7 +167,7 @@ gofmt: ## Verify the source code gofmt
 	find . -name '*.go' -type f \
 		-not \( \
 			-name '.golangci.yml' -o \
-			-name 'makefile' -o \
+			-name 'Makefile' -o \
 			-path './vendor/*' -prune -o \
 			-path './contrib/*' -prune \
 			-path './pkg/sysproxy/dll_windows/*' \

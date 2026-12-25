@@ -89,7 +89,7 @@ The Traffic Access Policy is **optional** and acts before the ordinary L4 forwar
 
 **SSTP server:** rootless TLS/PPP/MS-CHAPv2 termination uses existing per-user device credentials and the lightweight stack without a host TUN/TAP device or route changes. It supports IPv4 only, stores password-equivalent NT-hash verifier material and needs a newly issued/rotated credential to support SSTP.
 
-**Tailnet:** Tailscale connectivity uses the proven embedded `tsnet.Server` integration with Yuhaiin's configured outbound as its per-node network Underlay. TCP/UDP application traffic still runs through the shared lightweight userspace stack rather than an OS TUN. The previous `tailscaled.state` identity is reused when available; a node created only with `tailscale-lite` may need explicit enrollment or state recovery. See [Tailnet compatibility and rollback](docs/tailscale-rollback.md).
+**Tailnet:** Tailscale connectivity uses the proven embedded `tsnet.Server` integration with Yuhaiin's configured outbound as its per-node network Underlay. TCP/UDP application traffic still runs through the shared lightweight userspace stack rather than an OS TUN. The previous `tailscaled.state` identity is reused when available; a node created only with `tailscale-lite` may need explicit enrollment or state recovery. See [Tailnet compatibility and rollback](docs/archive/tailscale-rollback.md).
 
 **Support varies by protocol and platform.** The Linux-only SSH inbound is experimental. It runs as a normal user by default (user, network, mount and PID namespaces; no root or capabilities), also when Yuhaiin itself is started inside a user namespace such as `podman unshare` (shells keep the host UID/GID and file permissions), optionally lets sessions reach chosen host loopback ports (`127.0.0.1`/`::1`) transparently, but it isolates networking only: sessions share the host filesystem and run with the shell account's permissions. See [the SSH inbound guide](docs/ssh-session-inbound.md). The Krunlet inbound is a local Unix-socket integration, not a remote proxy listener. Some integrations have restricted transport/authentication modes. Nebula and ZeroTier are userspace outbound integrations, not general-purpose virtual Ethernet adapters. Check the linked implementation guides for supported features, packaging requirements, and limitations.
 
@@ -170,7 +170,7 @@ Yuhaiin separates **management identities** (who can administer the service) fro
 - **Explicit authentication modes.** `legacy` accepts existing shared credentials as unattributed traffic; `users` accepts only selected device credentials; `mixed` deliberately accepts both. Older configurations retain their original authentication behavior. Revoking a user does not revoke a shared password, but protected traffic access scopes reject unauthenticated or legacy-shared identities.
 - **Shared outbound credentials.** Supported outbound layers can reference centrally managed upstream secrets rather than embedding the same password in multiple node configurations. These secrets are distinct from local user credentials.
 
-For setup details, supported protocols, authentication behavior, and storage limitations, see [management authentication](docs/MANAGEMENT_AUTH.md) and [proxy and upstream credentials](docs/proxy-credentials.md).
+For setup details, supported protocols, authentication behavior, and storage limitations, see [management authentication](docs/management-auth.md) and [proxy and upstream credentials](docs/proxy-credentials.md).
 
 ### User traffic reports and connection audits
 
@@ -290,7 +290,7 @@ yuhaiin -host="127.0.0.1:50051" -path="$HOME/.config/yuhaiin"
 
 Open **http://127.0.0.1:50051** to configure your inbounds, nodes, routing policies, traffic control, and HTTP Gateway. On the first start of the server executable, find the **Initialization code** in the local startup output (valid for 15 minutes), then use **Create administrator** in the Web UI to enroll the first account. The code is not published through an unauthenticated HTTP endpoint.
 
-For automation, supply a code through `YUHAIIN_INITIALIZATION_CODE` or `yuhaiin run -initialization-code` (CLI takes precedence). Supplied codes are hidden from startup output and only apply until initialization completes. See [the initialization-code format and restart behavior](docs/MANAGEMENT_AUTH.md#first-time-setup-and-migration).
+For automation, supply a code through `YUHAIIN_INITIALIZATION_CODE` or `yuhaiin run -initialization-code` (CLI takes precedence). Supplied codes are hidden from startup output and only apply until initialization completes. See [the initialization-code format and restart behavior](docs/management-auth.md#first-time-setup-and-migration).
 
 After signing in, open **Account & Security** to manage users, traffic groups, custom roles, API tokens, OAuth/OIDC account links, Passkeys, browser sessions, authorized applications, proxy credentials, and security/audit reports. Administrators enable the OAuth authorization server and MCP under **Administration → OAuth & MCP** by setting the public issuer URL; MCP clients then connect to `https://YOUR_HOST/mcp`. Configure identity resource policies under **Traffic Control**. To attribute proxy traffic to a user, create a device credential and explicitly authorize that user on a supported inbound. A management account alone does not enable proxy authentication on an inbound.
 
@@ -310,7 +310,7 @@ The current web UI:
 
 - [HTTP Gateway architecture](docs/gateway/architecture.md) · [Configuration](docs/gateway/configuration.md) · [HTTPS interception](docs/gateway/interception.md)
 - [Gateway reverse proxy](docs/gateway/reverse-proxy.md) · [Benchmarks](docs/gateway/benchmarks.md)
-- [Management authentication](docs/MANAGEMENT_AUTH.md) · [Proxy and shared upstream credentials](docs/proxy-credentials.md) · [OIDC](docs/oidc.md)
+- [Management authentication](docs/management-auth.md) · [Proxy and shared upstream credentials](docs/proxy-credentials.md) · [OIDC](docs/oidc.md)
 - [OAuth 2.1 authorization server](docs/oauth.md) · [OAuth clients and the HTTP API](docs/oauth-clients.md) · [MCP server](docs/mcp.md)
 - [User usage reports](docs/user-usage.md) · [Traffic groups](docs/enterprise-identity.md) · [Traffic access policies](docs/traffic-access.md) · [Resource governance](docs/resource-governance.md)
 - [Traffic control](docs/traffic-control/README.md) · [Traffic-control benchmarks](docs/traffic-control/benchmarks.md) · [Intelligent selectors](docs/intelligent-selectors.md)

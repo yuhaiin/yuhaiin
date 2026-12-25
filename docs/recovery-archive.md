@@ -434,7 +434,7 @@ read-only SQLite inspection and external-recipient encryption to `io.Discard`;
 fixture creation, disk output, password KDF and full inventory/maintenance are
 excluded. This demonstrates bounded creation allocation for those inputs, not
 peak RSS, decryption allocation, complete recovery cost or network performance.
-[Raw results](benchmarks/data/recovery-2026-10-26/external-recipient.txt) are retained.
+[Raw results](archive/benchmarks/recovery-2026-10-26/external-recipient.txt) are retained.
 
 The complete offline-create path has a separate benchmark:
 `go test ./pkg/app/backup/recovery -run '^$' -bench '^BenchmarkFullRecoveryCreateExternalRecipient$'
@@ -446,7 +446,7 @@ inventory, asset staging, hashing, encryption, file sync and disk publication.
 Fixture creation and password KDF are excluded. It is a local warm-filesystem
 measurement of this fixture, not peak RSS, a many-node deployment, authentication
 database cost, slow-disk performance or a restore drill. There is no parent
-equivalent for this new operation. [Raw full-create results](benchmarks/data/recovery-2026-10-26/full-create.txt)
+equivalent for this new operation. [Raw full-create results](archive/benchmarks/recovery-2026-10-26/full-create.txt)
 are retained.
 
 ## Restore resource measurements
@@ -458,7 +458,7 @@ Run `go test ./pkg/app/backup/recovery -run '^$' -bench '^BenchmarkFullRecoveryR
 This includes decryption, inspection, staged rewrites, file sync and activation
 into an empty target. Fixture/encryption generation, cleanup, password KDF,
 replacing large originals, rollback and server startup are excluded. There is
-no equivalent parent operation. [Raw restore results](benchmarks/data/recovery-2026-10-26/full-restore.txt)
+no equivalent parent operation. [Raw restore results](archive/benchmarks/recovery-2026-10-26/full-restore.txt)
 are retained.
 
 Cumulative allocation grows with ciphertext because age v1.3.2 creates a fresh
@@ -485,7 +485,7 @@ python3 scripts/bench/recovery/memory.py \
 The runner uses one fresh Python wrapper/one restore child per sample and Linux
 `RUSAGE_CHILDREN.ru_maxrss`; fixture generation is a different process. The
 external private key is generated in a separate protected directory and is
-never printed. [Raw RSS results](benchmarks/data/recovery-2026-10-26/restore-rss.jsonl)
+never printed. [Raw RSS results](archive/benchmarks/recovery-2026-10-26/restore-rss.jsonl)
 are retained. The real startup/crash drill above provides separate correctness
 evidence, not a resource benchmark.
 

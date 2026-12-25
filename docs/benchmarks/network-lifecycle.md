@@ -37,10 +37,10 @@ go test ./pkg/net/dns/server -run '^$' \
   -bench '^BenchmarkDNSCachedBehindSlowQuery$' -benchtime=1000x -benchmem -count=3
 ```
 
-Raw data: [manager](data/network-lifecycle-2026-11-06/manager.txt),
-[DNS baseline](data/network-lifecycle-2026-11-06/dns-cache-before.txt),
-[DNS implementation](data/network-lifecycle-2026-11-06/dns-cache-after.txt),
-[environment](data/network-lifecycle-2026-11-06/environment.txt).
+Raw data: [manager](../archive/benchmarks/network-lifecycle-2026-11-06/manager.txt),
+[DNS baseline](../archive/benchmarks/network-lifecycle-2026-11-06/dns-cache-before.txt),
+[DNS implementation](../archive/benchmarks/network-lifecycle-2026-11-06/dns-cache-after.txt),
+[environment](../archive/benchmarks/network-lifecycle-2026-11-06/environment.txt).
 
 ## Executed validation
 

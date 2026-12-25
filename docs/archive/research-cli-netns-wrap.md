@@ -6,7 +6,7 @@ with `github.com/yuhaiin/sessionnet` at `efac23438c74`.
 Local command wrapping reuses the SSH inbound's namespace/TUN networking.
 The implementation adds a local Unix socket control endpoint and CLI while
 keeping packet processing in the running Yuhaiin service. See
-[Local CLI wrap](local-wrap.md) for configuration and validation commands.
+[Local CLI wrap](../local-wrap.md) for configuration and validation commands.
 
 ## Design decisions
 
@@ -25,10 +25,10 @@ keeping packet processing in the running Yuhaiin service. See
 - The packet adapter is shared with SSH through `processnet.Attach`, including
   namespace-scoped process lookup. FakeIP overlap checks follow runtime changes.
 
-Source: [CLI](../cmd/yuhaiin/wrap.go),
-[local service](../pkg/net/proxy/localwrap/server_linux.go),
-[packet adapter](../pkg/net/proxy/processnet/network_linux.go),
-[SSH integration](../pkg/net/proxy/sshserver/shared_linux.go).
+Source: [CLI](../../cmd/yuhaiin/wrap.go),
+[local service](../../pkg/net/proxy/localwrap/server_linux.go),
+[packet adapter](../../pkg/net/proxy/processnet/network_linux.go),
+[SSH integration](../../pkg/net/proxy/sshserver/shared_linux.go).
 
 ## Kernel and runtime constraints
 
