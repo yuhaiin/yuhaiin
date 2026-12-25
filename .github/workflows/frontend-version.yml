@@ -5,6 +5,9 @@ on:
     outputs:
       front_version:
         value: ${{ jobs.resolve.outputs.front_version }}
+      main_release:
+        description: Commit of the published rolling main release; empty when there is none.
+        value: ${{ jobs.resolve.outputs.main_release }}
 
 permissions:
   contents: read
@@ -18,9 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       front_version: ${{ steps.resolve.outputs.front_version }}
+      main_release: ${{ steps.resolve.outputs.main_release }}
     steps:
       - id: resolve
         run: |
           version=$(git ls-remote --exit-code https://github.com/yuhaiin/yuhaiin.github.io.git refs/heads/main | cut -f1)
           test -n "$version"
           echo "front_version=$version" >> "$GITHUB_OUTPUT"
+          release=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/tags/main | cut -f1)
+          echo "main_release=$release" >> "$GITHUB_OUTPUT"

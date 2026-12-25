@@ -13,6 +13,7 @@ on:
       - '.github/workflows/profiler.yml'
       - '.github/actions/setup-go/**'
       - 'scripts/ci/compile-tests.sh'
+      - '!**.md'
   schedule:
     - cron: '53 3 * * 6'
   workflow_dispatch:
@@ -30,23 +31,17 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [darwin, windows]
-        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
         with:
-          cache-scope: profiler-cross-${{ matrix.os }}-${{ matrix.arch }}
-      - name: Cross-compile profiler test executable without running it
-        env:
-          TARGET_OS: ${{ matrix.os }}
-          TARGET_ARCH: ${{ matrix.arch }}
+          cache-scope: profiler-cross
+      - name: Cross-compile profiler test executables without running them
         run: |
-          bash scripts/ci/compile-tests.sh "$TARGET_OS" "$TARGET_ARCH" \
-            "$RUNNER_TEMP/profiler-tests/$TARGET_OS-$TARGET_ARCH" ./pkg/app
+          for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            bash scripts/ci/compile-tests.sh "${target%/*}" "${target#*/}" \
+              "$RUNNER_TEMP/profiler-tests/${target/\//-}" ./pkg/app
+          done
 
   profiler-tests:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

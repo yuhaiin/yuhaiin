@@ -1,0 +1,58 @@
+name: SQLite Linux ABI
+
+# Slow Linux compatibility checks: real glibc/musl hosts and MIPS emulation.
+# Pull requests run them only when the driver or its toolchain changes.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'pkg/storage/**'
+      - 'internal/sqliteabi/**'
+      - 'scripts/build/install-musl-toolchain.sh'
+      - 'scripts/build/test-linux-abi.sh'
+      - '.github/workflows/sqlite-linux-abi.yml'
+      - '!**.md'
+  schedule:
+    - cron: '3 4 * * 6'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux-abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-scope: sqlite-linux-abi
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Test actual glibc 2.17, older glibc, musl and scratch hosts
+        run: bash scripts/build/test-linux-abi.sh
+
+  mipsle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-scope: sqlite-mipsle
+      - run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Build and run static fallback on MIPS little endian
+        run: |
+          compiler=$(bash scripts/build/install-musl-toolchain.sh mipsle)
+          export GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=1 CC="$compiler"
+          for package in sqlite fakeip; do
+            path=./pkg/storage/sqlite
+            if [[ "$package" == fakeip ]]; then path=./pkg/net/dns/fakeip; fi
+            go test -c -ldflags='-linkmode external -extldflags -static' -o "$RUNNER_TEMP/$package.test" "$path"
+            if readelf -l "$RUNNER_TEMP/$package.test" | grep 'INTERP'; then exit 1; fi
+            (cd "$path" && qemu-mipsel "$RUNNER_TEMP/$package.test" -test.v -test.timeout=10m)
+          done
