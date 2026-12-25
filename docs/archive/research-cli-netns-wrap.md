@@ -26,8 +26,8 @@ keeping packet processing in the running Yuhaiin service. See
   namespace-scoped process lookup. FakeIP overlap checks follow runtime changes.
 
 Source: [CLI](../../cmd/yuhaiin/wrap.go),
-[local service](../../pkg/net/proxy/localwrap/server_linux.go),
-[packet adapter](../../pkg/net/proxy/processnet/network_linux.go),
+[local service](../../pkg/net/localwrap/server_linux.go),
+[packet adapter](../../pkg/net/processnet/network_linux.go),
 [SSH integration](../../pkg/net/proxy/sshserver/shared_linux.go).
 
 ## Kernel and runtime constraints

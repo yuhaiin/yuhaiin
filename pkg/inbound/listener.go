@@ -12,6 +12,7 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/aead"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/fixed"
 	yhttp "github.com/Asutorufa/yuhaiin/pkg/net/proxy/http"
@@ -22,7 +23,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/mixed"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/mock"
 	ymux "github.com/Asutorufa/yuhaiin/pkg/net/proxy/mux"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/proxyproto"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/quic"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/reality"

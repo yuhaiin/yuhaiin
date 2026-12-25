@@ -6,7 +6,7 @@ import (
 	"net"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
+	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
 )
 

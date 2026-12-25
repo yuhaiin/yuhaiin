@@ -19,7 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/processnet"
+	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 	"github.com/yuhaiin/sessionnet"
 	"golang.org/x/sys/unix"
 )
