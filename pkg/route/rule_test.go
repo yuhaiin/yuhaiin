@@ -15,25 +15,25 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/assert"
 )
 
-type staticRuleBook []plainstore.RouteRuleEntry
+type staticRuleBook []store.RouteRuleEntry
 
-func (s staticRuleBook) ListRules(context.Context) ([]plainstore.RouteRuleEntry, error) {
+func (s staticRuleBook) ListRules(context.Context) ([]store.RouteRuleEntry, error) {
 	return s, nil
 }
 
 type routeSettingsStub struct {
-	value plainstore.RouteSettings
+	value store.RouteSettings
 	err   error
 }
 
-func (s *routeSettingsStub) Settings(context.Context) (plainstore.RouteSettings, error) {
+func (s *routeSettingsStub) Settings(context.Context) (store.RouteSettings, error) {
 	return s.value, s.err
 }
-func (s *routeSettingsStub) SaveSettings(_ context.Context, value plainstore.RouteSettings) error {
+func (s *routeSettingsStub) SaveSettings(_ context.Context, value store.RouteSettings) error {
 	s.value = value
 	return s.err
 }
@@ -42,11 +42,11 @@ type recoveringStartupSettings struct {
 	available atomic.Bool
 }
 
-func (s *recoveringStartupSettings) Settings(context.Context) (plainstore.RouteSettings, error) {
+func (s *recoveringStartupSettings) Settings(context.Context) (store.RouteSettings, error) {
 	if !s.available.Load() {
-		return plainstore.RouteSettings{}, errors.New("startup dependencies unavailable")
+		return store.RouteSettings{}, errors.New("startup dependencies unavailable")
 	}
-	return plainstore.RouteSettings{DefaultMode: "direct"}, nil
+	return store.RouteSettings{DefaultMode: "direct"}, nil
 }
 
 func TestInitialRouteActivationRecoversWithoutManualApply(t *testing.T) {
@@ -95,7 +95,7 @@ func TestFailedSettingsReadRetainsRulesAndExposesApplyError(t *testing.T) {
 	route := NewRoute(nil, nil, matchers.list, nil)
 	route.ms = matchers
 	previousConfig := route.config.Load()
-	settings := &routeSettingsStub{err: errors.New("settings read failed"), value: plainstore.RouteSettings{DirectResolver: "new"}}
+	settings := &routeSettingsStub{err: errors.New("settings read failed"), value: store.RouteSettings{DirectResolver: "new"}}
 	rules := &Rules{route: route, rules: staticRuleBook{{Rule: contractroute.RouteRule{Name: "saved", Mode: "block"}}}, settings: settings}
 	index := matchers.list.hostTrie
 	if err := rules.Apply(t.Context()); err == nil {
@@ -168,7 +168,7 @@ func TestRulesStartupBuildsHostIndexBeforeTestingRoutes(t *testing.T) {
 		Mode:  "direct",
 		Rules: []contractroute.RuleExpr{{Type: "host", Host: &contractroute.ListRef{List: "direct_2_host"}}},
 	}}}, nil, route)
-	response, err := rules.TestContract(t.Context(), "us.aws.cdn.hf.co")
+	response, err := rules.Test(t.Context(), "us.aws.cdn.hf.co")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestMatcherRebuildSkipsDisabledRules(t *testing.T) {
 	}
 }
 
-func TestRuleTestContractSharesNetapiContext(t *testing.T) {
+func TestRuleTestSharesNetapiContext(t *testing.T) {
 	lists := &Lists{
 		hostTrie: newHostTrie(t.TempDir(), false),
 	}
@@ -340,7 +340,7 @@ func TestRuleTestContractSharesNetapiContext(t *testing.T) {
 	}
 
 	rules := &Rules{route: route}
-	resp, err := rules.TestContract(t.Context(), "www.baidu.com")
+	resp, err := rules.Test(t.Context(), "www.baidu.com")
 	if err != nil {
 		t.Fatalf("test route failed: %v", err)
 	}

@@ -106,7 +106,7 @@ func (s *RouteRuleStore) SaveRule(ctx context.Context, rule contractroute.RouteR
 			return fmt.Errorf("query next route rule priority failed: %w", err)
 		}
 	}
-	if err := SaveRouteRuleContract(ctx, tx, rule, priority, updatedAt); err != nil {
+	if err := SaveRouteRule(ctx, tx, rule, priority, updatedAt); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -222,7 +222,7 @@ func (s *RouteRuleStore) ChangePriority(ctx context.Context, sourceName, targetN
 	return nil
 }
 
-func SaveRouteRuleContract(ctx context.Context, execer interface {
+func SaveRouteRule(ctx context.Context, execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, rule contractroute.RouteRule, priority int, updatedAt int64) error {
 	rule = normalizeRouteRule(rule)

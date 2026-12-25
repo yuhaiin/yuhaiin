@@ -22,7 +22,7 @@ Backup and recovery code is grouped by responsibility:
 | `pkg/store/backup/archive` | Streaming encryption, archive framing and authenticated inventory validation. |
 | `pkg/app/backup` | Online scheduling, transfer leases, retention and managed operations. |
 | `pkg/app/backup/recovery` | Offline inventory, snapshot collection, restore planning, activation and startup rollback. |
-| `cmd/yuhaiin/internal/recovery` | CLI parsing and maintenance entry points. |
+| `cmd/yuhaiin/internal/recoverycmd` | CLI parsing and maintenance entry points. |
 | `cmd/yuhaiin/internal/servicehost` | Installed service lifecycle adapters shared by recovery and updates. |
 | `cmd/yuhaiin/internal/startuphealth` | Runtime input recording and local listener readiness checks. |
 

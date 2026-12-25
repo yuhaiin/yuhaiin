@@ -119,7 +119,7 @@ func (r *Resolver) getResolver(name string) (netapi.Resolver, bool) {
 			name:     name,
 		}
 
-		z, err := newContractResolver(config, dialer)
+		z, err := newResolver(config, dialer)
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +186,7 @@ func (r *Resolver) ApplyBootstrap(c contractresolver.Resolver) {
 		r.bootstrapMu.Unlock()
 		return
 	}
-	nextConfig := cloneContractResolver(c)
+	nextConfig := cloneResolver(c)
 	r.bootstrapMu.Unlock()
 
 	log.Debug("apply bootstrap dns", "config", c)
@@ -197,7 +197,7 @@ func (r *Resolver) ApplyBootstrap(c contractresolver.Resolver) {
 		name:      "bootstrap",
 		bootstrap: true,
 	}
-	z, err := newContractResolver(nextConfig, dd)
+	z, err := newResolver(nextConfig, dd)
 	if err != nil {
 		log.Error("new bootstrap dns failed", "err", err)
 		return
@@ -265,7 +265,7 @@ func (d *dnsWrap) ClearDNSCache(domain string) int {
 	return provider.ClearDNSCache(domain)
 }
 
-func newContractResolver(dc contractresolver.Resolver, dialer netapi.Proxy) (netapi.Resolver, error) {
+func newResolver(dc contractresolver.Resolver, dialer netapi.Proxy) (netapi.Resolver, error) {
 	subnet, err := netip.ParsePrefix(dc.Subnet)
 	if err != nil {
 		p, err := netip.ParseAddr(dc.Subnet)
@@ -368,7 +368,7 @@ func NewResolverCtr(resolvers ResolverBook, config ResolverConfigBook, hosts *Ho
 	return r2
 }
 
-func cloneContractResolver(src contractresolver.Resolver) contractresolver.Resolver {
+func cloneResolver(src contractresolver.Resolver) contractresolver.Resolver {
 	dst := contractresolver.Resolver{}
 	if data, err := json.Marshal(src); err == nil {
 		if err := json.Unmarshal(data, &dst); err == nil {
@@ -439,7 +439,7 @@ func (r *ResolverCtr) ApplyStored(ctx context.Context) {
 	log.Info("apply resolver setting finished")
 }
 
-func (r *ResolverCtr) SaveContract(ctx context.Context, req contractresolver.Resolver) (contractresolver.Resolver, error) {
+func (r *ResolverCtr) Save(ctx context.Context, req contractresolver.Resolver) (contractresolver.Resolver, error) {
 	r.configMu.Lock()
 	defer r.configMu.Unlock()
 	if req.ID == "" {
@@ -489,7 +489,7 @@ func (r *ResolverCtr) SaveContract(ctx context.Context, req contractresolver.Res
 	return req, nil
 }
 
-func (r *ResolverCtr) RemoveContract(ctx context.Context, id string) error {
+func (r *ResolverCtr) Remove(ctx context.Context, id string) error {
 	r.configMu.Lock()
 	defer r.configMu.Unlock()
 	if id == "bootstrap" {
@@ -506,14 +506,14 @@ func (r *ResolverCtr) RemoveContract(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *ResolverCtr) ContractHosts(ctx context.Context) (contractresolver.Hosts, error) {
+func (r *ResolverCtr) Hosts(ctx context.Context) (contractresolver.Hosts, error) {
 	if r.config == nil {
 		return contractresolver.Hosts{}, errors.New("resolver config store is unavailable")
 	}
 	return r.config.Hosts(ctx)
 }
 
-func (r *ResolverCtr) SaveContractHosts(ctx context.Context, req contractresolver.Hosts) (contractresolver.Hosts, error) {
+func (r *ResolverCtr) SaveHosts(ctx context.Context, req contractresolver.Hosts) (contractresolver.Hosts, error) {
 	r.hostsMu.Lock()
 	defer r.hostsMu.Unlock()
 	if req.Hosts == nil {
@@ -532,14 +532,14 @@ func (r *ResolverCtr) SaveContractHosts(ctx context.Context, req contractresolve
 	return req, nil
 }
 
-func (r *ResolverCtr) ContractFakedns(ctx context.Context) (contractresolver.FakeDNS, error) {
+func (r *ResolverCtr) FakeDNS(ctx context.Context) (contractresolver.FakeDNS, error) {
 	if r.config == nil {
 		return contractresolver.FakeDNS{}, errors.New("resolver config store is unavailable")
 	}
 	return r.config.FakeDNS(ctx)
 }
 
-func (r *ResolverCtr) SaveContractFakedns(ctx context.Context, req contractresolver.FakeDNS) (contractresolver.FakeDNS, error) {
+func (r *ResolverCtr) SaveFakeDNS(ctx context.Context, req contractresolver.FakeDNS) (contractresolver.FakeDNS, error) {
 	if r.config == nil {
 		return contractresolver.FakeDNS{}, errors.New("resolver config store is unavailable")
 	}
@@ -555,14 +555,14 @@ func (r *ResolverCtr) SaveContractFakedns(ctx context.Context, req contractresol
 	return req, nil
 }
 
-func (r *ResolverCtr) ContractServer(ctx context.Context) (contractresolver.Server, error) {
+func (r *ResolverCtr) Server(ctx context.Context) (contractresolver.Server, error) {
 	if r.config == nil {
 		return contractresolver.Server{}, errors.New("resolver config store is unavailable")
 	}
 	return r.config.Server(ctx)
 }
 
-func (r *ResolverCtr) SaveContractServer(ctx context.Context, req contractresolver.Server) (contractresolver.Server, error) {
+func (r *ResolverCtr) SaveServer(ctx context.Context, req contractresolver.Server) (contractresolver.Server, error) {
 	if r.config == nil {
 		return contractresolver.Server{}, errors.New("resolver config store is unavailable")
 	}

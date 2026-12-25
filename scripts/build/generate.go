@@ -1,4 +1,4 @@
-package scripts
+package build
 
 import _ "golang.org/x/mobile/bind"
 

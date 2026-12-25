@@ -33,7 +33,7 @@ func (r *NodeRuntime) InvalidateCredential(ref string) {
 	r.proxies.Range(func(id string, entry *ProxyEntry) bool {
 		entry.mu.RLock()
 		defer entry.mu.RUnlock()
-		if !slices.Contains(ids, id) && entry.ContractConfig != nil && nodeReferences(*entry.ContractConfig, ref) {
+		if !slices.Contains(ids, id) && entry.Config != nil && nodeReferences(*entry.Config, ref) {
 			ids = append(ids, id)
 		}
 		return true

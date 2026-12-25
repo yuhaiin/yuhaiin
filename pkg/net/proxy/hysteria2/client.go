@@ -21,7 +21,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("hysteria2", NewClient)
+	register.RegisterProtocol("hysteria2", NewClient)
 }
 
 // Client shares one QUIC connection, with independent TCP streams and UDP sessions.

@@ -20,7 +20,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("http_mock", func(_ contractnode.HTTPMock, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("http_mock", func(_ contractnode.HTTPMock, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{}, p)
 	})
 }

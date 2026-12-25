@@ -40,7 +40,7 @@ var _ netapi.Proxy = (*Client)(nil)
 var _ overlay.Device = (*memoryDevice)(nil)
 
 func init() {
-	register.RegisterContractPoint("nebula", func(c contractnode.Nebula, previous netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("nebula", func(c contractnode.Nebula, previous netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(c, previous)
 	})
 }

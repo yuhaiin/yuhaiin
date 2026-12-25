@@ -35,11 +35,11 @@ func (s *InboundStore) Save(ctx context.Context, inbound contract.Inbound, updat
 	if updatedAt == 0 {
 		updatedAt = time.Now().Unix()
 	}
-	return SaveInboundContract(ctx, s.db.Write(), inbound, updatedAt)
+	return SaveInbound(ctx, s.db.Write(), inbound, updatedAt)
 }
 
-func SaveInboundContract(ctx context.Context, execer InboundExecer, inbound contract.Inbound, updatedAt int64) error {
-	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveInboundContract(ctx, tx.(InboundExecer), inbound, updatedAt) }); handled {
+func SaveInbound(ctx context.Context, execer InboundExecer, inbound contract.Inbound, updatedAt int64) error {
+	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveInbound(ctx, tx.(InboundExecer), inbound, updatedAt) }); handled {
 		return err
 	}
 	merged, err := mergeProtected(ctx, execer, inbound, `SELECT data_json FROM inbounds_v2 WHERE id=?`, inbound.ID)

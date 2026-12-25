@@ -46,7 +46,7 @@ var stateOwners = struct {
 }{paths: make(map[string]*Tailscale)}
 
 func init() {
-	register.RegisterContractPoint("tailscale", func(config contractnode.Tailscale, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("tailscale", func(config contractnode.Tailscale, p netapi.Proxy) (netapi.Proxy, error) {
 		return New(Config{TCPSettings: config.TCPSettings, AuthKey: config.AuthKey, Hostname: config.Hostname, ControlURL: config.ControlURL, Debug: config.Debug}, p)
 	})
 }

@@ -14,7 +14,7 @@ func TestNotifyCloseWithBlockedSend(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	initial := make(chan struct{})
 	var calls atomic.Int32
-	s := contractNotifyStream{ctx: t.Context(), send: func(contractconnection.Event) error {
+	s := notifyStream{ctx: t.Context(), send: func(contractconnection.Event) error {
 		call := calls.Add(1)
 		if call == 1 {
 			close(initial)
@@ -78,7 +78,7 @@ func TestNotifyRemovalDuringInitialSnapshotIsDelivered(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	removed, done := make(chan struct{}), make(chan struct{})
-	s := contractNotifyStream{ctx: ctx, send: func(event contractconnection.Event) error {
+	s := notifyStream{ctx: ctx, send: func(event contractconnection.Event) error {
 		if event.Type == "connections_added" {
 			c.Remove(1)
 		}
@@ -103,7 +103,7 @@ func TestNotifyBatchWindowIncludesEventsAfterTimerArm(t *testing.T) {
 	n := newNotify()
 	defer n.Close()
 
-	s := contractNotifyStream{ctx: t.Context(), send: func(contractconnection.Event) error { return nil }}
+	s := notifyStream{ctx: t.Context(), send: func(contractconnection.Event) error { return nil }}
 	id, done := n.register(s)
 	defer n.unregister(id)
 	entry, ok := n.notifier.Load(id)
@@ -143,7 +143,7 @@ func TestNotifyBatchWindowIncludesEventsAfterTimerArm(t *testing.T) {
 func TestNotifySlowSubscriberDoesNotBlockOthers(t *testing.T) {
 	n := newNotify()
 	defer n.Close()
-	s := contractNotifyStream{ctx: t.Context(), send: func(contractconnection.Event) error { return nil }}
+	s := notifyStream{ctx: t.Context(), send: func(contractconnection.Event) error { return nil }}
 	slowID, slow := n.register(s)
 	defer n.unregister(slowID)
 	fastID, fast := n.register(s)

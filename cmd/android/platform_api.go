@@ -1,4 +1,4 @@
-package yuhaiin
+package android
 
 import (
 	"crypto/rand"
@@ -259,8 +259,8 @@ func (p *platformAPI) statusSnapshot(r *http.Request) statusResponse {
 	}
 	if cfg, err := p.app.androidTun(); err == nil {
 		resp.VPN.Enabled, resp.VPN.InboundID = cfg.Enabled, cfg.ID
-		if contracts := p.app.contractStore(); contracts != nil {
-			if statuses, err := contracts.Statuses(r.Context()); err == nil {
+		if inbounds := p.app.inboundStore(); inbounds != nil {
+			if statuses, err := inbounds.Statuses(r.Context()); err == nil {
 				for _, s := range statuses {
 					if s.ID == cfg.ID {
 						resp.VPN.InboundStatus, resp.VPN.InboundError = s.Status, s.LastError

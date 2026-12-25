@@ -22,7 +22,7 @@ import (
 	"strconv"
 	"time"
 
-	ifortinet "github.com/Asutorufa/yuhaiin/pkg/net/proxy/fortinet/protocol"
+	ifortinet "github.com/Asutorufa/yuhaiin/pkg/net/proxy/fortinet/internal/protocol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/otp"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"

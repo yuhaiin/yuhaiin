@@ -14,7 +14,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
@@ -40,7 +40,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("openvpn", func(cfg contractnode.OpenVPN, upstream netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("openvpn", func(cfg contractnode.OpenVPN, upstream netapi.Proxy) (netapi.Proxy, error) {
 		direction := -1
 		if cfg.KeyDirection != nil {
 			direction = int(*cfg.KeyDirection)

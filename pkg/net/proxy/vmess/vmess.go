@@ -18,7 +18,7 @@ type Vmess struct {
 }
 
 func init() {
-	register.RegisterContractPoint("vmess", func(config contractnode.Vmess, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("vmess", func(config contractnode.Vmess, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			UUID:     config.UUID,
 			AlterID:  config.AlterID,

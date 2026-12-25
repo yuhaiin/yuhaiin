@@ -78,7 +78,7 @@ type Client struct {
 }
 
 func init() {
-	register.RegisterContractPoint("quic", func(config contractnode.Quic, dd netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("quic", func(config contractnode.Quic, dd netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Host: config.Host,
 			TLS: ytls.TLSConfig{

@@ -9,9 +9,9 @@ import (
 
 func TestResolverDiagnosticRPC(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{})
+	}, Services{})
 	for _, test := range []struct {
 		name, method, body string
 		status             int

@@ -16,7 +16,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque/connectip"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
@@ -186,7 +186,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dev.Close()
-	flows, err := lightweighttun.NewFromStack(dev.Stack(), s.handler, s.serverIPs, "masque")
+	flows, err := tun.NewFromStack(dev.Stack(), s.handler, s.serverIPs, "masque")
 	if err != nil {
 		http.Error(w, "failed to initialize inbound stack", http.StatusInternalServerError)
 		log.Warn("masque accept IP flows", "err", err)

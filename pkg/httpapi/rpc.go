@@ -7,7 +7,7 @@ import (
 	"fmt"
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"net/http"
 )
 
@@ -15,9 +15,9 @@ import (
 // decoding, encoding and status handling stay at this boundary.
 type rpcHandler[Request, Response any] func(context.Context, *Request) (*Response, error)
 
-func addRPCRoute[Request, Response any](handlers *v2Handlers, endpoint v2Endpoint, handler rpcHandler[Request, Response]) {
+func addRPCRoute[Request, Response any](handlers *handlerSet, endpoint endpointID, handler rpcHandler[Request, Response]) {
 	handlers.addOperation(endpoint, func(ctx context.Context, body []byte) (any, error) {
-		if limit := v2RPCBodyLimits[endpoint]; limit > 0 && int64(len(body)) > limit {
+		if limit := rpcBodyLimits[endpoint]; limit > 0 && int64(len(body)) > limit {
 			return nil, badRequest(errors.New("request is too large"))
 		}
 		var request Request
@@ -34,7 +34,7 @@ func addRPCRoute[Request, Response any](handlers *v2Handlers, endpoint v2Endpoin
 		return redactResponse(ctx, response)
 	})
 	handlers.add(endpoint, func(w http.ResponseWriter, r *http.Request) error {
-		if limit := v2RPCBodyLimits[endpoint]; limit > 0 {
+		if limit := rpcBodyLimits[endpoint]; limit > 0 {
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		var request Request
@@ -76,7 +76,7 @@ func badRequest(err error) error {
 	if errors.Is(err, contractbackup.ErrBusy) {
 		return &rpcError{status: http.StatusConflict, code: "backup_busy", message: err.Error()}
 	}
-	if errors.Is(err, plainstore.ErrConflict) {
+	if errors.Is(err, store.ErrConflict) {
 		return &rpcError{status: http.StatusConflict, code: "conflict", message: err.Error()}
 	}
 	return &rpcError{status: http.StatusBadRequest, code: "bad_request", message: err.Error()}
@@ -91,7 +91,7 @@ func notFound(err error) error {
 }
 
 func writeRPCError(w http.ResponseWriter, err error) error {
-	if inUse, ok := errors.AsType[*plainstore.ResourceInUseError](err); ok {
+	if inUse, ok := errors.AsType[*store.ResourceInUseError](err); ok {
 		return writeJSON(w, http.StatusConflict, errorBody{Error: errorPayload{Code: "resource_in_use", Message: inUse.Error(), References: inUse.References}})
 	}
 	status, code, message := ErrorStatus(err)
@@ -108,10 +108,10 @@ func ErrorStatus(err error) (status int, code, message string) {
 		return http.StatusForbidden, "permission_denied", err.Error()
 	case errors.Is(err, secret.ErrPreserved):
 		return http.StatusConflict, "secret_reference_conflict", err.Error()
-	case errors.Is(err, plainstore.ErrConflict):
+	case errors.Is(err, store.ErrConflict):
 		return http.StatusConflict, "conflict", err.Error()
 	}
-	if inUse, ok := errors.AsType[*plainstore.ResourceInUseError](err); ok {
+	if inUse, ok := errors.AsType[*store.ResourceInUseError](err); ok {
 		return http.StatusConflict, "resource_in_use", inUse.Error()
 	}
 	if rpcErr, ok := errors.AsType[*rpcError](err); ok {

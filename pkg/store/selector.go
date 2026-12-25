@@ -76,7 +76,7 @@ func (s *SelectorStore) Save(ctx context.Context, item contractnode.Selector) (c
 		return item, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	node, err := getNodeContract(ctx, tx, item.NodeID)
+	node, err := getNode(ctx, tx, item.NodeID)
 	if err != nil {
 		return item, err
 	}
@@ -85,7 +85,7 @@ func (s *SelectorStore) Save(ctx context.Context, item contractnode.Selector) (c
 	}
 	if item.Policy != nil {
 		for _, candidate := range item.Policy.Candidates {
-			if _, err := getNodeContract(ctx, tx, candidate.NodeID); err != nil {
+			if _, err := getNode(ctx, tx, candidate.NodeID); err != nil {
 				return item, err
 			}
 		}

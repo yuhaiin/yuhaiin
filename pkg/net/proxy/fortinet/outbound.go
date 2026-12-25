@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("fortinet", func(c node.Fortinet, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
+	register.RegisterProtocol("fortinet", func(c node.Fortinet, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
 }
 func NewOutbound(c node.Fortinet, up netapi.Proxy) (netapi.Proxy, error) {
 	host, port, err := vpnkit.ParseGateway(c.Gateway, 443)

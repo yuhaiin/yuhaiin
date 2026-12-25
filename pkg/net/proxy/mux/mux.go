@@ -69,7 +69,7 @@ type Config struct {
 }
 
 func init() {
-	register.RegisterContractPoint("mux", func(config contractnode.Concurrency, dialer netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("mux", func(config contractnode.Concurrency, dialer netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{Concurrency: config.Concurrency}, dialer)
 	})
 }

@@ -28,7 +28,7 @@ type client struct {
 }
 
 func init() {
-	register.RegisterContractPoint("yuubinsya", func(config contractnode.Yuubinsya, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("yuubinsya", func(config contractnode.Yuubinsya, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Password:      config.Password,
 			UDPOverStream: config.UDPOverStream,

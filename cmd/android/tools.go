@@ -1,4 +1,4 @@
-package yuhaiin
+package android
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/migrate"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
 )
 
@@ -114,7 +114,7 @@ func fakeDNSRoutes(ctx context.Context) ([]netip.Prefix, error) {
 	var config contractresolver.FakeDNS
 	err := withStateDB(ctx, func(db *sqldb.DB) error {
 		var err error
-		config, err = plainstore.NewResolverConfigStore(db).FakeDNS(ctx)
+		config, err = store.NewResolverConfigStore(db).FakeDNS(ctx)
 		return err
 	})
 	if err != nil {
@@ -140,7 +140,7 @@ func fakeDNSRoutes(ctx context.Context) ([]netip.Prefix, error) {
 func IsIPv6() bool {
 	var ipv6 bool
 	err := withStateDB(context.Background(), func(db *sqldb.DB) error {
-		settings, err := plainstore.NewSettingsStore(db).Load(context.Background())
+		settings, err := store.NewSettingsStore(db).Load(context.Background())
 		if err != nil {
 			return err
 		}

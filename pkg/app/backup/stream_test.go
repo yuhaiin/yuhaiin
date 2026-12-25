@@ -25,26 +25,26 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	"go.uber.org/goleak"
 )
 
 func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.T) {
 	var object []byte
-	b, store := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
+	b, backups := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
 			object, _ = io.ReadAll(r.Body)
 			return
 		}
 		_, _ = w.Write(object)
 	})
-	config, err := store.Runtime(t.Context())
+	config, err := backups.Runtime(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	config.S3.AccessKey, config.S3.SecretKey = "s3-access-key-marker", "s3-secret-key-marker"
-	if err := store.Save(t.Context(), config); err != nil {
+	if err := backups.Save(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
 	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
@@ -57,7 +57,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 		{ID: "current-set", Name: "Current set", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "set", Set: &contractnode.Set{Nodes: []string{"current-direct"}}}}},
 	}
 	for _, node := range activeNodes {
-		if err := plainstore.NewNodeStore(db.DB()).Save(t.Context(), node, 1); err != nil {
+		if err := store.NewNodeStore(db.DB()).Save(t.Context(), node, 1); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 		}},
 	}
 	for i := range activeSelectors {
-		activeSelectors[i], err = plainstore.NewSelectorStore(db.DB()).Save(t.Context(), activeSelectors[i])
+		activeSelectors[i], err = store.NewSelectorStore(db.DB()).Save(t.Context(), activeSelectors[i])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,13 +82,13 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	checkActiveResources := func(restored *storagesqlite.Store) {
 		t.Helper()
 		for _, want := range activeNodes {
-			got, err := plainstore.NewNodeStore(restored.DB()).Get(t.Context(), want.ID)
+			got, err := store.NewNodeStore(restored.DB()).Get(t.Context(), want.ID)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatal("configuration migration changed current node or Set", want.ID, err)
 			}
 		}
 		for _, want := range activeSelectors {
-			got, err := plainstore.NewSelectorStore(restored.DB()).Get(t.Context(), want.ID)
+			got, err := store.NewSelectorStore(restored.DB()).Get(t.Context(), want.ID)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatal("configuration migration changed current selector", want.ID, err)
 			}
@@ -138,7 +138,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 		t.Fatal("cannot import redacted JSON configuration", err)
 	}
 	checkActiveResources(importTarget)
-	jsonGateway, err := plainstore.NewGatewayStore(importTarget.DB()).Load(t.Context())
+	jsonGateway, err := store.NewGatewayStore(importTarget.DB()).Load(t.Context())
 	if err != nil || len(jsonGateway.Gateways) != 2 || jsonGateway.Gateways[0].Enabled || !jsonGateway.Gateways[1].Enabled {
 		t.Fatal("unsafe gateway state after JSON import", jsonGateway, err)
 	}
@@ -148,7 +148,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if _, err := gateway.CompilePolicy(jsonGateway.Rules, jsonGateway.Gateways[0].Default); err != nil {
 		t.Fatal("redacted JSON gateway policy cannot be compiled", err)
 	}
-	manager, err := gateway.NewManager(t.Context(), plainstore.NewGatewayStore(importTarget.DB()), nil, nil)
+	manager, err := gateway.NewManager(t.Context(), store.NewGatewayStore(importTarget.DB()), nil, nil)
 	if err != nil {
 		t.Fatal("cannot start imported Gateway configuration", err)
 	}
@@ -176,7 +176,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if err != nil || !saved.Gateways[0].RejectWhenDisabled {
 		t.Fatal("saving a disabled imported Gateway lost its safety guard", saved, err)
 	}
-	reloaded, err := plainstore.NewGatewayStore(importTarget.DB()).Load(t.Context())
+	reloaded, err := store.NewGatewayStore(importTarget.DB()).Load(t.Context())
 	if err != nil || !reloaded.Gateways[0].RejectWhenDisabled {
 		t.Fatal("disabled Gateway safety guard was not persisted", reloaded, err)
 	}
@@ -231,7 +231,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 			t.Fatal("S3 snapshot retained inactive historical data", table, count, err)
 		}
 	}
-	configuration, err := plainstore.NewGatewayStore(snapshot.DB()).Load(t.Context())
+	configuration, err := store.NewGatewayStore(snapshot.DB()).Load(t.Context())
 	if err != nil {
 		t.Fatal("redacted gateway configuration is unreadable", err)
 	}
@@ -248,7 +248,7 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM share_feeds WHERE id='publication'`).Scan(&publication); err != nil || bytes.Contains([]byte(publication), []byte(`share-token-marker`)) {
 		t.Fatal("S3 snapshot retained the share feed token", publication, err)
 	}
-	if _, _, ok, err := plainstore.NewSubscriptionStore(snapshot.DB()).ResolveShareFeed(t.Context(), ""); err != nil || ok {
+	if _, _, ok, err := store.NewSubscriptionStore(snapshot.DB()).ResolveShareFeed(t.Context(), ""); err != nil || ok {
 		t.Fatal("redacted share feed exposes nodes with an empty token", ok, err)
 	}
 	var exportedEnabled int
@@ -525,7 +525,7 @@ func TestConfigurationBackupsRejectCredentialBearingSourceURLs(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			if err := plainstore.NewNodeStore(db.DB()).Save(t.Context(), contractnode.Node{ID: "n", Name: "Node", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "direct", Direct: &contractnode.Direct{}}}}, 1); err != nil {
+			if err := store.NewNodeStore(db.DB()).Save(t.Context(), contractnode.Node{ID: "n", Name: "Node", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "direct", Direct: &contractnode.Direct{}}}}, 1); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := db.DB().Write().ExecContext(t.Context(), tc.query, tc.document); err != nil {
@@ -709,7 +709,7 @@ func TestConfigurationS3SnapshotRedactsGatewayURLCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer snapshot.Close()
-	config, err := plainstore.NewGatewayStore(snapshot.DB()).Load(t.Context())
+	config, err := store.NewGatewayStore(snapshot.DB()).Load(t.Context())
 	if err != nil || len(config.Gateways) != 1 || config.Gateways[0].Enabled || config.Gateways[0].Default.Location != "/" {
 		t.Fatal("redacted relative redirect is invalid", config, err)
 	}

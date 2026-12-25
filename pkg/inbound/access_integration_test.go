@@ -93,7 +93,7 @@ func TestAuthenticatedHTTPForwardingPolicyRevocationAndLegacyIsolation(t *testin
 	inbound := NewInbound(router, WithAuthentication(provider), WithTrafficAccess(access))
 	defer inbound.Close()
 	cfg := contract.Inbound{ID: "entry", Name: "Enterprise", Enabled: true, Authentication: &contract.Authentication{Mode: "mixed", Users: []string{"alice", "bob", "charlie"}}, Network: contract.NewTypedNetwork(contract.TCPUDPNetwork{Host: "127.0.0.1:0", UDP: contract.UDPTCPOnly}), Protocol: contract.NewTypedProtocol(contract.HTTPProtocol{Username: "shared", Password: "legacy-proof"})}
-	if err := inbound.SaveContract(cfg); err != nil {
+	if err := inbound.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
 	entry, _ := inbound.store.Load("entry")

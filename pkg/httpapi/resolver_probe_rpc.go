@@ -7,11 +7,11 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
 )
 
-func (a v2API) resolverQueryTypes(context.Context, *emptyRequest) (*contractresolver.QueryTypeList, error) {
+func (a rpcAPI) resolverQueryTypes(context.Context, *emptyRequest) (*contractresolver.QueryTypeList, error) {
 	return new(resolver.QueryTypes()), nil
 }
 
-func (a v2API) testResolver(ctx context.Context, request *contractresolver.TestRequest) (*contractresolver.TestResponse, error) {
+func (a rpcAPI) testResolver(ctx context.Context, request *contractresolver.TestRequest) (*contractresolver.TestResponse, error) {
 	if err := request.Validate(); err != nil {
 		return nil, badRequest(err)
 	}

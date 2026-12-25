@@ -13,7 +13,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/platformvpn"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/forward"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
@@ -44,7 +44,7 @@ func newSystemNetwork(lists *route.Lists) *sysnet.Manager {
 }
 
 // systemNetworkInbounds lists inbounds for the System Network editor.
-type systemNetworkInbounds struct{ store *plainstore.InboundStore }
+type systemNetworkInbounds struct{ store *store.InboundStore }
 
 func (s systemNetworkInbounds) list(ctx context.Context) []contractinbound.Inbound {
 	items, err := s.store.List(ctx)

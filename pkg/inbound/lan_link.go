@@ -15,7 +15,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // lanLinkAccepter is a LAN Link gateway as an inbound: one UDP socket serves
@@ -42,9 +42,9 @@ func (s *lanLinkAccepter) listenerBindings() []contract.RuntimeListener {
 	return []contract.RuntimeListener{{Kind: "udp", Listen: s.ListenAddr()}}
 }
 
-// ReconfigureContract applies client, network and public endpoint changes to
+// ReconfigureInbound applies client, network and public endpoint changes to
 // the running gateway. Anything that needs a new socket restarts the inbound.
-func (s *lanLinkAccepter) ReconfigureContract(next contract.Inbound) (bool, error) {
+func (s *lanLinkAccepter) ReconfigureInbound(next contract.Inbound) (bool, error) {
 	if next.Protocol.LANLink == nil {
 		return false, nil
 	}
@@ -64,14 +64,14 @@ func (s *lanLinkAccepter) ReconfigureContract(next contract.Inbound) (bool, erro
 	return true, nil
 }
 
-func (s *ContractStore) lanLinkGateway(id string) *lanLinkAccepter {
+func (s *Store) lanLinkGateway(id string) *lanLinkAccepter {
 	entry, _ := s.runtime.store.Load(id)
 	server, _ := entry.server.(*lanLinkAccepter)
 	return server
 }
 
 // lanLinkConfig loads an inbound that must be a LAN Link gateway.
-func (s *ContractStore) lanLinkConfig(ctx context.Context, id string) (contract.Inbound, *contract.LANLinkGateway, error) {
+func (s *Store) lanLinkConfig(ctx context.Context, id string) (contract.Inbound, *contract.LANLinkGateway, error) {
 	config, err := s.store.Get(ctx, id)
 	if err != nil {
 		return contract.Inbound{}, nil, err
@@ -82,7 +82,7 @@ func (s *ContractStore) lanLinkConfig(ctx context.Context, id string) (contract.
 	return config, config.Protocol.LANLink, nil
 }
 
-func (s *ContractStore) CreateLANLinkInvitation(ctx context.Context, request contract.LANLinkInvitationRequest) (contract.LANLinkInvitationResponse, error) {
+func (s *Store) CreateLANLinkInvitation(ctx context.Context, request contract.LANLinkInvitationRequest) (contract.LANLinkInvitationResponse, error) {
 	id := request.ID
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
@@ -119,7 +119,7 @@ func (s *ContractStore) CreateLANLinkInvitation(ctx context.Context, request con
 
 // RevokeLANLinkClient deletes a client. Its tunnel is closed before this
 // returns, and its invitation can never register again.
-func (s *ContractStore) RevokeLANLinkClient(ctx context.Context, request contract.LANLinkClientRequest) error {
+func (s *Store) RevokeLANLinkClient(ctx context.Context, request contract.LANLinkClientRequest) error {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	config, gateway, err := s.lanLinkConfig(ctx, request.ID)
@@ -128,13 +128,13 @@ func (s *ContractStore) RevokeLANLinkClient(ctx context.Context, request contrac
 	}
 	index := slices.IndexFunc(gateway.Clients, func(c contract.LANLinkClient) bool { return c.ID == request.ClientID })
 	if index < 0 {
-		return plainstore.ErrNotFound
+		return store.ErrNotFound
 	}
 	gateway.Clients = slices.Delete(gateway.Clients, index, index+1)
 	return s.saveLANLinkConfig(ctx, config)
 }
 
-func (s *ContractStore) LANLinkClients(ctx context.Context, id string) (contract.LANLinkClients, error) {
+func (s *Store) LANLinkClients(ctx context.Context, id string) (contract.LANLinkClients, error) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	_, gateway, err := s.lanLinkConfig(ctx, id)
@@ -172,7 +172,7 @@ func (s *ContractStore) LANLinkClients(ctx context.Context, id string) (contract
 	return result, nil
 }
 
-func (s *ContractStore) UpdateLANLinkClient(ctx context.Context, request contract.LANLinkClientAction) error {
+func (s *Store) UpdateLANLinkClient(ctx context.Context, request contract.LANLinkClientAction) error {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	config, gateway, err := s.lanLinkConfig(ctx, request.ID)
@@ -181,7 +181,7 @@ func (s *ContractStore) UpdateLANLinkClient(ctx context.Context, request contrac
 	}
 	index := slices.IndexFunc(gateway.Clients, func(c contract.LANLinkClient) bool { return c.ID == request.ClientID })
 	if index < 0 {
-		return plainstore.ErrNotFound
+		return store.ErrNotFound
 	}
 	client := &gateway.Clients[index]
 	switch request.Action {
@@ -209,15 +209,15 @@ func (s *ContractStore) UpdateLANLinkClient(ctx context.Context, request contrac
 	}
 }
 
-func (s *ContractStore) LANLinkNetworks(context.Context) contract.LANLinkNetworks {
+func (s *Store) LANLinkNetworks(context.Context) contract.LANLinkNetworks {
 	return detectLANLinkNetworks()
 }
 
-func (s *ContractStore) saveLANLinkConfig(ctx context.Context, config contract.Inbound) error {
+func (s *Store) saveLANLinkConfig(ctx context.Context, config contract.Inbound) error {
 	if err := s.store.Save(secret.WithResolvedConfiguration(ctx), config, time.Now().Unix()); err != nil {
 		return err
 	}
-	return s.runtime.SaveContract(config)
+	return s.runtime.Save(config)
 }
 
 // LANLinkInbound reports whether the inbound is a LAN Link gateway.

@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("tls_termination", func(config contractnode.TLSTermination, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("tls_termination", func(config contractnode.TLSTermination, p netapi.Proxy) (netapi.Proxy, error) {
 		tlsConfig, err := ParseServerTLSConfig(serverConfigFromContract(config.TLS))
 		if err != nil {
 			return nil, err

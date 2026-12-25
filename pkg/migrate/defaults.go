@@ -12,7 +12,7 @@ import (
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/defaults"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 const initialDefaultsKey = "sqlite_initial_defaults_v1"
@@ -91,7 +91,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 		"127.0.0.1:5353", ipv4, ipv6); err != nil {
 		return fmt.Errorf("seed default DNS settings: %w", err)
 	}
-	if err := plainstore.SaveRouteListContract(ctx, tx, contractroute.RouteListDetail{
+	if err := store.SaveRouteList(ctx, tx, contractroute.RouteListDetail{
 		Revision: 1, ID: "fakedns-whitelist", Name: "FakeDNS whitelist", Type: "host",
 		Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{
 			Lists: []string{
@@ -107,7 +107,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("seed FakeDNS whitelist reference: %w", err)
 	}
 
-	if err := plainstore.SaveResolverContract(ctx, tx, contractresolver.Resolver{
+	if err := store.SaveResolver(ctx, tx, contractresolver.Resolver{
 		ID: "bootstrap", Name: "bootstrap", Type: "udp", Host: "8.8.8.8",
 	}, now); err != nil {
 		return fmt.Errorf("seed bootstrap resolver: %w", err)
@@ -116,7 +116,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 		"INSERT INTO inbound_settings(id, hijack_dns, hijack_dns_fakeip, sniff_enabled) VALUES (1, 1, 1, 1)"); err != nil {
 		return fmt.Errorf("seed inbound settings: %w", err)
 	}
-	if err := plainstore.SaveInboundContract(ctx, tx, contractinbound.Inbound{
+	if err := store.SaveInbound(ctx, tx, contractinbound.Inbound{
 		ID: "mixed", Name: "mixed", Enabled: true,
 		Network: contractinbound.NewTypedNetwork(contractinbound.TCPUDPNetwork{
 			Host: "127.0.0.1:1080", UDP: contractinbound.UDPEnabled,
@@ -132,7 +132,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 	case "windows":
 		tunName = "wintun"
 	}
-	if err := plainstore.SaveInboundContract(ctx, tx, contractinbound.Inbound{
+	if err := store.SaveInbound(ctx, tx, contractinbound.Inbound{
 		ID: "tun", Name: "tun", Enabled: false,
 		Network: contractinbound.NewTypedNetwork(contractinbound.EmptyNetwork{}),
 		Protocol: contractinbound.NewTypedProtocol(contractinbound.TunProtocol{
@@ -146,7 +146,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 	}, now); err != nil {
 		return fmt.Errorf("seed default TUN preset: %w", err)
 	}
-	if err := plainstore.SaveInboundContract(ctx, tx, contractinbound.Inbound{
+	if err := store.SaveInbound(ctx, tx, contractinbound.Inbound{
 		ID: "yuubinsya", Name: "yuubinsya", Enabled: false,
 		Network: contractinbound.NewTypedNetwork(contractinbound.TCPUDPNetwork{
 			Host: "127.0.0.1:40501", UDP: contractinbound.UDPTCPOnly,
@@ -161,7 +161,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("seed default route settings: %w", err)
 	}
 
-	if err := plainstore.SaveRouteListContract(ctx, tx, contractroute.RouteListDetail{
+	if err := store.SaveRouteList(ctx, tx, contractroute.RouteListDetail{
 		ID: "LAN", Name: "LAN", Type: "host",
 		Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{
 			Lists: []string{
@@ -175,7 +175,7 @@ func seedDefaultSQLiteRows(ctx context.Context, tx *sql.Tx) error {
 	}, now); err != nil {
 		return fmt.Errorf("seed LAN list: %w", err)
 	}
-	if err := plainstore.SaveRouteRuleContract(ctx, tx, contractroute.RouteRule{
+	if err := store.SaveRouteRule(ctx, tx, contractroute.RouteRule{
 		ID: "LAN", Name: "LAN", Mode: "direct",
 		Target: contractroute.Target{Type: "default"},
 		Rules: []contractroute.RuleExpr{{

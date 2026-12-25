@@ -222,7 +222,7 @@ func TestGatewayEndToEndTCPUDP(t *testing.T) {
 	})
 	gateway := strings.TrimPrefix(server.URL, "https://")
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	proxy, reporter, err := register.ContractDialerWithDiagnostics(contractnode.Node{
+	proxy, reporter, err := register.DialerWithDiagnostics(contractnode.Node{
 		ID: "gp", Name: "gp", Origin: "manual", Enabled: true,
 		Chain: []contractnode.Protocol{
 			{Type: "globalprotect", GlobalProtect: &contractnode.GlobalProtect{

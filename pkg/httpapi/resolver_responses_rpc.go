@@ -7,14 +7,14 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 )
 
-func (a v2API) responseRulesController() (contract.ResponseRulesController, error) {
+func (a rpcAPI) responseRulesController() (contract.ResponseRulesController, error) {
 	if controller, ok := a.services.ResolverConfig.(contract.ResponseRulesController); ok {
 		return controller, nil
 	}
 	return nil, unavailable("DNS response rules controller is unavailable")
 }
 
-func (a v2API) responseRules(ctx context.Context, _ *emptyRequest) (*contract.ResponseRules, error) {
+func (a rpcAPI) responseRules(ctx context.Context, _ *emptyRequest) (*contract.ResponseRules, error) {
 	controller, err := a.responseRulesController()
 	if err != nil {
 		return nil, err
@@ -22,7 +22,7 @@ func (a v2API) responseRules(ctx context.Context, _ *emptyRequest) (*contract.Re
 	return pointer(controller.ResponseRules(ctx))
 }
 
-func (a v2API) saveResponseRules(ctx context.Context, request *contract.ResponseRules) (*contract.ResponseRules, error) {
+func (a rpcAPI) saveResponseRules(ctx context.Context, request *contract.ResponseRules) (*contract.ResponseRules, error) {
 	if err := request.Validate(); err != nil {
 		return nil, badRequest(err)
 	}

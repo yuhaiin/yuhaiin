@@ -5,7 +5,7 @@ import (
 	"math/rand/v2"
 	"net"
 
-	ssr "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/utils"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/ssr"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
 

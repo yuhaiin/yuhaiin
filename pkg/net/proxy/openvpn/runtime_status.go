@@ -6,7 +6,7 @@ import (
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native"
 )
 
 var _ contract.NodeRuntimeStatusProvider = (*Client)(nil)

@@ -35,13 +35,13 @@ func TestDiagnosticsRPC(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := &diagnosticStub{err: tc.err}
 			mux := http.NewServeMux()
-			RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+			Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 				mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 					if err := handler(w, r); err != nil {
 						t.Error(err)
 					}
 				})
-			}, V2Services{Diagnostics: stub})
+			}, Services{Diagnostics: stub})
 			out := httptest.NewRecorder()
 			mux.ServeHTTP(out, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/tools.diagnostics", strings.NewReader(`{"host":"example.com"}`)))
 			if out.Code != tc.status || stub.host != "example.com" {

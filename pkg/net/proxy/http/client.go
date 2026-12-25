@@ -27,7 +27,7 @@ type Config struct {
 }
 
 func init() {
-	register.RegisterContractPoint("http", func(config contractnode.HTTP, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("http", func(config contractnode.HTTP, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			User:     config.User,
 			Password: config.Password,

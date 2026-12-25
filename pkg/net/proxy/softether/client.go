@@ -23,7 +23,7 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
@@ -78,7 +78,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("softether", func(cfg contractnode.SoftEther, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("softether", func(cfg contractnode.SoftEther, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewOutbound(Config{
 			TCPSettings: cfg.TCPSettings, Gateway: cfg.Gateway, Username: cfg.Username, Password: cfg.Password,
 			Hub: cfg.Hub, CACertPEM: cfg.CACertPEM, InsecureSkipVerify: cfg.InsecureSkipVerify,

@@ -39,7 +39,7 @@ func TestSubscriptionStoreSaveListDeleteLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored contractsubscription.Link
-	if err := jsonUnmarshalContract(dataJSON, &stored); err != nil {
+	if err := jsonUnmarshal(dataJSON, &stored); err != nil {
 		t.Fatalf("link decode failed: %v; json=%s", err, dataJSON)
 	}
 	if stored.Type != "trojan" {
@@ -58,6 +58,6 @@ func TestSubscriptionStoreSaveListDeleteLinks(t *testing.T) {
 	}
 }
 
-func jsonUnmarshalContract(data string, out any) error {
+func jsonUnmarshal(data string, out any) error {
 	return json.Unmarshal([]byte(data), out)
 }

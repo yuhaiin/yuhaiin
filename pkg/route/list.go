@@ -24,7 +24,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/maxminddb"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/v2/codec"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicx"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 )
@@ -184,7 +184,7 @@ type RouteListSettingsBook interface {
 	SaveListSettings(context.Context, RouteListSettings) error
 }
 
-type RouteListSettings = plainstore.RouteListSettings
+type RouteListSettings = store.RouteListSettings
 
 func NewLists(lists RouteListBook, settings RouteListSettingsBook, configPath string) *Lists {
 	// remove orphan trie db
@@ -415,7 +415,7 @@ func (s *Lists) resetRefreshInterval(minute uint64) {
 	log.Info("start lists refresh ticker", "interval", interval, "min", minute)
 
 	s.ticker = time.AfterFunc(interval, func() {
-		if err := s.RefreshContract(s.refreshContext); err != nil {
+		if err := s.Refresh(s.refreshContext); err != nil {
 			log.Error("refresh lists failed", "err", err)
 		}
 
@@ -514,7 +514,7 @@ func (s *Lists) Close() error {
 	return s.hostTrie.Close()
 }
 
-func (s *Lists) RefreshContract(ctx context.Context) error {
+func (s *Lists) Refresh(ctx context.Context) error {
 	if !s.refreshing.CompareAndSwap(false, true) {
 		return fmt.Errorf("refreshing")
 	}

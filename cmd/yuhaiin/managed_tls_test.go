@@ -33,7 +33,7 @@ import (
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	archive "github.com/Asutorufa/yuhaiin/pkg/store/backup/archive"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
@@ -166,18 +166,18 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 	// This fixture tests a blocked CA before explicitly permitting its route.
 	// A deployment with no selected proxy must never receive a Direct fallback.
 	policyRule := contractroute.RouteRule{ID: uuid.New().String(), Name: "Local test CA", Mode: "block", Rules: []contractroute.RuleExpr{{Type: "always", Always: &contractroute.MatchAllExpr{}}}}
-	if err := plainstore.NewRouteRuleStore(db.DB()).SaveRule(t.Context(), policyRule, 1, 0); err != nil {
+	if err := store.NewRouteRuleStore(db.DB()).SaveRule(t.Context(), policyRule, 1, 0); err != nil {
 		t.Fatal(err)
 	}
-	store := certificates.New(db.DB())
+	certStore := certificates.New(db.DB())
 	cfg := contract.Config{ID: uuid.New().String(), Name: "Management", Domains: []string{"management.example"}, DirectoryURL: ariServer.URL + "/directory", Email: "ops@example.com", TermsAccepted: true, TrustPEM: string(roots), Challenge: contract.Challenge{Type: "http-01", HTTPGatewayID: uuid.New().String()}}
-	resource, err := store.Save(t.Context(), cfg, 0)
+	resource, err := certStore.Save(t.Context(), cfg, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
 	owner := uuid.New().String()
-	if ok, err := store.Acquire(t.Context(), cfg.ID, resource.Revision, owner, now, time.Minute); err != nil || !ok {
+	if ok, err := certStore.Acquire(t.Context(), cfg.ID, resource.Revision, owner, now, time.Minute); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	block, _ := pem.Decode(chain)
@@ -188,7 +188,7 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Complete(t.Context(), cfg.ID, resource.Revision, owner, now, contract.Status{State: "ready", Serial: parsed.SerialNumber.String(), NotBefore: parsed.NotBefore, NotAfter: parsed.NotAfter, NextAttempt: now.Add(24 * time.Hour), LastAttempt: now, LastSuccess: now}, &certificates.Material{CertificatePEM: chain, PrivateKey: certificates.NewSecret(private)}); err != nil {
+	if err := certStore.Complete(t.Context(), cfg.ID, resource.Revision, owner, now, contract.Status{State: "ready", Serial: parsed.SerialNumber.String(), NotBefore: parsed.NotBefore, NotAfter: parsed.NotAfter, NextAttempt: now.Add(24 * time.Hour), LastAttempt: now, LastSuccess: now}, &certificates.Material{CertificatePEM: chain, PrivateKey: certificates.NewSecret(private)}); err != nil {
 		t.Fatal(err)
 	}
 	options, err := backupstore.New(db.DB()).Get(t.Context())
@@ -226,9 +226,9 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store = certificates.New(db.DB())
+	certStore = certificates.New(db.DB())
 	cfg.AutoRenew = true
-	if _, err := store.Save(t.Context(), cfg, resource.Revision); err != nil {
+	if _, err := certStore.Save(t.Context(), cfg, resource.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -243,11 +243,11 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	policyRule.Mode = "direct"
-	if err := plainstore.NewRouteRuleStore(db.DB()).SaveRule(t.Context(), policyRule, 1, 0); err != nil {
+	if err := store.NewRouteRuleStore(db.DB()).SaveRule(t.Context(), policyRule, 1, 0); err != nil {
 		t.Fatal(err)
 	}
-	store = certificates.New(db.DB())
-	current, err := store.Get(t.Context(), cfg.ID)
+	certStore = certificates.New(db.DB())
+	current, err := certStore.Get(t.Context(), cfg.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,10 +256,10 @@ func TestManagedManagementTLSActualStartupAndRestore(t *testing.T) {
 	current.Status.RenewalInfo = nil
 	owner = uuid.New().String()
 	now = time.Now()
-	if ok, err := store.Acquire(t.Context(), cfg.ID, current.Revision, owner, now, time.Minute); err != nil || !ok {
+	if ok, err := certStore.Acquire(t.Context(), cfg.ID, current.Revision, owner, now, time.Minute); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	if err := store.Complete(t.Context(), cfg.ID, current.Revision, owner, now, current.Status, nil); err != nil {
+	if err := certStore.Complete(t.Context(), cfg.ID, current.Revision, owner, now, current.Status, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

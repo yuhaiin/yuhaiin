@@ -9,7 +9,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 )
 
-func (a v2API) commitNodeImport(ctx context.Context, request *node.ImportCommit) (*node.ImportResults, error) {
+func (a rpcAPI) commitNodeImport(ctx context.Context, request *node.ImportCommit) (*node.ImportResults, error) {
 	if a.services.Node == nil {
 		return nil, unavailable("node controller is unavailable")
 	}

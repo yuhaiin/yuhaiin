@@ -6,20 +6,20 @@ import (
 	"strings"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-type changeRulePriorityV2Request struct {
-	Source  ruleIndexV2 `json:"source"`
-	Target  ruleIndexV2 `json:"target"`
-	Operate string      `json:"operate"`
+type changeRulePriorityRequest struct {
+	Source  ruleIndex `json:"source"`
+	Target  ruleIndex `json:"target"`
+	Operate string    `json:"operate"`
 }
 
-type ruleIndexV2 struct {
+type ruleIndex struct {
 	ID string `json:"id"`
 }
 
-func routeRuleListFromEntries(entries []plainstore.RouteRuleEntry) contractroute.RuleList {
+func routeRuleListFromEntries(entries []store.RouteRuleEntry) contractroute.RuleList {
 	items := make([]contractroute.RuleItem, 0, len(entries))
 	for _, entry := range entries {
 		rule := entry.Rule
@@ -40,12 +40,12 @@ func filterRouteListItems(items []contractroute.ListItem, query string) []contra
 	}
 	return out
 }
-func filterRouteRuleEntries(entries []plainstore.RouteRuleEntry, query string) []plainstore.RouteRuleEntry {
+func filterRouteRuleEntries(entries []store.RouteRuleEntry, query string) []store.RouteRuleEntry {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
 		return entries
 	}
-	out := make([]plainstore.RouteRuleEntry, 0, len(entries))
+	out := make([]store.RouteRuleEntry, 0, len(entries))
 	for _, entry := range entries {
 		rule := entry.Rule
 		if strings.Contains(strings.ToLower(rule.Name), query) || strings.Contains(strings.ToLower(rule.Mode), query) || strings.Contains(strings.ToLower(rule.Target.ID), query) || strings.Contains(strings.ToLower(rule.Resolver), query) {
@@ -54,7 +54,7 @@ func filterRouteRuleEntries(entries []plainstore.RouteRuleEntry, query string) [
 	}
 	return out
 }
-func validateRulePriorityOperateV2(value string) error {
+func validateRulePriorityOperate(value string) error {
 	switch value {
 	case "", "exchange", "insert_before", "insert_after":
 		return nil
@@ -62,13 +62,13 @@ func validateRulePriorityOperateV2(value string) error {
 		return fmt.Errorf("unknown priority operate %q", value)
 	}
 }
-func routeConfigFromStoreV2(value plainstore.RouteSettings) contractroute.Config {
-	return contractroute.Config{Revision: value.Revision, DefaultMode: value.DefaultMode, DefaultTarget: value.DefaultTarget, DirectResolver: value.DirectResolver, ProxyResolver: value.ProxyResolver, ResolveLocally: value.ResolveLocally, UdpProxyFqdnStrategy: udpProxyFqdnStrategyToStringV2(value.UDPProxyFQDN)}
+func routeConfigFromStore(value store.RouteSettings) contractroute.Config {
+	return contractroute.Config{Revision: value.Revision, DefaultMode: value.DefaultMode, DefaultTarget: value.DefaultTarget, DirectResolver: value.DirectResolver, ProxyResolver: value.ProxyResolver, ResolveLocally: value.ResolveLocally, UdpProxyFqdnStrategy: udpProxyFqdnStrategyToString(value.UDPProxyFQDN)}
 }
-func routeListConfigFromStoreV2(value plainstore.RouteListSettings) contractroute.ListConfig {
+func routeListConfigFromStore(value store.RouteListSettings) contractroute.ListConfig {
 	return contractroute.ListConfig{Revision: value.Revision, RefreshInterval: strconv.FormatUint(value.RefreshInterval, 10), LastRefreshTime: strconv.FormatUint(value.LastRefreshTime, 10), Error: value.Error, HostIndexDisk: value.HostIndexDisk, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: value.MaxMindDBDownloadURL, Error: value.MaxMindDBError}}
 }
-func udpProxyFqdnStrategyToStringV2(value int) string {
+func udpProxyFqdnStrategyToString(value int) string {
 	switch value {
 	case 1:
 		return "resolve"

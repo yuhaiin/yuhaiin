@@ -14,7 +14,7 @@ on:
       - "pkg/net/proxy/vpnkit/**"
       - "pkg/net/proxy/softether/testdata/echo.py"
       - "pkg/contract/node/**"
-      - "pkg/register/point.go"
+      - "pkg/register/register.go"
       - "scripts/bench/sstp/**"
       - ".github/workflows/sstp-interop.yml"
   workflow_dispatch:

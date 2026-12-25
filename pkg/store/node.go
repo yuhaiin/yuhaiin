@@ -52,7 +52,7 @@ func (s *NodeStore) Save(ctx context.Context, node contractnode.Node, updatedAt 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := SaveNodeContract(ctx, tx, node, updatedAt); err != nil {
+	if err := SaveNode(ctx, tx, node, updatedAt); err != nil {
 		return err
 	}
 	if err := validateNodeDependencies(ctx, tx); err != nil {
@@ -115,7 +115,7 @@ func (s *NodeStore) ReplaceRemote(ctx context.Context, group string, nodes []con
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err := SaveNodeContract(ctx, tx, node, updatedAt); err != nil {
+		if err := SaveNode(ctx, tx, node, updatedAt); err != nil {
 			return err
 		}
 	}
@@ -130,7 +130,7 @@ func (s *NodeStore) ReplaceRemote(ctx context.Context, group string, nodes []con
 		if len(refs) > 0 {
 			return &ResourceInUseError{References: refs}
 		}
-		if err := DeleteNodeContract(ctx, tx, id); err != nil {
+		if err := DeleteNode(ctx, tx, id); err != nil {
 			return err
 		}
 	}
@@ -143,8 +143,8 @@ func (s *NodeStore) ReplaceRemote(ctx context.Context, group string, nodes []con
 	return nil
 }
 
-func SaveNodeContract(ctx context.Context, execer NodeExecer, node contractnode.Node, updatedAt int64) error {
-	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveNodeContract(ctx, tx.(NodeExecer), node, updatedAt) }); handled {
+func SaveNode(ctx context.Context, execer NodeExecer, node contractnode.Node, updatedAt int64) error {
+	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveNode(ctx, tx.(NodeExecer), node, updatedAt) }); handled {
 		return err
 	}
 	merged, err := mergeProtected(ctx, execer, node, `SELECT data_json FROM nodes_v2 WHERE id=?`, node.ID)
@@ -197,7 +197,7 @@ func (s *NodeStore) Get(ctx context.Context, id string) (contractnode.Node, erro
 	if s == nil || s.db == nil {
 		return contractnode.Node{}, errors.New("node store database is nil")
 	}
-	return getNodeContract(ctx, s.db.Read(), id)
+	return getNode(ctx, s.db.Read(), id)
 }
 
 func (s *NodeStore) List(ctx context.Context) ([]contractnode.Node, error) { return s.list(ctx, false) }
@@ -283,7 +283,7 @@ func (s *NodeStore) walk(ctx context.Context, strict bool, visit func(contractno
 				}
 			}
 		} else {
-			node, err = decodeNodeContract(dataJSON)
+			node, err = decodeNode(dataJSON)
 		}
 		if err != nil {
 			if strict {
@@ -386,7 +386,7 @@ func (s *NodeStore) ListPage(ctx context.Context, group, query string, enabledOn
 		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, 0, err
 		}
-		node, err := decodeNodeContract(raw)
+		node, err := decodeNode(raw)
 		if err != nil {
 			log.Warn("skip invalid stored node", "id", id, "err", err)
 			continue
@@ -468,7 +468,7 @@ func (s *NodeStore) Select(ctx context.Context, selection contractnode.Selection
 		selectedTCPNodeMetadataKey: selection.TCPID,
 		selectedUDPNodeMetadataKey: selection.UDPID,
 	} {
-		node, err := getNodeContract(ctx, tx, value)
+		node, err := getNode(ctx, tx, value)
 		if err != nil {
 			return err
 		}
@@ -509,7 +509,7 @@ func (s *NodeStore) Selection(ctx context.Context) (contractnode.Selection, erro
 		if err != nil {
 			return selection, err
 		}
-		node, err := getNodeContract(ctx, tx, id)
+		node, err := getNode(ctx, tx, id)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -614,14 +614,14 @@ func (s *NodeStore) UsingIDs(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-func DeleteNodeContract(ctx context.Context, execer NodeExecer, id string) error {
+func DeleteNode(ctx context.Context, execer NodeExecer, id string) error {
 	if _, err := execer.ExecContext(ctx, `DELETE FROM nodes_v2 WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("delete node contract %q failed: %w", id, err)
 	}
 	return nil
 }
 
-func getNodeContract(ctx context.Context, queryer NodeQueryer, id string) (contractnode.Node, error) {
+func getNode(ctx context.Context, queryer NodeQueryer, id string) (contractnode.Node, error) {
 	var dataJSON string
 	err := queryer.QueryRowContext(ctx, `SELECT data_json FROM nodes_v2 WHERE id = ?`, id).Scan(&dataJSON)
 	switch {
@@ -630,10 +630,10 @@ func getNodeContract(ctx context.Context, queryer NodeQueryer, id string) (contr
 	case err != nil:
 		return contractnode.Node{}, fmt.Errorf("query node contract %q failed: %w", id, err)
 	}
-	return decodeNodeContract(dataJSON)
+	return decodeNode(dataJSON)
 }
 
-func decodeNodeContract(dataJSON string) (contractnode.Node, error) {
+func decodeNode(dataJSON string) (contractnode.Node, error) {
 	var node contractnode.Node
 	if err := json.Unmarshal([]byte(dataJSON), &node); err != nil {
 		return contractnode.Node{}, fmt.Errorf("decode node contract failed: %w", err)

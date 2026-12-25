@@ -12,18 +12,17 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	websocket "github.com/Asutorufa/yuhaiin/pkg/net/proxy/websocket/x"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/system"
 )
 
 type client struct {
-	wsConfig *websocket.Config
+	wsConfig *HandshakeConfig
 	netapi.Proxy
 }
 
 func init() {
-	register.RegisterContractPoint("websocket", func(config contractnode.Websocket, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("websocket", func(config contractnode.Websocket, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			Host: config.Host,
 			Path: config.Path,
@@ -38,7 +37,7 @@ type Config struct {
 
 func NewClient(cf Config, dialer netapi.Proxy) (netapi.Proxy, error) {
 	return &client{
-		&websocket.Config{
+		&HandshakeConfig{
 			Host: cf.Host,
 			Path: getNormalizedPath(cf.Path),
 		},
@@ -70,7 +69,7 @@ func getNormalizedPath(path string) string {
 type earlyConn struct {
 	net.Conn
 	handshakeCtx context.Context
-	config       *websocket.Config
+	config       *HandshakeConfig
 
 	handshakeDone func()
 

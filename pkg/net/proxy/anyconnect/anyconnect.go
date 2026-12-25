@@ -25,7 +25,7 @@ import (
 	"strconv"
 	"time"
 
-	engine "github.com/Asutorufa/yuhaiin/pkg/net/proxy/anyconnect/protocol"
+	engine "github.com/Asutorufa/yuhaiin/pkg/net/proxy/anyconnect/internal/protocol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"

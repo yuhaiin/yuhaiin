@@ -23,19 +23,19 @@ func (s *recoveryRetrievalHTTPStub) RetrieveRecoveryBackup(_ context.Context, re
 	return contractrecovery.Backup{ID: request.ID, State: "verified", Retrieval: "verified", LocalState: "present"}, nil
 }
 func TestRecoveryRetrievalRPCIsBoundedAndRequiresBackupManage(t *testing.T) {
-	if v2Permissions[v2RecoveryBackupRetrieve] != managementpermission.BackupManage {
+	if endpointPermissions[endpointRecoveryBackupRetrieve] != managementpermission.BackupManage {
 		t.Fatal("retrieval lacks BackupManage permission")
 	}
 	for _, large := range []bool{false, true} {
 		owner := new(recoveryRetrievalHTTPStub)
-		handlers := newV2Handlers(V2Services{Backup: owner})
+		handlers := newHandlerSet(Services{Backup: owner})
 		body := `{"id":"fixture","confirmDownload":true,"confirmReplace":true}`
 		if large {
 			body = `{"id":"` + strings.Repeat("x", 5<<10) + `"}`
 		}
 		request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/backup.recovery.retrieve", strings.NewReader(body))
 		response := httptest.NewRecorder()
-		if err := handlers.values[v2RecoveryBackupRetrieve](response, request); err != nil {
+		if err := handlers.values[endpointRecoveryBackupRetrieve](response, request); err != nil {
 			t.Fatal(err)
 		}
 		if large {

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"sort"
 
-	ssr "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/utils"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr/ssr"
 )
 
 func NewAuthChainB(info Protocol) protocol {

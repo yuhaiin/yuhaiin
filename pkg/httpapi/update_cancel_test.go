@@ -16,15 +16,15 @@ type updateCancelStub struct {
 
 func (s *updateCancelStub) Cancel(context.Context, string) error { s.calls++; return nil }
 func TestUpdateCancellationRequiresPermissionConsentAndBoundedInput(t *testing.T) {
-	if v2Permissions[v2UpdateCancel] != managementpermission.UpdateManage {
+	if endpointPermissions[endpointUpdateCancel] != managementpermission.UpdateManage {
 		t.Fatal("cancellation lacks update management permission")
 	}
 	for _, body := range []string{`{"id":"operation","confirm":true}`, `{"id":"operation"}`, `{"id":"` + strings.Repeat("x", 5<<10) + `","confirm":true}`} {
 		owner := new(updateCancelStub)
-		handler := newV2Handlers(V2Services{Update: owner})
+		handler := newHandlerSet(Services{Update: owner})
 		request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/update.cancel", strings.NewReader(body))
 		response := httptest.NewRecorder()
-		if err := handler.values[v2UpdateCancel](response, request); err != nil {
+		if err := handler.values[endpointUpdateCancel](response, request); err != nil {
 			t.Fatal(err)
 		}
 		if body == `{"id":"operation","confirm":true}` {

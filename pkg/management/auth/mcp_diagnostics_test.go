@@ -83,7 +83,7 @@ type diagnosticsFixture struct {
 
 func newDiagnosticsFixture(t *testing.T) *diagnosticsFixture {
 	f := &diagnosticsFixture{logs: &fakeLogTools{}, profiler: &fakeProfiler{}, connections: &fakeConnections{}}
-	f.mcpTest = newMCPTestWith(t, httpapi.V2Services{Tools: f.logs, Profiler: f.profiler, Connections: f.connections})
+	f.mcpTest = newMCPTestWith(t, httpapi.Services{Tools: f.logs, Profiler: f.profiler, Connections: f.connections})
 	return f
 }
 

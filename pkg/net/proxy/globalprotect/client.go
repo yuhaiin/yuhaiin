@@ -63,7 +63,7 @@ var (
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterContractPoint("globalprotect", func(config contractnode.GlobalProtect, p netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol("globalprotect", func(config contractnode.GlobalProtect, p netapi.Proxy) (netapi.Proxy, error) {
 		return NewClient(Config{
 			TCPSettings: config.TCPSettings, Gateway: config.Gateway, Username: config.Username, Password: config.Password,
 			Computer: config.Computer, CACertPEM: config.CACertPEM,

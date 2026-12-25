@@ -21,7 +21,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/servicehost"
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/startuphealth"
-	updatecmd "github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/update"
+	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/updatecmd"
 	"github.com/Asutorufa/yuhaiin/internal/version"
 	"github.com/Asutorufa/yuhaiin/pkg/app"
 	recovery "github.com/Asutorufa/yuhaiin/pkg/app/backup/recovery"

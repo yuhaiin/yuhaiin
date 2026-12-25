@@ -13,19 +13,19 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysproxy"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/semaphore"
 )
 
 type SettingsController struct {
-	store         *plainstore.SettingsStore
+	store         *store.SettingsStore
 	configPath    string
 	logController *log.Controller
 	origins       *managementOriginPolicy
 }
 
-func NewSettingsController(store *plainstore.SettingsStore, configPath string, logController *log.Controller) *SettingsController {
+func NewSettingsController(store *store.SettingsStore, configPath string, logController *log.Controller) *SettingsController {
 	return &SettingsController{store: store, configPath: configPath, logController: logController, origins: newManagementOriginPolicy()}
 }
 

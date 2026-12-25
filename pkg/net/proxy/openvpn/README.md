@@ -95,7 +95,7 @@ latency, not a sustained UDP throughput claim.
 The wire codec, control reliability, static-key wrappers, key-method-2 PRF and
 initial AES-256-GCM primitive are adapted from
 [xen0bit/veepin](https://github.com/xen0bit/veepin/tree/810e017596c0b5b55bc0da563929bde13a6b201d/internal/openvpn)
-(MIT); [license](native/THIRD_PARTY_LICENSE). Yuhaiin's integration adds its own
+(MIT); [license](internal/native/THIRD_PARTY_LICENSE). Yuhaiin's integration adds its own
 session lifecycle, validation, TCP transport, rekey and gVisor adapter. No new
 Go module dependency is introduced. This implementation still needs broader
 commercial/enterprise provider testing beyond the documented stock-server matrix.

@@ -46,7 +46,7 @@ func main() {
 
 	netapi.SetBootstrap(r)
 
-	pro, err := register.ContractDialer(contractnode.Node{
+	pro, err := register.Dialer(contractnode.Node{
 		ID:     "unwrap-tls-example",
 		Name:   "unwrap-tls-example",
 		Origin: "example",

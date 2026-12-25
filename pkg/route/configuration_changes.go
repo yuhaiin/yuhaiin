@@ -13,21 +13,21 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqldb"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type ConfigurationChanges struct {
 	db       *sqldb.DB
 	journal  *configchange.Journal
 	runtime  ConfigurationRuntime
-	editor   *plainstore.RouteEditorStore
-	rules    *plainstore.RouteRuleStore
-	lists    *plainstore.RouteListStore
-	settings *plainstore.RouteSettingsStore
+	editor   *store.RouteEditorStore
+	rules    *store.RouteRuleStore
+	lists    *store.RouteListStore
+	settings *store.RouteSettingsStore
 }
 
 func NewConfigurationChanges(db *sqldb.DB, runtime ConfigurationRuntime) *ConfigurationChanges {
-	return &ConfigurationChanges{db: db, journal: configchange.New(db), runtime: runtime, editor: plainstore.NewRouteEditorStore(db), rules: plainstore.NewRouteRuleStore(db), lists: plainstore.NewRouteListStore(db), settings: plainstore.NewRouteSettingsStore(db)}
+	return &ConfigurationChanges{db: db, journal: configchange.New(db), runtime: runtime, editor: store.NewRouteEditorStore(db), rules: store.NewRouteRuleStore(db), lists: store.NewRouteListStore(db), settings: store.NewRouteSettingsStore(db)}
 }
 func (c *ConfigurationChanges) Journal() *configchange.Journal { return c.journal }
 func (c *ConfigurationChanges) Enable(ctx context.Context) error {
@@ -49,13 +49,13 @@ func decodeConfiguration(value jsontext.Value, out any) error {
 }
 func nullConfiguration(value jsontext.Value) bool { return len(value) == 0 || string(value) == "null" }
 func configurationError(err error) error {
-	if errors.Is(err, plainstore.ErrConflict) {
+	if errors.Is(err, store.ErrConflict) {
 		return configchange.ErrConflict
 	}
-	if errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) {
 		return sql.ErrNoRows
 	}
-	if _, ok := errors.AsType[*plainstore.ResourceInUseError](err); ok {
+	if _, ok := errors.AsType[*store.ResourceInUseError](err); ok {
 		return configchange.ErrConflict
 	}
 	return err
@@ -197,7 +197,7 @@ func (c *ConfigurationChanges) Stage(ctx context.Context, kind, id, action strin
 			var resolved contractroute.RouteListDetail
 			return c.perform(ctx, kind, func(ctx context.Context) ([]string, error) {
 				before, err := c.lists.GetRouteList(ctx, v.ID)
-				if err != nil && !errors.Is(err, plainstore.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
+				if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
 					return nil, err
 				}
 				resolved, err = secret.Merge(ctx, v, before)
@@ -234,7 +234,7 @@ func (c *ConfigurationChanges) current(ctx context.Context, kind, id string) (js
 	default:
 		return nil, configchange.ErrInvalid
 	}
-	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, plainstore.ErrNotFound) {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, store.ErrNotFound) {
 		return jsontext.Value("null"), nil
 	}
 	if err != nil {
@@ -254,7 +254,7 @@ func (c *ConfigurationChanges) Apply(ctx context.Context, d configchange.Documen
 	}
 	switch d.Kind {
 	case "route-order":
-		var entries []plainstore.RouteOrderEntry
+		var entries []store.RouteOrderEntry
 		if err := decodeConfiguration(after, &entries); err != nil {
 			return err
 		}
@@ -264,7 +264,7 @@ func (c *ConfigurationChanges) Apply(ctx context.Context, d configchange.Documen
 		}
 		return c.perform(ctx, d.Kind, func(context.Context) ([]string, error) { return nil, nil }, func(ctx context.Context) error { return c.rules.SaveOrder(ctx, ids) })
 	case "route-rule":
-		var base, desired plainstore.RouteRuleChange
+		var base, desired store.RouteRuleChange
 		if !nullConfiguration(before) {
 			if err := decodeConfiguration(before, &base); err != nil {
 				return err
@@ -282,14 +282,14 @@ func (c *ConfigurationChanges) Apply(ctx context.Context, d configchange.Documen
 		desired.Draft.Rule.ID = d.ResourceID
 		desired.Draft.Rule.Revision = base.Draft.Rule.Revision
 		return c.perform(ctx, d.Kind, func(ctx context.Context) ([]string, error) { return c.ruleURLs(ctx, desired.Draft) }, func(ctx context.Context) error {
-			_, err := c.editor.Save(plainstore.WithRulePosition(ctx, desired.Priority), desired.Draft)
+			_, err := c.editor.Save(store.WithRulePosition(ctx, desired.Priority), desired.Draft)
 			return err
 		})
 	case "route-defaults":
 		if nullConfiguration(before) || nullConfiguration(after) {
 			return configchange.ErrInvalid
 		}
-		var base, desired plainstore.RouteSettings
+		var base, desired store.RouteSettings
 		if err := decodeConfiguration(before, &base); err != nil {
 			return err
 		}
@@ -326,7 +326,7 @@ func (c *ConfigurationChanges) Apply(ctx context.Context, d configchange.Documen
 		var resolved contractroute.RouteListDetail
 		return c.perform(ctx, d.Kind, func(ctx context.Context) ([]string, error) {
 			current, err := c.lists.GetRouteList(ctx, d.ResourceID)
-			if err != nil && !errors.Is(err, plainstore.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
+			if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}
 			if current.Revision != base.Revision {
@@ -367,7 +367,7 @@ func (c *ConfigurationChanges) Activation(ctx context.Context, change configchan
 	case "route-order":
 		revision = status.SavedRevision
 	case "route-rule":
-		var v plainstore.RouteRuleChange
+		var v store.RouteRuleChange
 		if err = json.Unmarshal(raw, &v); err != nil {
 			return "unavailable", err
 		}
@@ -379,7 +379,7 @@ func (c *ConfigurationChanges) Activation(ctx context.Context, change configchan
 		}
 		revision = v.Revision
 	case "route-defaults":
-		var v plainstore.RouteSettings
+		var v store.RouteSettings
 		if err = json.Unmarshal(raw, &v); err != nil {
 			return "unavailable", err
 		}

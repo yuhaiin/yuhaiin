@@ -13,8 +13,8 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
 	"github.com/yuhaiin/sessionnet"
 	"golang.org/x/sys/unix"
 )
@@ -88,7 +88,7 @@ func Attach(owner *sessionnet.Session, handler netapi.Handler, addresses session
 		_ = fd.Close()
 		return nil, err
 	}
-	flows, err := lightweighttun.NewFromStack(stack, &scopedHandler{Handler: handler, scope: processes}, prefixes, name)
+	flows, err := tun.NewFromStack(stack, &scopedHandler{Handler: handler, scope: processes}, prefixes, name)
 	if err != nil {
 		_ = stack.Close()
 		return nil, err

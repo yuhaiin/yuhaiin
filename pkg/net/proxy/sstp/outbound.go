@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	register.RegisterContractPoint("sstp", func(c node.SSTP, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
+	register.RegisterProtocol("sstp", func(c node.SSTP, up netapi.Proxy) (netapi.Proxy, error) { return NewOutbound(c, up) })
 }
 func NewOutbound(c node.SSTP, up netapi.Proxy) (netapi.Proxy, error) {
 	host, port, err := vpnkit.ParseGateway(c.Gateway, 443)

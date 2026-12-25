@@ -10,7 +10,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestGeoIPCountriesFollowAppliedSnapshot(t *testing.T) {
@@ -22,13 +22,13 @@ func TestGeoIPCountriesFollowAppliedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	settings := plainstore.NewRouteSettingsStore(db.DB())
-	lists := NewLists(plainstore.NewRouteListStore(db.DB()), settings, t.TempDir())
+	settings := store.NewRouteSettingsStore(db.DB())
+	lists := NewLists(store.NewRouteListStore(db.DB()), settings, t.TempDir())
 	t.Cleanup(func() { _ = lists.Close() })
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
-	rules := NewRules(plainstore.NewRouteRuleStore(db.DB()), settings, router)
+	rules := NewRules(store.NewRouteRuleStore(db.DB()), settings, router)
 	t.Cleanup(func() { _ = rules.Close() })
-	controller := NewContractListController(lists)
+	controller := NewListController(lists)
 	unloaded, err := controller.GeoIPCountries(t.Context())
 	if err != nil || unloaded.Loaded || len(unloaded.Codes) != 0 {
 		t.Fatalf("unloaded = %+v, %v", unloaded, err)

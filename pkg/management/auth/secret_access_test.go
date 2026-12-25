@@ -15,12 +15,12 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 type secretTestNodeController struct {
 	httpapi.NodeController
-	nodes *plainstore.NodeStore
+	nodes *store.NodeStore
 }
 
 func (c secretTestNodeController) Save(ctx context.Context, node contractnode.Node) (contractnode.Node, error) {
@@ -51,15 +51,15 @@ func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *test
 		t.Fatal(err)
 	}
 	defer db.Close()
-	nodes := plainstore.NewNodeStore(db.DB())
+	nodes := store.NewNodeStore(db.DB())
 	input := contractnode.Node{ID: "private", Name: "Private node", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "shadowsocks", Shadowsocks: &contractnode.Shadowsocks{Method: "aes-128-gcm", Password: "reusable-upstream-proof"}}}}
 	if err := nodes.Save(t.Context(), input, 0); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	httpapi.RegisterV2(func(pattern string, h func(http.ResponseWriter, *http.Request) error) {
+	httpapi.Register(func(pattern string, h func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = h(w, r) })
-	}, httpapi.V2Services{Nodes: nodes, Node: secretTestNodeController{nodes: nodes}})
+	}, httpapi.Services{Nodes: nodes, Node: secretTestNodeController{nodes: nodes}})
 	server := &Server{Store: s, Permissions: httpapi.ManagementPermissions()}
 	gate := server.Wrap(mux)
 	request := func(path, proof string, body any, reveal bool) *httptest.ResponseRecorder {

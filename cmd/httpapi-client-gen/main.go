@@ -62,13 +62,13 @@ func parseRoutes(path string) ([]route, error) {
 					}
 				}
 			}
-			if gen.Tok == token.VAR && len(value.Names) == 1 && value.Names[0].Name == "v2Routes" {
+			if gen.Tok == token.VAR && len(value.Names) == 1 && value.Names[0].Name == "endpointRoutes" {
 				table, _ = value.Values[0].(*ast.CompositeLit)
 			}
 		}
 	}
 	if table == nil {
-		return nil, fmt.Errorf("v2Routes table not found")
+		return nil, fmt.Errorf("endpointRoutes table not found")
 	}
 
 	routes := make([]route, 0, len(table.Elts))

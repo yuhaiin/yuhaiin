@@ -21,12 +21,12 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweighttun"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 )
 
 func init() {
-	register.RegisterContractPoint(transport.LANLinkType, func(c transport.LANLink, _ netapi.Proxy) (netapi.Proxy, error) {
+	register.RegisterProtocol(transport.LANLinkType, func(c transport.LANLink, _ netapi.Proxy) (netapi.Proxy, error) {
 		invite, err := transport.ParseLANLinkInvitation(c.Invitation)
 		if err != nil {
 			return nil, err
@@ -467,7 +467,7 @@ func (m *managedLink) connect() (*lanLinkSession, error) {
 		}
 		if err == nil {
 			dispatch = newLANLinkFlows(m.ctx, spec)
-			flows, err = lightweighttun.NewFromStack(w.net.Stack(), dispatch, nil, transport.LANLinkType)
+			flows, err = tun.NewFromStack(w.net.Stack(), dispatch, nil, transport.LANLinkType)
 		}
 		if err != nil {
 			_ = socket.Close()

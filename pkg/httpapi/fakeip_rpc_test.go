@@ -29,9 +29,9 @@ func TestFakeIPEntriesRPC(t *testing.T) {
 		}
 	}
 	mux := http.NewServeMux()
-	RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
-	}, V2Services{FakeIP: fake})
+	}, Services{FakeIP: fake})
 	rpc := func(operation, body string, status int) []byte {
 		t.Helper()
 		response := httptest.NewRecorder()
@@ -41,7 +41,7 @@ func TestFakeIPEntriesRPC(t *testing.T) {
 		}
 		return response.Body.Bytes()
 	}
-	var page listV2[contractresolver.FakeIPEntry]
+	var page listResponse[contractresolver.FakeIPEntry]
 	if err := json.Unmarshal(rpc("resolver.fakeip.entries", `{"page":2,"page_size":25}`, 200), &page); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestFakeIPEntriesRPC(t *testing.T) {
 	if page.Page.Total != 0 || len(page.Items) != 0 {
 		t.Fatalf("old pools visible: %+v", page)
 	}
-	empty := v2API{}
+	empty := rpcAPI{}
 	if _, err := empty.fakeIPEntries(t.Context(), &listRequest{}); err == nil {
 		t.Fatal("missing runtime accepted")
 	}

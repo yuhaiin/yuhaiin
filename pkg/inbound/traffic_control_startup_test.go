@@ -8,7 +8,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/storage/sqlite"
-	plainstore "github.com/Asutorufa/yuhaiin/pkg/store"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
@@ -17,7 +17,7 @@ func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	store := plainstore.NewInboundStore(db.DB())
+	store := store.NewInboundStore(db.DB())
 	if _, err := store.TrafficControl(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestSyncValidatesTrafficControlBeforeOpeningListeners(t *testing.T) {
 	}
 	runtime := NewInbound(netapi.NewErrProxy(errors.New("unexpected outbound request")))
 	t.Cleanup(func() { _ = runtime.Close() })
-	if err := NewContractStore(store, runtime).Sync(t.Context()); err == nil {
+	if err := NewStore(store, runtime).Sync(t.Context()); err == nil {
 		t.Fatal("invalid stored QoS was accepted")
 	}
 	for range runtime.store.Range {

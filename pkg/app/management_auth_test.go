@@ -22,9 +22,9 @@ import (
 func TestApplicationManagementGateCoversActualRoutes(t *testing.T) {
 	dir := t.TempDir()
 	inner := http.NewServeMux()
-	httpapi.RegisterV2(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+	httpapi.Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		handleFunc(inner, nil, nil, pattern, handler)
-	}, httpapi.V2Services{Frontend: frontend.New(dir, fstest.MapFS{
+	}, httpapi.Services{Frontend: frontend.New(dir, fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("embedded recovery test")},
 	})})
 	RegisterHTTP(inner)

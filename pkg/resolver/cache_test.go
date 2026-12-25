@@ -65,8 +65,8 @@ func TestDNSCacheOnlyIncludesInstantiatedResolvers(t *testing.T) {
 	}
 }
 
-func TestContractDNSCacheClearValidation(t *testing.T) {
-	controller := NewContractController(&ResolverCtr{r: NewResolver(nil)})
+func TestDNSCacheClearValidation(t *testing.T) {
+	controller := NewController(&ResolverCtr{r: NewResolver(nil)})
 
 	if _, err := controller.ClearCache(t.Context(), "active", "not a domain"); err == nil {
 		t.Fatal("invalid domain was accepted")

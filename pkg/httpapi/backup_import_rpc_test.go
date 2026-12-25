@@ -38,13 +38,13 @@ func (*recoveryImportHTTPStub) RecoveryRestoreStatus(context.Context) (contractr
 }
 
 func TestRecoveryRestoreReporterUsesBackupManageAndDistinguishesRollback(t *testing.T) {
-	if v2Permissions[v2RecoveryRestoreStatus] != managementpermission.BackupManage {
+	if endpointPermissions[endpointRecoveryRestoreStatus] != managementpermission.BackupManage {
 		t.Fatal("restore metadata is not protected by BackupManage")
 	}
-	handlers := newV2Handlers(V2Services{Backup: new(recoveryImportHTTPStub)})
+	handlers := newHandlerSet(Services{Backup: new(recoveryImportHTTPStub)})
 	request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/backup.recovery.restore.status", strings.NewReader("{}"))
 	response := httptest.NewRecorder()
-	if err := handlers.values[v2RecoveryRestoreStatus](response, request); err != nil {
+	if err := handlers.values[endpointRecoveryRestoreStatus](response, request); err != nil {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"state":"rolled_back"`) || !strings.Contains(response.Body.String(), `"adoptStartup":true`) {
@@ -68,7 +68,7 @@ func TestRecoveryImportHTTPRejectsWrongTypeAndDeclaredOversizeBeforeReading(t *t
 				want = http.StatusRequestEntityTooLarge
 			}
 			response := httptest.NewRecorder()
-			if err := recoveryImportUpload(V2Services{Backup: owner})(response, request); err != nil {
+			if err := recoveryImportUpload(Services{Backup: owner})(response, request); err != nil {
 				t.Fatal(err)
 			}
 			if response.Code != want || (fault != "none" && owner.uploads != 0) {
@@ -80,12 +80,12 @@ func TestRecoveryImportHTTPRejectsWrongTypeAndDeclaredOversizeBeforeReading(t *t
 
 func TestRecoveryImportPreviewRequestHasIndependentSecretBodyLimit(t *testing.T) {
 	owner := new(recoveryImportHTTPStub)
-	handlers := newV2Handlers(V2Services{Backup: owner})
+	handlers := newHandlerSet(Services{Backup: owner})
 	for _, length := range []int{17 << 10, 32} {
 		body := `{"id":"fixture","mode":"original","identity":"` + strings.Repeat("x", length) + `"}`
 		request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/backup.recovery.import.preview", strings.NewReader(body))
 		response := httptest.NewRecorder()
-		if err := handlers.values[v2RecoveryImportPreview](response, request); err != nil {
+		if err := handlers.values[endpointRecoveryImportPreview](response, request); err != nil {
 			t.Fatal(err)
 		}
 		if length > 16<<10 {
@@ -104,15 +104,15 @@ func (s *recoveryImportHTTPStub) ActivateRecoveryImport(_ context.Context, reque
 }
 
 func TestRecoveryActivationIsPermissionGatedBoundedAdmission(t *testing.T) {
-	if v2Permissions[v2RecoveryImportActivate] != managementpermission.BackupManage {
+	if endpointPermissions[endpointRecoveryImportActivate] != managementpermission.BackupManage {
 		t.Fatal("destructive activation bypasses BackupManage")
 	}
 	owner := new(recoveryImportHTTPStub)
-	handlers := newV2Handlers(V2Services{Backup: owner})
+	handlers := newHandlerSet(Services{Backup: owner})
 	for _, body := range []string{`{"id":"fixture","confirmPreviewId":"revision","confirmBackupId":"` + strings.Repeat("x", 17<<10) + `"}`, `{"id":"fixture","confirmPreviewId":"revision"}`} {
 		request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/backup.recovery.import.activate", strings.NewReader(body))
 		response := httptest.NewRecorder()
-		if err := handlers.values[v2RecoveryImportActivate](response, request); err != nil {
+		if err := handlers.values[endpointRecoveryImportActivate](response, request); err != nil {
 			t.Fatal(err)
 		}
 		if len(body) > 16<<10 {
