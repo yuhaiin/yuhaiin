@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 
 	"encoding/base64"
+	"errors"
 	"fmt"
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"io"
@@ -69,7 +70,7 @@ func NewDoH(config Config) (Transport, error) {
 
 	uri := u.String()
 
-	return TransportFunc(func(ctx context.Context, b *Request) (p *dns.Msg, err error) {
+	return &dohTransport{close: tr.CloseIdleConnections, TransportFunc: func(ctx context.Context, b *Request) (p *dns.Msg, err error) {
 		p = new(dns.Msg)
 		req, err := newDohRequest(ctx, http.MethodPost, uri, b.Bytes())
 		if err != nil {
@@ -87,14 +88,9 @@ func NewDoH(config Config) (Transport, error) {
 			return p, fmt.Errorf("doh post return code: %d", resp.StatusCode)
 		}
 
-		if resp.ContentLength <= 0 || resp.ContentLength > pool.MaxSegmentSize {
-			return p, fmt.Errorf("response content length is empty: %d", resp.ContentLength)
-		}
-
-		p.Data = make([]byte, dns.MsgPrefixSize+resp.ContentLength)
-		_, err = io.ReadFull(resp.Body, p.Data[dns.MsgPrefixSize:])
+		p.Data, err = readDohBody(resp)
 		if err != nil {
-			return nil, fmt.Errorf("read http body failed: %w", err)
+			return nil, err
 		}
 
 		if err := p.Unpack(); err != nil {
@@ -111,7 +107,49 @@ func NewDoH(config Config) (Transport, error) {
 			)
 			resp, err := httpClient.Get(urls)
 		*/
-	}), nil
+	}}, nil
+}
+
+type dohTransport struct {
+	TransportFunc
+	close func()
+}
+
+func (d *dohTransport) Close() error {
+	d.close()
+	return nil
+}
+
+// readDohBody reads a DNS message, leaving room for the prefix [dns.Msg.Data]
+// requires. HTTP/2, HTTP/3 and chunked responses may omit Content-Length.
+func readDohBody(resp *http.Response) ([]byte, error) {
+	if resp.ContentLength == 0 {
+		return nil, errors.New("doh response is empty")
+	}
+	if resp.ContentLength > pool.MaxSegmentSize {
+		return nil, fmt.Errorf("doh response is too large: %d", resp.ContentLength)
+	}
+
+	if resp.ContentLength > 0 {
+		data := make([]byte, dns.MsgPrefixSize+resp.ContentLength)
+		if _, err := io.ReadFull(resp.Body, data[dns.MsgPrefixSize:]); err != nil {
+			return nil, fmt.Errorf("read http body failed: %w", err)
+		}
+		return data, nil
+	}
+
+	buf := bytes.NewBuffer(make([]byte, dns.MsgPrefixSize, 1024))
+	n, err := buf.ReadFrom(io.LimitReader(resp.Body, pool.MaxSegmentSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read http body failed: %w", err)
+	}
+	if n == 0 {
+		return nil, errors.New("doh response is empty")
+	}
+	if n > pool.MaxSegmentSize {
+		return nil, fmt.Errorf("doh response is too large: over %d", pool.MaxSegmentSize)
+	}
+	return buf.Bytes(), nil
 }
 
 // https://tools.ietf.org/html/rfc8484
