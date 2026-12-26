@@ -13,7 +13,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/net/relay"
-	"github.com/Asutorufa/yuhaiin/pkg/pool"
 	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
 )
@@ -71,18 +70,9 @@ func NewDoH3(config Config) (Transport, error) {
 			return p, fmt.Errorf("doh post return code: %d", resp.StatusCode)
 		}
 
-		if resp.ContentLength <= 0 {
-			return p, fmt.Errorf("response content length is empty: %d", resp.ContentLength)
-		}
-
-		if resp.ContentLength > pool.MaxSegmentSize {
-			return p, fmt.Errorf("response content length is too large: %d", resp.ContentLength)
-		}
-
-		p.Data = make([]byte, dns.MsgPrefixSize+resp.ContentLength)
-		_, err = io.ReadFull(resp.Body, p.Data[dns.MsgPrefixSize:])
+		p.Data, err = readDohBody(resp)
 		if err != nil {
-			return p, fmt.Errorf("doh3 post failed: %w", err)
+			return p, err
 		}
 
 		err = p.Unpack()

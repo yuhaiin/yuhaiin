@@ -34,7 +34,13 @@ type doq struct {
 
 	tlsConfig *tls.Config
 
-	mu sync.RWMutex
+	// mu guards conn, connection and closed.
+	mu     sync.RWMutex
+	closed bool
+
+	// ctx ends with Close, so that a dial holding mu can not delay it.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 func NewDoQ(config Config) (Transport, error) {
@@ -47,7 +53,10 @@ func NewDoQ(config Config) (Transport, error) {
 		config.Servername = addr.Hostname()
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	d := &doq{
+		ctx:    ctx,
+		cancel: cancel,
 		dialer: config.Dialer,
 		host:   addr,
 		tlsConfig: &tls.Config{
@@ -119,12 +128,18 @@ func (d *doq) Do(ctx context.Context, b *Request) (p *dns.Msg, err error) {
 }
 
 func (d *doq) Close() error {
+	d.cancel()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = true
+
 	var err error
 	if d.connection != nil {
 		er := d.connection.CloseWithError(quic.ApplicationErrorCode(quic.NoError), "")
 		if er != nil {
 			err = errors.Join(err, er)
 		}
+		d.connection = nil
 	}
 
 	if d.conn != nil {
@@ -132,6 +147,7 @@ func (d *doq) Close() error {
 		if er != nil {
 			err = errors.Join(err, er)
 		}
+		d.conn = nil
 	}
 
 	return err
@@ -160,29 +176,35 @@ func (a *doqWrapLocalAddr) String() string {
 var doqConnID atomic.Uint64
 
 func (d *doq) initSession(ctx context.Context) (*quic.Conn, error) {
+	d.mu.RLock()
 	connection := d.connection
+	d.mu.RUnlock()
 
-	if connection != nil {
-		select {
-		case <-connection.Context().Done():
-			_ = connection.CloseWithError(quic.ApplicationErrorCode(quic.NoError), "")
-		default:
-			return connection, nil
-		}
+	if connection != nil && connection.Context().Err() == nil {
+		return connection, nil
 	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	if d.closed {
+		return nil, net.ErrClosed
+	}
+
 	if d.connection != nil {
 		select {
 		case <-d.connection.Context().Done():
 			_ = d.connection.CloseWithError(quic.ApplicationErrorCode(quic.NoError), "")
+			d.connection = nil
 
 		default:
 			return d.connection, nil
 		}
 	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(d.ctx, cancel)()
 
 	if d.conn != nil {
 		d.conn.Close()
@@ -211,6 +233,7 @@ func (d *doq) initSession(ctx context.Context) (*quic.Conn, error) {
 	)
 	if err != nil {
 		_ = d.conn.Close()
+		d.conn = nil
 		return nil, fmt.Errorf("quic dial failed: %w", err)
 	}
 

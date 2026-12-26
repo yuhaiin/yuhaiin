@@ -98,6 +98,14 @@ func (f *FakeDNS) DeleteEntry(ctx context.Context, entry contractresolver.FakeIP
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return contractresolver.FakeIPDeleteResponse{}, errors.New("fakeip storage is closed")
+	}
+	// Reassigning a leased address would route its open connections, and the
+	// lease count, to an unrelated domain.
+	if p.active[ip] > 0 {
+		return contractresolver.FakeIPDeleteResponse{}, contractresolver.ErrFakeIPEntryInUse
+	}
 	result, err := p.db.Write().ExecContext(ctx, `DELETE FROM fakeip_entries WHERE family = ? AND prefix = ? AND domain = ? AND ip = ?`, p.family, p.key, entry.Domain, ip.AsSlice())
 	if err != nil {
 		return contractresolver.FakeIPDeleteResponse{}, err

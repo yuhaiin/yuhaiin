@@ -148,7 +148,7 @@ var _ netapi.DNSCacheProvider = (*client)(nil)
 func CacheKeyFromQuestion(q netapi.DNSQuestion) string {
 	var digits [5]byte
 	typ := strconv.AppendUint(digits[:0], uint64(q.Qtype), 10)
-	return q.Name + ":" + string(typ)
+	return strings.ToLower(q.Name) + ":" + string(typ)
 }
 
 type client struct {
@@ -340,17 +340,18 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 		return nil, err
 	}
 
-	request := &Request{
-		dnsRequestBytes: bytes,
-		Question:        req,
-		ID:              reqMsg.ID,
-	}
-
 	var msg *dns.Msg
 
 	var started int64 // zero while untraced: no clock read
 	for _, v := range []bool{false, true} {
-		request.Truncated = v
+		// A new Request per attempt: a transport such as Group can still be
+		// reading the previous one after Do returns.
+		request := &Request{
+			dnsRequestBytes: bytes,
+			Question:        req,
+			ID:              reqMsg.ID,
+			Truncated:       v,
+		}
 
 		if netapi.DNSTraceFromContext(ctx) != nil {
 			started = time.Now().UnixNano()
@@ -378,10 +379,7 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 		// https://serverfault.com/questions/991520/how-is-truncation-performed-in-dns-according-to-rfc-1035
 	}
 
-	ttl := uint32(300)
-	if len(msg.Answer) > 0 {
-		ttl = msg.Answer[0].Header().TTL
-	}
+	ttl := cacheTTL(msg)
 
 	if req.Qtype == dns.TypeHTTPS {
 		// Cache hints for A/AAAA lookup without modifying real HTTPS answers.
@@ -408,6 +406,32 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 	return msg, nil
 }
 
+// cacheTTL returns how many seconds msg may be cached, 0 when it must not be.
+func cacheTTL(msg *dns.Msg) uint32 {
+	// Failures such as SERVFAIL or REFUSED say nothing about the name; caching
+	// them would extend a short upstream outage and replace a stale good answer.
+	if msg.Rcode != dns.RcodeSuccess && msg.Rcode != dns.RcodeNameError {
+		return 0
+	}
+
+	ttl := uint32(300) // upper bound for negative answers
+	if len(msg.Answer) > 0 {
+		ttl = msg.Answer[0].Header().TTL
+		for _, rr := range msg.Answer[1:] {
+			ttl = min(ttl, rr.Header().TTL)
+		}
+	}
+
+	// An SOA in the authority section marks a negative answer (RFC 2308),
+	// including one that follows a CNAME chain in the answer section.
+	for _, rr := range msg.Ns {
+		if soa, ok := rr.(*dns.SOA); ok {
+			ttl = min(ttl, soa.Hdr.TTL, soa.Minttl)
+		}
+	}
+	return ttl
+}
+
 // Preserve upstream HTTPS/SVCB wire semantics for real DNS clients. Hints may
 // inform the A/AAAA lookup cache, but removing them globally would alter DNS
 // replies even when FakeIP is disabled. FakeDNS rewrites its own response only.
@@ -427,6 +451,9 @@ func (c *client) cacheIpHint(req netapi.DNSQuestion, msg *dns.Msg) {
 }
 
 func (c *client) iphintToCache(name string, ttl uint32, vv svcb.Pair) {
+	if ttl <= 1 {
+		return
+	}
 	var qtype uint16
 	var answers []dns.RR
 	switch z := vv.(type) {
@@ -467,8 +494,9 @@ func (c *client) iphintToCache(name string, ttl uint32, vv svcb.Pair) {
 		Qtype:  qtype,
 		Qclass: dns.ClassINET,
 	}
-	c.rawStore.Add(CacheKeyFromQuestion(req),
-		&dns.Msg{
+	// A hint must not replace a live answer of the A/AAAA query itself.
+	c.rawStore.LoadOrAdd(CacheKeyFromQuestion(req), func() *dns.Msg {
+		return &dns.Msg{
 			ID:                 0,
 			Response:           true,
 			Opcode:             0,
@@ -479,7 +507,8 @@ func (c *client) iphintToCache(name string, ttl uint32, vv svcb.Pair) {
 			Rcode:              dns.RcodeSuccess,
 			Question:           []dns.RR{req.RR()},
 			Answer:             answers,
-		},
+		}
+	},
 		lru.WithTimeout[string, *dns.Msg](time.Duration(ttl)*time.Second),
 	)
 }
@@ -510,6 +539,38 @@ func (c *client) raw(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, err
 	return c.rawWithCache(ctx, req, false)
 }
 
+// queryAbandonedError marks a shared query that ended because the caller that
+// ran it went away, which says nothing about the upstream.
+type queryAbandonedError struct{ error }
+
+func (e *queryAbandonedError) Unwrap() error { return e.error }
+
+// queryShared runs at most one upstream query per question. Waiters do not
+// inherit the cancellation of the caller running it: one of them takes over.
+// The query is not detached from its caller, because it uses that caller's
+// request state.
+func (c *client) queryShared(ctx context.Context, key string, query func(context.Context) (*dns.Msg, error)) (*dns.Msg, error, bool) {
+	for {
+		owner := false
+		msg, err, shared := c.rawSingleflight.Do(ctx, key, func(ctx context.Context) (*dns.Msg, error) {
+			owner = true
+			msg, err := query(ctx)
+			if err != nil && ctx.Err() != nil {
+				err = &queryAbandonedError{err}
+			}
+			return msg, err
+		})
+		if _, abandoned := errors.AsType[*queryAbandonedError](err); abandoned && !owner && ctx.Err() == nil {
+			// Another waiter may already have finished the takeover.
+			if msg, ok := c.rawStore.Load(key); ok {
+				return msg, nil, true
+			}
+			continue
+		}
+		return msg, err, shared
+	}
+}
+
 func (c *client) rawWithCache(ctx context.Context, req netapi.DNSQuestion, cachedOnly bool) (*dns.Msg, error) {
 	cachedOnly = cachedOnly || netapi.DNSCacheOnly(ctx)
 	if !system.IsDomainName(req.Name) {
@@ -531,7 +592,7 @@ func (c *client) rawWithCache(ctx context.Context, req netapi.DNSQuestion, cache
 		}
 		var err error
 		var shared bool
-		rawmsg, err, shared = c.rawSingleflight.Do(ctx, cacheKey, func(ctx context.Context) (*dns.Msg, error) {
+		rawmsg, err, shared = c.queryShared(ctx, cacheKey, func(ctx context.Context) (*dns.Msg, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}

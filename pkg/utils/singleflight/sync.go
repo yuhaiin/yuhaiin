@@ -73,8 +73,10 @@ func (g *GroupSync[K, V]) doCallSync(ctx context.Context, c *callSync[V], key K,
 			c.err = errGoexit
 		}
 
-		close(c.done)
+		// Unpublish first, so that a waiter that retries does not find this
+		// completed call again.
 		g.m.CompareAndDelete(key, c)
+		close(c.done)
 
 		if e, ok := c.err.(*panicError); ok {
 			panic(e)

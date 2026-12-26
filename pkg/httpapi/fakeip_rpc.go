@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/netip"
 
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
@@ -33,5 +34,9 @@ func (a rpcAPI) deleteFakeIPEntry(ctx context.Context, request *contractresolver
 	if a.services.FakeIP == nil {
 		return nil, unavailable("fakeip controller is unavailable")
 	}
-	return pointer(a.services.FakeIP.DeleteFakeIPEntry(ctx, *request))
+	response, err := a.services.FakeIP.DeleteFakeIPEntry(ctx, *request)
+	if errors.Is(err, contractresolver.ErrFakeIPEntryInUse) {
+		return nil, &rpcError{status: http.StatusConflict, code: "resource_in_use", message: err.Error()}
+	}
+	return pointer(response, err)
 }

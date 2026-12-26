@@ -96,50 +96,46 @@ func (a *SyncMap[T1, T2]) CompareAndDelete(key T1, old T2) (deleted bool) {
 func (a *SyncMap[T1, T2]) Clear() { a.data.Clear() }
 
 type single[T comparable] struct {
-	store map[T]*sync.Mutex
-	mu    sync.RWMutex
+	store map[T]*singleCall
+	mu    sync.Mutex
 }
 
-func (s *single[T]) getMu(key T) (*sync.Mutex, func()) {
-	var done = func() {}
+type singleCall struct {
+	mu sync.Mutex
+	// refs counts holders and waiters, guarded by single.mu. The entry must
+	// outlive all of them: dropping it earlier would let a new caller run
+	// concurrently with a waiter that still uses the old lock.
+	refs int
+}
 
-	s.mu.RLock()
-	if s.store != nil {
-		if mu, ok := s.store[key]; ok {
-			s.mu.RUnlock()
-			return mu, done
-		}
-	}
-	s.mu.RUnlock()
-
+func (s *single[T]) acquire(key T) *singleCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if s.store == nil {
-		s.store = make(map[T]*sync.Mutex)
+	c, ok := s.store[key]
+	if !ok {
+		if s.store == nil {
+			s.store = make(map[T]*singleCall)
+		}
+		c = &singleCall{}
+		s.store[key] = c
 	}
+	c.refs++
+	return c
+}
 
-	mu, ok := s.store[key]
-	if ok {
-		return mu, done
-	}
-
-	mu = &sync.Mutex{}
-	s.store[key] = mu
-	done = func() {
-		s.mu.Lock()
+func (s *single[T]) release(key T, c *singleCall) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.refs--; c.refs == 0 {
 		delete(s.store, key)
-		s.mu.Unlock()
 	}
-
-	return mu, done
 }
 
 func (s *single[T]) Do(key T, f func()) {
-	mu, done := s.getMu(key)
-	defer done()
+	c := s.acquire(key)
+	defer s.release(key, c)
 
-	mu.Lock()
-	defer mu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f()
 }

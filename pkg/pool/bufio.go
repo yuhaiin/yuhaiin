@@ -47,8 +47,9 @@ func GetBufioReader(r io.Reader, size int) *bufio.Reader {
 	return b
 }
 
+// PutBufioReader accepts nil, which GetBufioReader returns for size 0.
 func PutBufioReader(b *bufio.Reader) {
-	if b.Size() > MaxLength || b.Size() <= 0 {
+	if b == nil || b.Size() > MaxLength || b.Size() <= 0 {
 		return
 	}
 

@@ -33,7 +33,8 @@ func udpCacheKey(id uint16, question netapi.DNSQuestion) string {
 	key.Grow(len(identifier) + len(question.Name) + len(typ) + 2)
 	_, _ = key.Write(identifier)
 	_ = key.WriteByte(':')
-	_, _ = key.WriteString(question.Name)
+	// Upstreams may change the case of the echoed name.
+	_, _ = key.WriteString(strings.ToLower(question.Name))
 	_ = key.WriteByte('|')
 	_, _ = key.Write(typ)
 	return key.String()
@@ -61,6 +62,9 @@ type udpSession struct {
 	closed  bool
 }
 
+// errQueryDone reports a query that ended before it was sent.
+var errQueryDone = errors.New("udp dns query is already done")
+
 func (s *udpSession) add(r *udpresp) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -69,6 +73,12 @@ func (s *udpSession) add(r *udpresp) error {
 	}
 	s.pending[r] = struct{}{}
 	r.session.Store(s)
+	// Do cancels r before it looks for a session to leave: either it sees the
+	// session stored above, or the cancellation is visible here.
+	if r.ctx.Err() != nil {
+		delete(s.pending, r)
+		return errQueryDone
+	}
 	return nil
 }
 
@@ -233,6 +243,9 @@ func (u *udp) loopWrite() {
 			return fmt.Errorf("resolve udp addr failed: %w", err)
 		}
 		if err := pk.add(p.response); err != nil {
+			if errors.Is(err, errQueryDone) {
+				return nil
+			}
 			retire(pk, err)
 			return err
 		}
@@ -305,30 +318,51 @@ func (u *udp) Do(ctx context.Context, req *Request) (*dns.Msg, error) {
 
 	reqKey := udpCacheKey(req.ID, req.Question)
 
-	var cancel context.CancelFunc = func() {}
-	resp, ok, _ := u.sender.LoadOrCreate(reqKey, func() (*udpresp, error) {
-		uctx, ucancel := context.WithCancel(ctx)
-		cancel = ucancel
-		return &udpresp{ctx: uctx, cancel: cancel}, nil
-	})
-	defer cancel()
+	for {
+		resp, waiter, _ := u.sender.LoadOrCreate(reqKey, func() (*udpresp, error) {
+			// Not derived from ctx: waiters must only wake once the owner has
+			// unpublished resp.
+			rctx, cancel := context.WithCancel(context.Background())
+			return &udpresp{ctx: rctx, cancel: cancel}, nil
+		})
+		if !waiter {
+			return u.send(ctx, reqKey, req, resp)
+		}
+
+		// The same question with the same ID is already in flight and can not be
+		// told apart on the wire. Share its answer, but leave its state alone:
+		// only the owner may cancel it or remove it from the session.
+		msg, err := u.wait(ctx, resp)
+		if err == nil || ctx.Err() != nil || u.ctx.Err() != nil || resp.failure.Load() != nil {
+			return msg, err
+		}
+		// Only the owner gave up; ask again with a query of our own.
+	}
+}
+
+// send queues a query owned by this caller and waits for its answer.
+func (u *udp) send(ctx context.Context, reqKey string, req *Request, resp *udpresp) (*dns.Msg, error) {
 	defer func() {
+		// Unpublish before canceling, so that waiters woken by the cancellation
+		// do not find resp again. Cancel before reading session, see add.
+		u.sender.CompareAndDelete(reqKey, resp)
+		resp.cancel()
 		if s := resp.session.Load(); s != nil {
 			s.remove(resp)
 		}
 	}()
-	if !ok {
-		defer u.sender.CompareAndDelete(reqKey, resp)
 
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-u.ctx.Done():
-			return nil, u.ctx.Err()
-		case u.wchan <- &udpPacket{ctx: ctx, question: req.Bytes(), response: resp}:
-		}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-u.ctx.Done():
+		return nil, u.ctx.Err()
+	case u.wchan <- &udpPacket{ctx: ctx, question: req.Bytes(), response: resp}:
 	}
+	return u.wait(ctx, resp)
+}
 
+func (u *udp) wait(ctx context.Context, resp *udpresp) (*dns.Msg, error) {
 	select {
 	case <-ctx.Done():
 		if msg := resp.msg.Load(); msg != nil {
