@@ -22,8 +22,20 @@ func sameReplySource(a, b net.Addr) bool {
 	}
 	// TCP/HTTP2 remote addresses are normally stable, comparable values or
 	// pointers. Avoid String/ParseSysAddr allocations on that packet path.
-	if reflect.TypeOf(a) == reflect.TypeOf(b) && reflect.TypeOf(a).Comparable() {
-		return a == b
+	if reflect.TypeOf(a) == reflect.TypeOf(b) && reflect.TypeOf(a).Comparable() && a == b {
+		return true
+	}
+	// Datagram reads return a fresh address per packet, so different pointers
+	// do not mean different sources.
+	switch a := a.(type) {
+	case *net.UDPAddr:
+		if b, ok := b.(*net.UDPAddr); ok && a != nil && b != nil {
+			return a.Port == b.Port && a.Zone == b.Zone && a.IP.Equal(b.IP)
+		}
+	case *net.TCPAddr:
+		if b, ok := b.(*net.TCPAddr); ok && a != nil && b != nil {
+			return a.Port == b.Port && a.Zone == b.Zone && a.IP.Equal(b.IP)
+		}
 	}
 	return a.Network() == b.Network() && a.String() == b.String()
 }
@@ -33,13 +45,19 @@ func (u *SourceControl) writeReply(ctx context.Context, data []byte, addr, real 
 	return err
 }
 
+// replyDeniedError marks a reply rejected by access control. The rejection
+// concerns that packet's source, not the health of the outbound socket.
+type replyDeniedError struct{ error }
+
+func (e *replyDeniedError) Unwrap() error { return e.error }
+
 var errDatagramResources = errors.New("UDP reply resource budget exhausted")
 
 func (u *SourceControl) writeReplyCount(ctx context.Context, data []byte, addr, real net.Addr, routeID string) (written int, err error) {
 	if u.access != nil {
 		original, _ := addr.(netapi.Address)
 		if err := u.access.Authorize(original, real); err != nil {
-			return 0, err
+			return 0, &replyDeniedError{err}
 		}
 	}
 	var ticket quota.Reservation
@@ -62,6 +80,9 @@ func (u *SourceControl) writeReplyCount(ctx context.Context, data []byte, addr, 
 		}
 		binding := u.reply.Load()
 		n, err := binding.write(binding.ctx, data, addr)
+		if errors.Is(err, net.ErrClosed) {
+			binding.closed.Store(true)
+		}
 		if n < 0 || n > len(data) {
 			return 0, io.ErrShortWrite
 		}
@@ -87,7 +108,7 @@ func (u *SourceControl) bindReply(pkt *netapi.Packet) {
 		if previous.writer == writer && previous.inboundID == inboundID {
 			return
 		}
-	} else if sameReplySource(previous.source, pkt.Src()) && previous.inboundID == inboundID {
+	} else if !previous.closed.Load() && previous.inboundID == inboundID && sameReplySource(previous.source, pkt.Src()) {
 		return
 	}
 	ctx, cancel := context.WithCancel(u.ctx)
@@ -140,6 +161,10 @@ func (u *SourceControl) runReply() {
 				}
 				if u.ctx.Err() != nil {
 					return
+				}
+				if _, denied := errors.AsType[*replyDeniedError](err); denied {
+					metrics.Counter.AddReceiveUDPDroppedPacket()
+					continue
 				}
 				if errors.Is(err, netapi.ErrUndeliverableDatagram) {
 					// Malformed/oversized replies and output backpressure are

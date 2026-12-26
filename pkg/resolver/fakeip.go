@@ -104,7 +104,7 @@ func (f *Fakedns) SubscribeFakeIPRanges(handler func([2]netip.Prefix) error) (fu
 	defer f.applyMu.Unlock()
 	ranges := f.FakeIPRanges()
 	if !ranges[0].IsValid() || !ranges[1].IsValid() {
-		return nil, errors.New("fake DNS is closed")
+		return nil, errFakeDNSClosed
 	}
 	if err := handler(ranges); err != nil {
 		return nil, err
@@ -199,7 +199,7 @@ func (f *Fakedns) apply(c contractresolver.FakeDNS) error {
 	f.fakeMu.Lock()
 	defer f.fakeMu.Unlock()
 	if f.fake == nil {
-		return errors.New("fake DNS is closed")
+		return errFakeDNSClosed
 	}
 
 	f.enabled.Store(c.Enabled)
@@ -219,40 +219,61 @@ func (f *Fakedns) apply(c contractresolver.FakeDNS) error {
 	return nil
 }
 
-func (f *Fakedns) resolver(ctx context.Context, domain string) netapi.Resolver {
-	r, _ := f.selectResolver(ctx, domain)
-	return r
+var errFakeDNSClosed = errors.New("fake DNS is closed")
+
+// fakeDecision is a consistent snapshot of the resolver choice for one query.
+type fakeDecision struct {
+	resolver netapi.Resolver
+	// reason is recorded in DNS history: "disabled", "whitelist",
+	// "global_fakeip_enabled" or "force_fakeip".
+	reason    string
+	fake      bool
+	enabled   bool
+	skipCheck bool
 }
 
-// selectResolver also reports why, for DNS history: "disabled", "whitelist",
-// "global_fakeip_enabled" or "force_fakeip".
-func (f *Fakedns) selectResolver(ctx context.Context, domain string) (netapi.Resolver, string) {
+// decide only holds fakeMu while choosing. The caller queries the returned
+// resolver unlocked: a slow upstream must not block Apply or Close, and with a
+// writer waiting, an upstream dialed through this dialer would deadlock when it
+// takes the read lock again.
+func (f *Fakedns) decide(ctx context.Context, domain string) (fakeDecision, error) {
 	if !netapi.DNSCacheOnly(ctx) {
 		metrics.Counter.AddDNSProcess(domain)
 	}
+	force := netapi.GetContext(ctx).ConnOptions().Resolver().UseFakeIP()
+	domain = system.RelDomain(domain)
 
-	global := f.enabled.Load()
-	if global || netapi.GetContext(ctx).ConnOptions().Resolver().UseFakeIP() {
-		if _, ok := f.whitelist.Lookup(system.RelDomain(domain)); ok {
-			return f.upstream, "whitelist"
-		}
-		if global {
-			return f.fake, "global_fakeip_enabled"
-		}
-		return f.fake, "force_fakeip"
-	}
-
-	return f.upstream, "disabled"
-}
-
-func (f *Fakedns) LookupIP(ctx context.Context, domain string, opts ...func(*netapi.LookupIPOption)) (*netapi.IPs, error) {
 	f.fakeMu.RLock()
 	defer f.fakeMu.RUnlock()
 
-	if _, ok := f.skipCheck.Lookup(system.RelDomain(domain)); ok {
-		netapi.GetContext(ctx).ConnOptions().Resolver().SetFakeIPSkipCheckUpstream(ok)
+	_, skipCheck := f.skipCheck.Lookup(domain)
+	d := fakeDecision{resolver: f.upstream, reason: "disabled", enabled: f.enabled.Load(), skipCheck: skipCheck}
+	if !d.enabled && !force {
+		return d, nil
 	}
-	return f.resolver(ctx, domain).LookupIP(ctx, domain, opts...)
+	if _, ok := f.whitelist.Lookup(domain); ok {
+		d.reason = "whitelist"
+		return d, nil
+	}
+	if f.fake == nil {
+		return d, errFakeDNSClosed
+	}
+	d.resolver, d.fake, d.reason = f.fake, true, "force_fakeip"
+	if d.enabled {
+		d.reason = "global_fakeip_enabled"
+	}
+	return d, nil
+}
+
+func (f *Fakedns) LookupIP(ctx context.Context, domain string, opts ...func(*netapi.LookupIPOption)) (*netapi.IPs, error) {
+	d, err := f.decide(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	if d.skipCheck {
+		netapi.GetContext(ctx).ConnOptions().Resolver().SetFakeIPSkipCheckUpstream(true)
+	}
+	return d.resolver.LookupIP(ctx, domain, opts...)
 }
 
 func (f *Fakedns) Raw(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, error) {
@@ -264,22 +285,19 @@ func (f *Fakedns) RawCached(ctx context.Context, req netapi.DNSQuestion) (*dns.M
 }
 
 func (f *Fakedns) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi.DNSLookupFunc) (*dns.Msg, error) {
-	f.fakeMu.RLock()
-	defer f.fakeMu.RUnlock()
-
-	skipCheck := false
-	if req.Qtype == dns.TypeAAAA || req.Qtype == dns.TypeA {
-		if _, ok := f.skipCheck.Lookup(system.RelDomain(req.Name)); ok {
-			netapi.GetContext(ctx).ConnOptions().Resolver().SetFakeIPSkipCheckUpstream(ok)
-			skipCheck = true
-		}
+	d, err := f.decide(ctx, req.Name)
+	if err != nil {
+		return nil, err
 	}
-	r, reason := f.selectResolver(ctx, req.Name)
+	skipCheck := d.skipCheck && (req.Qtype == dns.TypeAAAA || req.Qtype == dns.TypeA)
+	if skipCheck {
+		netapi.GetContext(ctx).ConnOptions().Resolver().SetFakeIPSkipCheckUpstream(true)
+	}
 	if trace := netapi.DNSTraceFromContext(ctx); trace != nil {
 		force := netapi.GetContext(ctx).ConnOptions().Resolver().UseFakeIP()
-		trace.FakeIPDecision(r == f.fake, f.enabled.Load(), force, skipCheck, reason)
+		trace.FakeIPDecision(d.fake, d.enabled, force, skipCheck, d.reason)
 	}
-	return lookup(ctx, r, req)
+	return lookup(ctx, d.resolver, req)
 }
 
 func (f *Fakedns) Close() error {
