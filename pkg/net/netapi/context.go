@@ -187,8 +187,9 @@ func (s *ConnOptions) SetResolver(resolver ResolverOptions) *ConnOptions {
 }
 
 func (s *ConnOptions) SetRouteMode(mode string) *ConnOptions {
-	// skip if already set
-	if s.routeMode != "" && s.routeMode != "bypass" {
+	// skip if already set. A gateway is not final: a flow it declines, and every
+	// request it sends, is routed again.
+	if s.routeMode != "" && s.routeMode != "bypass" && s.routeMode != "gateway" {
 		return s
 	}
 
@@ -434,6 +435,10 @@ func (c *Context) NewRuleMatch(id, name string) {
 	}
 	c.ruleChain = append(c.ruleChain, contractconnection.MatchHistoryEntry{RuleID: id, RuleName: name})
 }
+
+// ResetRuleMatches drops the matches of an earlier evaluation. The entries can
+// be shared with a fork or a reader, so they are not reused.
+func (c *Context) ResetRuleMatches() { c.ruleChain, c.sharedHistory = nil, false }
 
 // ReserveRuleMatches sizes the rule chain for up to n more entries with one
 // allocation, instead of regrowing it once per evaluated rule.

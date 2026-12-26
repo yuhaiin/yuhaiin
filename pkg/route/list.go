@@ -808,31 +808,37 @@ func trimRuleIter(strs iter.Seq[string]) iter.Seq[string] {
 	}
 }
 
-func ScannerIter(scanner *bufio.Scanner) iter.Seq[string] {
+// maxRuleLine bounds the memory one line of a downloaded list can take.
+const maxRuleLine = 1 << 20
+
+func (l *Lists) getLocalCacheTrimRuleIter(rules []string) iter.Seq[string] {
 	return func(yield func(string) bool) {
-		for scanner.Scan() {
-			if !yield(scanner.Text()) {
-				break
+		for i, v := range rules {
+			if !l.yieldLocalCache(i, v, yield) {
+				return
 			}
 		}
 	}
 }
 
-func (l *Lists) getLocalCacheTrimRuleIter(rules []string) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for i, v := range rules {
-			r, er := l.downloader.GetReader(v)
-			if er != nil {
-				log.Warn("get local cache failed", "err", er, "source", i+1)
-				continue
-			}
-			defer r.Close()
+// yieldLocalCache reports whether yield wants more rules.
+func (l *Lists) yieldLocalCache(index int, url string, yield func(string) bool) bool {
+	r, err := l.downloader.GetReader(url)
+	if err != nil {
+		log.Warn("get local cache failed", "err", err, "source", index+1)
+		return true
+	}
+	defer r.Close()
 
-			for str := range trimRuleIter(ScannerIter(bufio.NewScanner(r))) {
-				if !yield(str) {
-					return
-				}
-			}
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, maxRuleLine)
+	for scanner.Scan() {
+		if rule := trimRule(scanner.Text()); rule != "" && !yield(rule) {
+			return false
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		log.Warn("read local cache failed, the rest of the source is ignored", "err", err, "source", index+1)
+	}
+	return true
 }
