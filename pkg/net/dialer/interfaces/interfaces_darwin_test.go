@@ -169,3 +169,25 @@ func TestDarwinDefaultRouteIndexFromMessages(t *testing.T) {
 		t.Fatalf("missing default error = %v", err)
 	}
 }
+
+func TestDarwinRouteGeneration(t *testing.T) {
+	for _, tt := range []struct {
+		msg  route.Message
+		want bool
+	}{
+		{&route.RouteMessage{Type: unix.RTM_ADD, Flags: unix.RTF_GATEWAY}, true},
+		{&route.RouteMessage{Type: unix.RTM_DELETE, Flags: unix.RTF_GATEWAY}, true},
+		{&route.RouteMessage{Type: unix.RTM_CHANGE, Flags: unix.RTF_GATEWAY | unix.RTF_IFSCOPE}, true},
+		{&route.InterfaceMessage{}, true},
+		{&route.InterfaceAddrMessage{}, true},
+		{&route.InterfaceMulticastAddrMessage{}, false},
+		{&route.RouteMessage{Type: unix.RTM_GET, Flags: unix.RTF_GATEWAY}, false},
+		{&route.RouteMessage{Type: unix.RTM_MISS}, false},
+		{&route.RouteMessage{Type: unix.RTM_ADD, Flags: unix.RTF_LLINFO}, false},
+		{&route.RouteMessage{Type: unix.RTM_DELETE, Flags: unix.RTF_GATEWAY | unix.RTF_WASCLONED}, false},
+	} {
+		if got := mayChangeDefaultRoute(tt.msg); got != tt.want {
+			t.Errorf("%+v = %v, want %v", tt.msg, got, tt.want)
+		}
+	}
+}

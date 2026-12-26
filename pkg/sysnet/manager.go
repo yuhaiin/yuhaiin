@@ -78,6 +78,9 @@ type Options struct {
 	Forward    ForwardApplier
 	GeoIP      policy.GeoIPSource
 	Interfaces func() ([]iface.Info, error)
+	// PollInterfaces is Interfaces for the monitor's frequent poll and may
+	// reuse gateways while no route changed. Interfaces if nil.
+	PollInterfaces func() ([]iface.Info, error)
 	// ListRoutes reads the OS routing table for the system routes view.
 	ListRoutes func() ([]netlink.RouteEntry, []netlink.PolicyRuleEntry, error)
 	// Scoped keeps macOS interface-scoped default routes for protected
@@ -141,6 +144,9 @@ type Manager struct {
 func New(opts Options) *Manager {
 	if opts.Interfaces == nil {
 		opts.Interfaces = iface.List
+		if opts.PollInterfaces == nil {
+			opts.PollInterfaces = iface.NewWatcher().List
+		}
 	}
 	if opts.ListRoutes == nil {
 		opts.ListRoutes = netlink.ListRoutes

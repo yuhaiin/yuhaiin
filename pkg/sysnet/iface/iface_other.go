@@ -9,4 +9,4 @@ import (
 
 func platformType(net.Interface) string { return "" }
 
-func platformGateways() map[int][2]netip.Addr { return nil }
+func platformGateways() (map[int][2]netip.Addr, error) { return nil, nil }

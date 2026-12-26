@@ -213,7 +213,7 @@ func (s *Server) serve(ctx context.Context, conn net.Conn) {
 			s.reconcileLocked(ctx, "Yuhaiin disconnected")
 		}
 	}()
-	reader := bufio.NewReaderSize(conn, maxFrame)
+	reader := bufio.NewReader(conn)
 	for {
 		var req Request
 		if err := readFrame(reader, &req); err != nil {

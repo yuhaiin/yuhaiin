@@ -357,6 +357,7 @@ func (m *monitor) readRouteSocket(routeSocket int) error {
 	}
 	stop := context.AfterFunc(m.ctx, func() { _ = f.Close() })
 	defer stop()
+	defer watchRoutes()()
 	buf := pool.GetBytes(64 << 10)
 	defer pool.PutBytes(buf)
 
@@ -378,10 +379,32 @@ func (m *monitor) readRouteSocket(routeSocket int) error {
 		if err != nil {
 			log.Warn("parse rib failed", "err", err, "plen", n)
 			// The periodic reconciliation covers dropped or truncated events.
+			routesMayHaveChanged()
 			continue
+		}
+		if slices.ContainsFunc(msgs, mayChangeDefaultRoute) {
+			routesMayHaveChanged()
 		}
 		m.onMsg(msgs)
 	}
+}
+
+// mayChangeDefaultRoute reports messages after which gateways of default routes
+// must be read again. Unlike skipMessage it keeps interface-scoped routes, as a
+// default route can turn from unscoped to scoped, and every interface, as routes
+// disappear with one.
+func mayChangeDefaultRoute(msg route.Message) bool {
+	switch msg := msg.(type) {
+	case *route.InterfaceMulticastAddrMessage:
+		return false
+	case *route.RouteMessage:
+		switch msg.Type {
+		case unix.RTM_ADD, unix.RTM_DELETE, unix.RTM_CHANGE:
+			return !churnRoute(msg.Flags)
+		}
+		return false
+	}
+	return true
 }
 
 func skipMessage(msg route.Message) bool {

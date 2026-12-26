@@ -3,6 +3,7 @@
 package iface
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -33,12 +34,15 @@ func platformType(ifc net.Interface) string {
 }
 
 // platformGateways reads next hops from the main table, preferring the
-// default route of each interface.
-func platformGateways() map[int][2]netip.Addr {
+// default route of each interface. The error reports that a family is missing
+// from the result.
+func platformGateways() (map[int][2]netip.Addr, error) {
+	var errs error
 	out := map[int][2]netip.Addr{}
 	for slot, f := range []int{unix.AF_INET, unix.AF_INET6} {
 		routes, err := netlink.RouteListFiltered(f, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
 		if err != nil {
+			errs = errors.Join(errs, err)
 			continue
 		}
 		set := func(link int, gw net.IP, def bool) {
@@ -62,7 +66,7 @@ func platformGateways() map[int][2]netip.Addr {
 			}
 		}
 	}
-	return out
+	return out, errs
 }
 
 func maskBits(n *net.IPNet) int {
