@@ -79,7 +79,7 @@ func (u *SourceControl) sendOneOwned(pkt *netapi.Packet, queueReserved bool) (bo
 	if !pkt.Identity.Valid() {
 		return false, context.Canceled
 	}
-	ctx := netapi.WithTrafficIdentity(u.ctx, pkt.Identity)
+	ctx := u.identityContext(pkt.Identity)
 	if u.destinationLeaser != nil {
 		key := pkt.Dst().Comparable()
 		// Existing leases belong to retained mappings or pending resolutions;

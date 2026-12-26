@@ -295,13 +295,19 @@ func (p *Packet) WriteBack(b []byte, addr net.Addr) (int, error) {
 // WriteBackContext uses cancellation when the inbound supports it. Legacy
 // WriteBack implementations must arrange for their own bounded writes.
 func (p *Packet) WriteBackContext(ctx context.Context, b []byte, addr net.Addr) (int, error) {
+	return WriteBackContext(ctx, p.writeBack, b, addr)
+}
+
+// WriteBackContext is [Packet.WriteBackContext] for a writer that outlives its
+// packet, see [Packet.ReplyWriter].
+func WriteBackContext(ctx context.Context, w WriteBack, b []byte, addr net.Addr) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if writer, ok := p.writeBack.(ContextWriteBack); ok {
+	if writer, ok := w.(ContextWriteBack); ok {
 		return writer.WriteBackContext(ctx, b, addr)
 	}
-	return p.writeBack.WriteBack(b, addr)
+	return w.WriteBack(b, addr)
 }
 
 type DNSRawRequest struct {

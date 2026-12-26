@@ -34,16 +34,23 @@ type ContextCache struct {
 	migrateID uint64
 }
 
+// replyBinding must not refer to a packet: it lives as long as the session.
 type replyBinding struct {
 	inboundID string
 	writer    netapi.WriteBack
 	source    net.Addr
-	write     func(context.Context, []byte, net.Addr) (int, error)
 	ctx       context.Context
 	cancel    context.CancelFunc
-	// closed reports that the inbound transport behind write is gone. A new
+	// closed reports that the inbound transport behind writer is gone. A new
 	// association can reuse the same address and must not inherit the binding.
 	closed atomic.Bool
+}
+
+func (b *replyBinding) write(data []byte, addr net.Addr) (int, error) {
+	if b.writer == nil {
+		return 0, errors.ErrUnsupported
+	}
+	return netapi.WriteBackContext(b.ctx, b.writer, data, addr)
 }
 
 func newContextCache(store *netapi.Context) ContextCache {
@@ -83,6 +90,11 @@ type SourceControl struct {
 
 	// loopStopTime stores the timestamp when the primary I/O loop stopped, used for idle timeout checks.
 	loopStopTime atomic.Pointer[time.Time]
+
+	// senderCtx is ctx with senderIdentity, the identity of the last packet.
+	// Only the sender uses them.
+	senderCtx      context.Context
+	senderIdentity *proxyauth.Identity
 
 	// conn is the wrapped PacketConn to the remote destination.
 	conn *wrapConn
@@ -172,7 +184,7 @@ func newSourceChanWithAccess(sniffer netapi.PacketSniffer, dialer netapi.Proxy, 
 		s.access, s.accessCancel = session, revoke
 		s.ctx = netapi.WithTrafficAuthorization(ctx, session, lifetime)
 	}
-	s.reply.Store(&replyBinding{ctx: s.ctx, cancel: func() {}, write: func(context.Context, []byte, net.Addr) (int, error) { return 0, errors.ErrUnsupported }})
+	s.reply.Store(&replyBinding{ctx: s.ctx, cancel: func() {}})
 	s.destinationLeaser, _ = dialer.(destinationLeaser)
 
 	now := time.Now()
@@ -367,6 +379,19 @@ func (u *SourceControl) bindIdentity(identity *proxyauth.Identity) {
 	stop := context.AfterFunc(identity.Context, u.close)
 	context.AfterFunc(u.ctx, func() { stop() })
 }
+
+// identityContext avoids a new context per packet: the packets of a source
+// normally share one identity.
+func (u *SourceControl) identityContext(identity *proxyauth.Identity) context.Context {
+	if identity == nil {
+		return u.ctx
+	}
+	if u.senderIdentity != identity {
+		u.senderCtx, u.senderIdentity = netapi.WithTrafficIdentity(u.ctx, identity), identity
+	}
+	return u.senderCtx
+}
+
 func (u *SourceControl) identityValid() bool { return u.identity.Load().Valid() }
 
 func (u *SourceControl) resolvePolicy(inboundID, routeID string) trafficcontrol.Policy {

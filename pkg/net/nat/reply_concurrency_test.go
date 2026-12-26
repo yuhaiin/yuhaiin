@@ -113,11 +113,11 @@ func TestRetiredSourceJoinDoesNotBlockTable(t *testing.T) {
 	pkt := lifecyclePacket()
 	defer pkt.DecRef()
 	entered := make(chan struct{})
-	old.reply.Store(&replyBinding{ctx: t.Context(), cancel: func() {}, write: func(_ context.Context, b []byte, _ net.Addr) (int, error) {
+	old.reply.Store(&replyBinding{ctx: t.Context(), cancel: func() {}, writer: netapi.WriteBackFunc(func(b []byte, _ net.Addr) (int, error) {
 		close(entered)
 		<-release // an inbound transport that ignores cancellation
 		return len(b), nil
-	}})
+	})})
 	addr := pkt.Dst()
 	old.receivedPackets.Push(sentPacket{from: addr, real: addr})
 	old.notifyReceivedPacket <- struct{}{}
