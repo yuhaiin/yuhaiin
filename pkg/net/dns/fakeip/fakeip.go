@@ -23,6 +23,7 @@ type pool interface {
 	Prefix() netip.Prefix
 	GetDomainFromIP(ip netip.Addr) (string, bool)
 	GetFakeIPForDomain(s string) netip.Addr
+	CachedFakeIPForDomain(s string) (netip.Addr, bool)
 	LeaseDomainFromIP(ip netip.Addr) (string, func(), bool)
 }
 
@@ -42,25 +43,41 @@ type FakeDNS struct {
 	poolMu sync.RWMutex
 }
 
-func (f *FakeDNS) allocateIPv4(domain string) netip.Addr {
+// maxPoolEntries bounds the stored mappings of each address family. It is the
+// size of the default IPv4 range.
+const maxPoolEntries = 1 << 16
+
+// allocateIPv4 returns an invalid address if the pool is exhausted. A cache-only
+// query gets [netapi.ErrDNSCacheMiss] instead of waiting for the database.
+func (f *FakeDNS) allocateIPv4(ctx context.Context, domain string) (netip.Addr, error) {
 	f.poolMu.RLock()
 	defer f.poolMu.RUnlock()
-	return f.ipv4.GetFakeIPForDomain(domain)
+	return allocate(ctx, f.ipv4, domain)
 }
 
-func (f *FakeDNS) allocateIPv6(domain string) netip.Addr {
+func (f *FakeDNS) allocateIPv6(ctx context.Context, domain string) (netip.Addr, error) {
 	f.poolMu.RLock()
 	defer f.poolMu.RUnlock()
-	return f.ipv6.GetFakeIPForDomain(domain)
+	return allocate(ctx, f.ipv6, domain)
+}
+
+func allocate(ctx context.Context, p pool, domain string) (netip.Addr, error) {
+	if !netapi.DNSCacheOnly(ctx) {
+		return p.GetFakeIPForDomain(domain), nil
+	}
+	if ip, ok := p.CachedFakeIPForDomain(domain); ok {
+		return ip, nil
+	}
+	return netip.Addr{}, netapi.ErrDNSCacheMiss
 }
 
 func NewFakeDNS(upStreamDo netapi.Resolver, ipRange netip.Prefix, ipv6Range netip.Prefix, dbPath string) (*FakeDNS, error) {
-	ipv4, err := NewSQLiteFakeIPPool(dbPath, ipRange, 655535)
+	ipv4, err := NewSQLiteFakeIPPool(dbPath, ipRange, maxPoolEntries)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite fakeip ipv4 pool failed: %w", err)
 	}
 
-	ipv6, err := NewSQLiteFakeIPPool(dbPath, ipv6Range, 655535)
+	ipv6, err := NewSQLiteFakeIPPool(dbPath, ipv6Range, maxPoolEntries)
 	if err != nil {
 		_ = ipv4.Close()
 		return nil, fmt.Errorf("open sqlite fakeip ipv6 pool failed: %w", err)
@@ -80,14 +97,14 @@ func (f *FakeDNS) Reconfigure(ipv4Range, ipv6Range netip.Prefix, dbPath string) 
 	var next4, next6 *SQLiteFakeIPPool
 	if ipv4Range.Masked() != f.ipv4.Prefix() {
 		var err error
-		next4, err = NewSQLiteFakeIPPool(dbPath, ipv4Range, 655535)
+		next4, err = NewSQLiteFakeIPPool(dbPath, ipv4Range, maxPoolEntries)
 		if err != nil {
 			return fmt.Errorf("open sqlite fakeip ipv4 pool failed: %w", err)
 		}
 	}
 	if ipv6Range.Masked() != f.ipv6.Prefix() {
 		var err error
-		next6, err = NewSQLiteFakeIPPool(dbPath, ipv6Range, 655535)
+		next6, err = NewSQLiteFakeIPPool(dbPath, ipv6Range, maxPoolEntries)
 		if err != nil {
 			if next4 != nil {
 				_ = next4.Close()
@@ -148,7 +165,7 @@ func canonicalDomain(name string) string {
 	return strings.ToLower(system.RelDomain(name))
 }
 
-func (f *FakeDNS) LookupIP(_ context.Context, domain string, opts ...func(*netapi.LookupIPOption)) (*netapi.IPs, error) {
+func (f *FakeDNS) LookupIP(ctx context.Context, domain string, opts ...func(*netapi.LookupIPOption)) (*netapi.IPs, error) {
 	name := canonicalDomain(domain)
 	if name == "" || !system.IsDomainName(domain) {
 		return nil, &net.DNSError{Name: domain, Err: "no such host", IsNotFound: true}
@@ -161,14 +178,20 @@ func (f *FakeDNS) LookupIP(_ context.Context, domain string, opts ...func(*netap
 	}
 	result := &netapi.IPs{}
 	if opt.Mode != netapi.ResolverModePreferIPv6 {
-		ip := f.allocateIPv4(domain)
+		ip, err := f.allocateIPv4(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is4() {
 			return nil, fmt.Errorf("fakeip: cannot allocate IPv4 for %q", domain)
 		}
 		result.A = []net.IP{ip.AsSlice()}
 	}
 	if opt.Mode != netapi.ResolverModePreferIPv4 {
-		ip := f.allocateIPv6(domain)
+		ip, err := f.allocateIPv6(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is6() {
 			return nil, fmt.Errorf("fakeip: cannot allocate IPv6 for %q", domain)
 		}
@@ -292,14 +315,20 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 			f.traceResult(ctx, "no_matching_target", netip.Addr{}, netip.Addr{}, nil)
 			return msg, nil
 		}
-		ipv4 := f.allocateIPv4(domain)
+		ipv4, err := f.allocateIPv4(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ipv4.Is4() {
 			f.allocationFailed(ctx, "IPv4", domain)
 			return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
 		}
 		var ipv6 netip.Addr
 		if configuration.IPv6.Load() {
-			ipv6 = f.allocateIPv6(domain)
+			ipv6, err = f.allocateIPv6(ctx, domain)
+			if err != nil {
+				return nil, err
+			}
 			if !ipv6.Is6() {
 				f.allocationFailed(ctx, "IPv6", domain)
 				return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
@@ -330,7 +359,10 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 			}
 		}
 
-		ip := f.allocateIPv6(domain)
+		ip, err := f.allocateIPv6(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is6() {
 			f.allocationFailed(ctx, "IPv6", domain)
 			return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
@@ -358,7 +390,10 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 			}
 		}
 
-		ip := f.allocateIPv4(domain)
+		ip, err := f.allocateIPv4(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is4() {
 			f.allocationFailed(ctx, "IPv4", domain)
 			return f.newAnswerMessage(req, dns.RcodeServerFailure), nil

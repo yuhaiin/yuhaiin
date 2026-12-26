@@ -27,7 +27,7 @@ func TestConditionsAcceptRecursiveCombinationsAndExplicitAllTraffic(t *testing.T
 	expr := RuleExpr{Type: "all", All: []RuleExpr{
 		{Type: "network", Network: &NetworkExpr{Network: "tcp"}},
 		{Type: "any", Any: []RuleExpr{
-			{Type: "port", Port: &PortExpr{Ports: "80,443,8000-8080"}},
+			{Type: "port", Port: &PortExpr{Ports: "80,443,8000-8080, 9000 - 9090"}},
 			{Type: "not", Not: &RuleExpr{Type: "host", Host: &ListRef{List: "blocked"}}},
 		}},
 	}}

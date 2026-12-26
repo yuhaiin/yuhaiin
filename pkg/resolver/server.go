@@ -66,13 +66,16 @@ func (s *DNSServer) DoStream(ctx context.Context, req *netapi.DNSStreamRequest) 
 }
 
 func (s *DNSServer) DoDatagram(ctx context.Context, req *netapi.DNSRawRequest) error {
+	// A slow client must not hold up a server change, which would in turn block
+	// all other queries. A closed agent rejects the query by itself.
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.closed {
+	agent, closed := s.agent, s.closed
+	s.mu.RUnlock()
+	if closed {
 		err := errors.New("DNS server is closed")
 		req.Trace.Fail(netapi.DNSOutcomeDropped, netapi.DNSStageAdmission, "shutdown", err)
 		req.Trace.Finish(err)
 		return err
 	}
-	return s.agent.DoDatagram(ctx, req)
+	return agent.DoDatagram(ctx, req)
 }

@@ -65,7 +65,7 @@ func NewPolicyContext() *PolicyContext {
 
 func (c *PolicyContext) SetSubject(subject TrafficSubject) {
 	c.Subject = subject
-	c.inboundID = &c.Subject.InboundID
+	c.inboundID = subject.InboundID
 }
 
 func (c *PolicyContext) Value(key any) any {

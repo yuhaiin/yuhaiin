@@ -87,11 +87,14 @@ type fakeIPPoolKey struct {
 // Multiple handles to the same database/prefix share invalidation and lease
 // ownership. Their touch queues are flushed together before any address reuse.
 type fakeIPPoolState struct {
-	mu     sync.RWMutex
-	active map[netip.Addr]uint32
-	cache  fakeIPCache
-	owners map[*SQLiteFakeIPPool]struct{}
-	refs   int
+	mu sync.RWMutex
+	// active counts the leases of an address. Leases change under activeMu and
+	// at least a read lock of mu, so a holder of the write lock sees them settled.
+	activeMu sync.Mutex
+	active   map[netip.Addr]uint32
+	cache    fakeIPCache
+	owners   map[*SQLiteFakeIPPool]struct{}
+	refs     int
 }
 
 var fakeIPPoolStates = struct {

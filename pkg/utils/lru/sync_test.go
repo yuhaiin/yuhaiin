@@ -16,8 +16,8 @@ func BenchmarkSyncLruAdd(b *testing.B) {
 
 func TestSyncLruRangeWithExpiration(t *testing.T) {
 	cache := NewSyncLru(WithCapacity[string, string](4))
-	cache.Add("valid", "value", WithTimeout[string, string](100*time.Millisecond))
-	cache.Add("expired", "value", WithTimeout[string, string](time.Nanosecond))
+	cache.AddWithTimeout("valid", "value", 100*time.Millisecond)
+	cache.AddWithTimeout("expired", "value", time.Nanosecond)
 	time.Sleep(2 * time.Millisecond)
 
 	var got string

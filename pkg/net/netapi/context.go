@@ -35,7 +35,7 @@ type ResolverOptions struct {
 // RouteIPError reports why IP-dependent routing could not resolve its target.
 func (c *ConnOptions) RouteIPError() error {
 	if c.routeCache != nil {
-		return c.routeCache.Err
+		return c.routeCache.err
 	}
 	return nil
 }
@@ -102,36 +102,44 @@ func (s *ResolverOptions) FakeIPSkipCheckUpstream() bool {
 	return s.fakeIPSkipCheckUpstream
 }
 
+// Shared by every lookup, so callers must not modify them. Their capacity equals
+// their length: appending to one copies it.
+var (
+	preferIPv4Opts = []func(*LookupIPOption){func(li *LookupIPOption) { li.Mode = ResolverModePreferIPv4 }}
+	preferIPv6Opts = []func(*LookupIPOption){func(li *LookupIPOption) { li.Mode = ResolverModePreferIPv6 }}
+)
+
 func (r ResolverOptions) Opts(reverse bool) []func(*LookupIPOption) {
-	switch r.mode {
-	case ResolverModePreferIPv6, ResolverModePreferIPv4:
-		return []func(*LookupIPOption){func(li *LookupIPOption) {
-			if r.mode == ResolverModePreferIPv4 || reverse {
-				li.Mode = ResolverModePreferIPv4
-			} else {
-				li.Mode = ResolverModePreferIPv6
-			}
-		}}
+	switch {
+	case r.mode == ResolverModePreferIPv4, r.mode == ResolverModePreferIPv6 && reverse:
+		return preferIPv4Opts
+	case r.mode == ResolverModePreferIPv6:
+		return preferIPv6Opts
 	}
 
 	return nil
 }
 
+type routeCache struct {
+	ips *IPs
+	err error
+}
+
+type dnsRoute struct {
+	domain   string
+	decision any
+}
+
 type ConnOptions struct {
-	bindAddress    *string
-	bindInterface  *string
-	resolver       *ResolverOptions
+	bindAddress    string
+	bindInterface  string
+	resolver       ResolverOptions
 	maxminddbGeoip MaxMindDB
-	routeCache     *struct {
-		IPs *IPs
-		Err error
-	}
+	// Few flows set routeCache or dnsRoute, so they do not take space in all.
+	routeCache *routeCache
 	// dnsRoute carries a resolver route decision from the cache-only probe to
 	// the queued upstream query of the same request, so route matching runs once.
-	dnsRoute *struct {
-		domain   string
-		decision any
-	}
+	dnsRoute  *dnsRoute
 	lists     []string
 	listNames map[string]string
 
@@ -146,15 +154,12 @@ func (s *ConnOptions) SetBindAddress(str string) *ConnOptions {
 		return s
 	}
 
-	s.bindAddress = &str
+	s.bindAddress = str
 	return s
 }
 
 func (s *ConnOptions) BindAddress() string {
-	if s.bindAddress != nil {
-		return *s.bindAddress
-	}
-	return ""
+	return s.bindAddress
 }
 
 func (s *ConnOptions) SetBindInterface(str string) *ConnOptions {
@@ -162,27 +167,20 @@ func (s *ConnOptions) SetBindInterface(str string) *ConnOptions {
 		return s
 	}
 
-	s.bindInterface = &str
+	s.bindInterface = str
 	return s
 }
 
 func (s *ConnOptions) BindInterface() string {
-	if s.bindInterface != nil {
-		return *s.bindInterface
-	}
-	return ""
+	return s.bindInterface
 }
 
 func (s *ConnOptions) Resolver() *ResolverOptions {
-	if s.resolver == nil {
-		s.resolver = &ResolverOptions{}
-	}
-
-	return s.resolver
+	return &s.resolver
 }
 
 func (s *ConnOptions) SetResolver(resolver ResolverOptions) *ConnOptions {
-	s.resolver = &resolver
+	s.resolver = resolver
 	return s
 }
 
@@ -228,20 +226,14 @@ func (s *ConnOptions) IsUdp() bool {
 }
 
 func (s *ConnOptions) setRouteCache(ips *IPs, err error) *ConnOptions {
-	s.routeCache = &struct {
-		IPs *IPs
-		Err error
-	}{ips, err}
+	s.routeCache = &routeCache{ips, err}
 	return s
 }
 
 // SetDNSRouteDecision records the route decision for domain made by a cache-only
 // probe. It is consumed at most once by TakeDNSRouteDecision.
 func (s *ConnOptions) SetDNSRouteDecision(domain string, decision any) {
-	s.dnsRoute = &struct {
-		domain   string
-		decision any
-	}{domain, decision}
+	s.dnsRoute = &dnsRoute{domain, decision}
 }
 
 // TakeDNSRouteDecision returns and clears a decision recorded for domain.
@@ -256,7 +248,7 @@ func (s *ConnOptions) TakeDNSRouteDecision(domain string) (any, bool) {
 
 func (s *ConnOptions) RouteIPs(ctx context.Context, addr Address) (*IPs, error) {
 	if rc := s.routeCache; rc != nil {
-		return rc.IPs, rc.Err
+		return rc.ips, rc.err
 	}
 
 	matchResolver := s.Resolver().Resolver()
@@ -339,25 +331,25 @@ func (s *ConnOptions) Maxminddb() MaxMindDB {
 }
 
 type Sniff struct {
-	protocol      *string `metrics:"Protocol"`
-	process       *string `metrics:"Process"`
-	tlsServerName *string `metrics:"TLS Servername"`
-	httpHost      *string `metrics:"HTTP Host"`
-	processPid    uint    `metrics:"Pid"`
-	processUid    uint    `metrics:"Uid"`
+	protocol      string `metrics:"Protocol"`
+	process       string `metrics:"Process"`
+	tlsServerName string `metrics:"TLS Servername"`
+	httpHost      string `metrics:"HTTP Host"`
+	processPid    uint   `metrics:"Pid"`
+	processUid    uint   `metrics:"Uid"`
 }
 
 type AddrInfo struct {
-	domainString *string `metrics:"DOMAIN"`
-	ipString     *string `metrics:"IP"`
-	geo          *string `metrics:"Geo"`
-	selectorID   *string `metrics:"SelectorID"`
-	selectorName *string `metrics:"SelectorName"`
-	ruleID       *string `metrics:"RuleID"`
-	ruleName     *string `metrics:"RuleName"`
+	domainString string `metrics:"DOMAIN"`
+	ipString     string `metrics:"IP"`
+	geo          string `metrics:"Geo"`
+	selectorID   string `metrics:"SelectorID"`
+	selectorName string `metrics:"SelectorName"`
+	ruleID       string `metrics:"RuleID"`
+	ruleName     string `metrics:"RuleName"`
 	// dns resolver
-	component    *string `metrics:"Component"`
-	udpMigrateID uint64  `metrics:"UDP MigrateID"`
+	component    string `metrics:"Component"`
+	udpMigrateID uint64 `metrics:"UDP MigrateID"`
 }
 
 type Context struct {
@@ -367,12 +359,12 @@ type Context struct {
 	Destination   net.Addr `metrics:"Destination"`
 	authorization *TrafficAuthorization
 
-	inbound       *net.Addr              `metrics:"Inbound"`
-	inboundName   *string                `metrics:"InboundName"`
-	inboundID     *string                `metrics:"InboundID"`
+	inbound       net.Addr               `metrics:"Inbound"`
+	inboundName   string                 `metrics:"InboundName"`
+	inboundID     string                 `metrics:"InboundID"`
 	interfaceName atomic.Pointer[string] `metrics:"InterfaceName"`
-	fakeIP        *net.Addr              `metrics:"FakeIP"`
-	hosts         *net.Addr              `metrics:"Hosts"`
+	fakeIP        net.Addr               `metrics:"FakeIP"`
+	hosts         net.Addr               `metrics:"Hosts"`
 
 	addrInfo *AddrInfo
 
@@ -413,9 +405,6 @@ func ForkContext(ctx context.Context) *Context {
 	if parent.connOptions != nil {
 		child.connOptions = new(*parent.connOptions)
 		child.connOptions.lists = slices.Clone(parent.connOptions.lists)
-		if parent.connOptions.resolver != nil {
-			child.connOptions.resolver = new(*parent.connOptions.resolver)
-		}
 	}
 	return child
 }
@@ -424,16 +413,53 @@ func ForkContext(ctx context.Context) *Context {
 func (c *Context) AcceptDialResult(child *Context) {
 	c.Hash, c.NodeName = child.Hash, child.NodeName
 	c.interfaceName.Store(child.interfaceName.Load())
-	c.ConnOptions().bindAddress = child.ConnOptions().bindAddress
-	c.ConnOptions().bindInterface = child.ConnOptions().bindInterface
+	if c.connOptions == nil && child.connOptions == nil {
+		return
+	}
+	options := c.ConnOptions()
+	options.bindAddress, options.bindInterface = child.bindings()
 }
 
-func (c *Context) NewRuleMatch(id, name string) {
-	if c.sharedHistory {
-		c.ruleChain = slices.Clone(c.ruleChain)
-		c.sharedHistory = false
+func (c *Context) bindings() (address, iface string) {
+	if c.connOptions == nil {
+		return "", ""
 	}
-	c.ruleChain = append(c.ruleChain, contractconnection.MatchHistoryEntry{RuleID: id, RuleName: name})
+	return c.connOptions.bindAddress, c.connOptions.bindInterface
+}
+
+// NewRuleMatch starts the history of a rule. Rules record a few results each, so
+// they share chunks: the new entry takes over the unused tail of the previous one.
+func (c *Context) NewRuleMatch(id, name string) {
+	c.unshareHistory(1)
+	entry := contractconnection.MatchHistoryEntry{RuleID: id, RuleName: name}
+	if n := len(c.ruleChain); n > 0 {
+		last := &c.ruleChain[n-1]
+		entry.History = last.History[len(last.History):]
+		clipHistory(last)
+	}
+	c.ruleChain = append(c.ruleChain, entry)
+}
+
+// clipHistory gives up the unused tail of the entry.
+func clipHistory(entry *contractconnection.MatchHistoryEntry) {
+	if len(entry.History) == 0 {
+		entry.History = nil
+		return
+	}
+	entry.History = slices.Clip(entry.History)
+}
+
+// unshareHistory makes the chain writable, with room for n more entries if it
+// has to be copied. The tail of the last entry stays with the other owner.
+func (c *Context) unshareHistory(n int) {
+	if !c.sharedHistory {
+		return
+	}
+	c.ruleChain = append(make([]contractconnection.MatchHistoryEntry, 0, len(c.ruleChain)+n), c.ruleChain...)
+	c.sharedHistory = false
+	if len(c.ruleChain) > 0 {
+		clipHistory(&c.ruleChain[len(c.ruleChain)-1])
+	}
 }
 
 // ResetRuleMatches drops the matches of an earlier evaluation. The entries can
@@ -446,25 +472,28 @@ func (c *Context) ReserveRuleMatches(n int) {
 	if n <= 0 {
 		return
 	}
-	if c.sharedHistory {
-		c.ruleChain = append(make([]contractconnection.MatchHistoryEntry, 0, len(c.ruleChain)+n), c.ruleChain...)
-		c.sharedHistory = false
-		return
+	c.unshareHistory(n)
+	if free := cap(c.ruleChain) - len(c.ruleChain); free < n {
+		chain := make([]contractconnection.MatchHistoryEntry, len(c.ruleChain), len(c.ruleChain)+n)
+		copy(chain, c.ruleChain)
+		c.ruleChain = chain
 	}
-	c.ruleChain = slices.Grow(c.ruleChain, n)
 }
 
 // CompactRuleMatches drops reserved capacity that matching did not use. The
 // chain lives as long as the connection, so a mostly empty tail is copied away.
 func (c *Context) CompactRuleMatches() {
-	if c.sharedHistory || cap(c.ruleChain) <= 2*len(c.ruleChain) {
+	if c.sharedHistory {
 		return
 	}
 	if len(c.ruleChain) == 0 {
 		c.ruleChain = nil
 		return
 	}
-	c.ruleChain = slices.Clone(c.ruleChain)
+	clipHistory(&c.ruleChain[len(c.ruleChain)-1])
+	if cap(c.ruleChain) > 2*len(c.ruleChain) {
+		c.ruleChain = slices.Clone(c.ruleChain)
+	}
 }
 
 func (c *Context) AddMatchHistory(listName string, matched bool) {
@@ -477,12 +506,15 @@ func (c *Context) AddConditionHistory(kind, id, name string, matched bool) {
 	if len(c.ruleChain) == 0 {
 		return
 	}
-	if c.sharedHistory {
-		c.ruleChain = slices.Clone(c.ruleChain)
-		c.ruleChain[len(c.ruleChain)-1].History = slices.Clone(c.ruleChain[len(c.ruleChain)-1].History)
-		c.sharedHistory = false
-	}
+	c.unshareHistory(0)
 	last := &c.ruleChain[len(c.ruleChain)-1]
+	if n := len(last.History); n == cap(last.History) {
+		// Chunks grow with the number of rules, so a long chain takes few of
+		// them and an early match wastes little.
+		history := make([]contractconnection.MatchResult, n, max(1, 2*n, min(len(c.ruleChain), 32)))
+		copy(history, last.History)
+		last.History = history
+	}
 	last.History = append(last.History, contractconnection.MatchResult{Kind: kind, ID: id, ListName: name, Matched: matched})
 }
 
@@ -490,10 +522,7 @@ func (c *Context) SetRuleMatchTemplate(template *contractconnection.MatchTraceTe
 	if len(c.ruleChain) == 0 {
 		return
 	}
-	if c.sharedHistory {
-		c.ruleChain = slices.Clone(c.ruleChain)
-		c.sharedHistory = false
-	}
+	c.unshareHistory(0)
 	c.ruleChain[len(c.ruleChain)-1].TraceTemplate = template
 }
 
@@ -513,15 +542,15 @@ func (s *Context) SetDomainString(str string) *Context {
 	}
 
 	s.setAddrInfo(func(a *AddrInfo) {
-		a.domainString = &str
+		a.domainString = str
 	})
 
 	return s
 }
 
 func (s *Context) GetDomainString() string {
-	if s.addrInfo != nil && s.addrInfo.domainString != nil {
-		return *s.addrInfo.domainString
+	if s.addrInfo != nil {
+		return s.addrInfo.domainString
 	}
 	return ""
 }
@@ -532,15 +561,15 @@ func (s *Context) SetIPString(str string) *Context {
 	}
 
 	s.setAddrInfo(func(a *AddrInfo) {
-		a.ipString = &str
+		a.ipString = str
 	})
 
 	return s
 }
 
 func (s *Context) GetIPString() string {
-	if s.addrInfo != nil && s.addrInfo.ipString != nil {
-		return *s.addrInfo.ipString
+	if s.addrInfo != nil {
+		return s.addrInfo.ipString
 	}
 	return ""
 }
@@ -554,7 +583,10 @@ func (s *Context) ConnOptions() *ConnOptions {
 }
 
 func (s *Context) SetSelector(id, name string) *Context {
-	s.setAddrInfo(func(a *AddrInfo) { a.selectorID, a.selectorName = new(id), new(name) })
+	if s.addrInfo == nil && id == "" && name == "" {
+		return s
+	}
+	s.setAddrInfo(func(a *AddrInfo) { a.selectorID, a.selectorName = id, name })
 	return s
 }
 
@@ -562,17 +594,14 @@ func (s *Context) Selector() (id, name string) {
 	if s.addrInfo == nil {
 		return
 	}
-	if s.addrInfo.selectorID != nil {
-		id = *s.addrInfo.selectorID
-	}
-	if s.addrInfo.selectorName != nil {
-		name = *s.addrInfo.selectorName
-	}
-	return
+	return s.addrInfo.selectorID, s.addrInfo.selectorName
 }
 
 func (s *Context) SetMatchedRule(id, name string) *Context {
-	s.setAddrInfo(func(a *AddrInfo) { a.ruleID, a.ruleName = new(id), new(name) })
+	if s.addrInfo == nil && id == "" && name == "" {
+		return s
+	}
+	s.setAddrInfo(func(a *AddrInfo) { a.ruleID, a.ruleName = id, name })
 	return s
 }
 
@@ -580,13 +609,7 @@ func (s *Context) MatchedRule() (id, name string) {
 	if s.addrInfo == nil {
 		return
 	}
-	if s.addrInfo.ruleID != nil {
-		id = *s.addrInfo.ruleID
-	}
-	if s.addrInfo.ruleName != nil {
-		name = *s.addrInfo.ruleName
-	}
-	return
+	return s.addrInfo.ruleID, s.addrInfo.ruleName
 }
 
 func (s *Context) SetComponent(str string) *Context {
@@ -595,15 +618,15 @@ func (s *Context) SetComponent(str string) *Context {
 	}
 
 	s.setAddrInfo(func(a *AddrInfo) {
-		a.component = &str
+		a.component = str
 	})
 
 	return s
 }
 
 func (s *Context) GetComponent() string {
-	if s.addrInfo != nil && s.addrInfo.component != nil {
-		return *s.addrInfo.component
+	if s.addrInfo != nil {
+		return s.addrInfo.component
 	}
 	return ""
 }
@@ -628,16 +651,19 @@ func (s *Context) GetUDPMigrateID() uint64 {
 }
 
 func (c *Context) GetGeo() string {
-	if c.addrInfo != nil && c.addrInfo.geo != nil {
-		return *c.addrInfo.geo
+	if c.addrInfo != nil {
+		return c.addrInfo.geo
 	}
 	return ""
 }
 
 func (c *Context) SetGeo(str string) *Context {
+	if c.addrInfo == nil && str == "" {
+		return c
+	}
 
 	c.setAddrInfo(func(a *AddrInfo) {
-		a.geo = &str
+		a.geo = str
 	})
 	return c
 }
@@ -647,16 +673,13 @@ func (c *Context) SetInbound(addr net.Addr) *Context {
 		return c
 	}
 
-	c.inbound = &addr
+	c.inbound = addr
 
 	return c
 }
 
 func (c *Context) GetInbound() net.Addr {
-	if c.inbound != nil {
-		return *c.inbound
-	}
-	return nil
+	return c.inbound
 }
 
 func (c *Context) SetInboundName(name string) *Context {
@@ -664,17 +687,14 @@ func (c *Context) SetInboundName(name string) *Context {
 		return c
 	}
 
-	c.inboundName = &name
+	c.inboundName = name
 
 	return c
 }
 
-func (c *Context) SetInboundID(id string) *Context { c.inboundID = new(id); return c }
+func (c *Context) SetInboundID(id string) *Context { c.inboundID = id; return c }
 func (c *Context) GetInboundID() string {
-	if c.inboundID != nil {
-		return *c.inboundID
-	}
-	return ""
+	return c.inboundID
 }
 
 func (c *Context) SetInterface(name string) *Context {
@@ -697,10 +717,7 @@ func (c *Context) GetInterface() string {
 }
 
 func (c *Context) GetInboundName() string {
-	if c.inboundName != nil {
-		return *c.inboundName
-	}
-	return ""
+	return c.inboundName
 }
 
 func (c *Context) SetFakeIP(addr net.Addr) *Context {
@@ -708,16 +725,13 @@ func (c *Context) SetFakeIP(addr net.Addr) *Context {
 		return c
 	}
 
-	c.fakeIP = &addr
+	c.fakeIP = addr
 
 	return c
 }
 
 func (c *Context) GetFakeIP() net.Addr {
-	if c.fakeIP != nil {
-		return *c.fakeIP
-	}
-	return nil
+	return c.fakeIP
 }
 
 func (c *Context) SetHosts(addr net.Addr) *Context {
@@ -725,16 +739,13 @@ func (c *Context) SetHosts(addr net.Addr) *Context {
 		return c
 	}
 
-	c.hosts = &addr
+	c.hosts = addr
 
 	return c
 }
 
 func (c *Context) GetHosts() net.Addr {
-	if c.hosts != nil {
-		return *c.hosts
-	}
-	return nil
+	return c.hosts
 }
 
 func (c *Context) setSniff(f func(*Sniff)) {
@@ -750,14 +761,14 @@ func (c *Context) SetProtocol(p string) *Context {
 		return c
 	}
 	c.setSniff(func(s *Sniff) {
-		s.protocol = &p
+		s.protocol = p
 	})
 	return c
 }
 
 func (c *Context) GetProtocol() string {
-	if c.sniff != nil && c.sniff.protocol != nil {
-		return *c.sniff.protocol
+	if c.sniff != nil {
+		return c.sniff.protocol
 	}
 	return ""
 }
@@ -768,7 +779,7 @@ func (c *Context) SetProcess(p string, pid, uid uint) *Context {
 	}
 
 	c.setSniff(func(s *Sniff) {
-		s.process = &p
+		s.process = p
 		s.processPid = pid
 		s.processUid = uid
 	})
@@ -785,15 +796,15 @@ func (c *Context) SetProcessScope(scope ProcessDumper) *Context {
 func (c *Context) ProcessScope() ProcessDumper { return c.processScope }
 
 func (c *Context) GetProcess() (string, uint, uint) {
-	if c.sniff != nil && c.sniff.process != nil {
-		return *c.sniff.process, c.sniff.processPid, c.sniff.processUid
+	if c.sniff != nil {
+		return c.sniff.process, c.sniff.processPid, c.sniff.processUid
 	}
 	return "", 0, 0
 }
 
 func (c *Context) GetProcessName() string {
-	if c.sniff != nil && c.sniff.process != nil {
-		return *c.sniff.process
+	if c.sniff != nil {
+		return c.sniff.process
 	}
 	return ""
 }
@@ -818,14 +829,14 @@ func (c *Context) SetTLSServerName(str string) *Context {
 	}
 
 	c.setSniff(func(s *Sniff) {
-		s.tlsServerName = &str
+		s.tlsServerName = str
 	})
 	return c
 }
 
 func (c *Context) GetTLSServerName() string {
-	if c.sniff != nil && c.sniff.tlsServerName != nil {
-		return *c.sniff.tlsServerName
+	if c.sniff != nil {
+		return c.sniff.tlsServerName
 	}
 	return ""
 }
@@ -836,14 +847,14 @@ func (c *Context) SetHTTPHost(str string) *Context {
 	}
 
 	c.setSniff(func(s *Sniff) {
-		s.httpHost = &str
+		s.httpHost = str
 	})
 	return c
 }
 
 func (c *Context) GetHTTPHost() string {
-	if c.sniff != nil && c.sniff.httpHost != nil {
-		return *c.sniff.httpHost
+	if c.sniff != nil {
+		return c.sniff.httpHost
 	}
 	return ""
 }

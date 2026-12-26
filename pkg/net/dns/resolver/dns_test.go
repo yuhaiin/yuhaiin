@@ -11,7 +11,6 @@ import (
 	"codeberg.org/miekg/dns"
 	"codeberg.org/miekg/dns/svcb"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lru"
 )
 
 func TestClientRoundTripV2Wire(t *testing.T) {
@@ -87,11 +86,11 @@ func TestClientDNSCacheSnapshotAndClear(t *testing.T) {
 	response := func(name string, rr dns.RR) *dns.Msg {
 		return &dns.Msg{Rcode: dns.RcodeSuccess, Answer: []dns.RR{rr}, Question: []dns.RR{netapi.DNSQuestion{Name: name, Qtype: dns.TypeA, Qclass: dns.ClassINET}.RR()}}
 	}
-	client.rawStore.Add("Example.COM.:1", response("Example.COM.", &dns.A{Hdr: dns.Header{Name: "Example.COM.", Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("192.0.2.1")}), lru.WithTimeout[string, *dns.Msg](time.Minute))
-	client.rawStore.Add("example.com:28", response("example.com", &dns.AAAA{Hdr: dns.Header{Name: "example.com", Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("2001:db8::1")}), lru.WithTimeout[string, *dns.Msg](time.Minute))
+	client.rawStore.AddWithTimeout("Example.COM.:1", response("Example.COM.", &dns.A{Hdr: dns.Header{Name: "Example.COM.", Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("192.0.2.1")}), time.Minute)
+	client.rawStore.AddWithTimeout("example.com:28", response("example.com", &dns.AAAA{Hdr: dns.Header{Name: "example.com", Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("2001:db8::1")}), time.Minute)
 	client.iphintToCache("EXAMPLE.COM.", 60, &svcb.IPV4HINT{Hint: []netip.Addr{netip.MustParseAddr("192.0.2.2")}})
-	client.rawStore.Add("other.example:1", response("other.example", &dns.A{Hdr: dns.Header{Name: "other.example", Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("192.0.2.4")}), lru.WithTimeout[string, *dns.Msg](time.Minute))
-	client.rawStore.Add("expired.example:1", response("expired.example", &dns.A{Hdr: dns.Header{Name: "expired.example", Class: dns.ClassINET}, Addr: netip.MustParseAddr("192.0.2.3")}), lru.WithTimeout[string, *dns.Msg](time.Nanosecond))
+	client.rawStore.AddWithTimeout("other.example:1", response("other.example", &dns.A{Hdr: dns.Header{Name: "other.example", Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("192.0.2.4")}), time.Minute)
+	client.rawStore.AddWithTimeout("expired.example:1", response("expired.example", &dns.A{Hdr: dns.Header{Name: "expired.example", Class: dns.ClassINET}, Addr: netip.MustParseAddr("192.0.2.3")}), time.Nanosecond)
 	time.Sleep(2 * time.Millisecond)
 
 	entries := client.DNSCacheEntries()
