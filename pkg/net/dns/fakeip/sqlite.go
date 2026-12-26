@@ -641,7 +641,7 @@ func (p *SQLiteFakeIPPool) nextAvailable(ctx context.Context, tx *sql.Tx) (netip
 	}
 	for range limit {
 		addr := p.rotateNext()
-		if !p.ipExists(ctx, tx, addr) {
+		if p.active[addr] == 0 && !p.ipExists(ctx, tx, addr) {
 			return addr, nil
 		}
 	}

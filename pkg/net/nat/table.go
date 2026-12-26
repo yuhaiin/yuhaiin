@@ -184,50 +184,12 @@ func (u *Table) Write(ctx context.Context, pkt *netapi.Packet) error {
 		}
 		remove = func(source *SourceControl) { u.authenticatedSources.CompareAndDelete(scoped, source) }
 	}
-	u.mu.RLock()
-	defer u.mu.RUnlock()
-	if u.closed.Load() {
-		return fmt.Errorf("udp nat table: %w", net.ErrClosed)
-	}
 	for {
 		if !pkt.Identity.Valid() {
 			return context.Canceled
 		}
-		r, loaded, err := load(func() (*SourceControl, error) {
-			var resources *trafficcontrol.ResourceSession
-			if identity := pkt.Identity; identity != nil {
-				var ok bool
-				resources, ok = trafficcontrol.AcquireIdentityResources(u.trafficControl, identity.UserID, identity.CredentialID, true)
-				if !ok {
-					return nil, ErrNATSessionLimit
-				}
-			}
-			lease, ok := u.budget.AcquireSession()
-			if !ok {
-				resources.Release()
-				return nil, ErrNATSessionLimit
-			}
-			lease = trafficcontrol.BindSessionResources(lease, resources)
-			source, err := newSourceChanWithAccess(u.sniffer, u.dialer, lease, u.budget, u.trafficControl, u.access, netapi.TrafficSubject{Identity: pkt.Identity, InboundID: pkt.InboundID(), External: true})
-			if err != nil {
-				return nil, err
-			}
-			if pkt.Identity != nil {
-				source.bindIdentity(pkt.Identity)
-			}
-			return source, nil
-		})
-		if err != nil {
-			return err
-		}
-		if !loaded {
-			select {
-			case u.cleanerWake <- struct{}{}:
-			default:
-			}
-		}
-		err = r.WritePacket(ctx, pkt)
-		if !errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		r, err := u.admit(ctx, pkt, load)
+		if err != nil || r == nil {
 			return err
 		}
 		// Cleanup can retire a control between lookup and admission. Retry the
@@ -235,8 +197,59 @@ func (u *Table) Write(ctx context.Context, pkt *netapi.Packet) error {
 		remove(r)
 		// Join the retired owner before reserving its replacement. Its worker
 		// returns the session lease even when the cleaner loses map deletion.
+		// This can wait for network I/O, so it must not hold u.mu.
 		_ = r.Close()
 	}
+}
+
+type loadSource func(create func() (*SourceControl, error)) (*SourceControl, bool, error)
+
+// admit queues pkt on its source while excluding Close. A non-nil source has
+// already retired: the caller removes it and retries.
+func (u *Table) admit(ctx context.Context, pkt *netapi.Packet, load loadSource) (*SourceControl, error) {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	if u.closed.Load() {
+		return nil, fmt.Errorf("udp nat table: %w", net.ErrClosed)
+	}
+	r, loaded, err := load(func() (*SourceControl, error) {
+		var resources *trafficcontrol.ResourceSession
+		if identity := pkt.Identity; identity != nil {
+			var ok bool
+			resources, ok = trafficcontrol.AcquireIdentityResources(u.trafficControl, identity.UserID, identity.CredentialID, true)
+			if !ok {
+				return nil, ErrNATSessionLimit
+			}
+		}
+		lease, ok := u.budget.AcquireSession()
+		if !ok {
+			resources.Release()
+			return nil, ErrNATSessionLimit
+		}
+		lease = trafficcontrol.BindSessionResources(lease, resources)
+		source, err := newSourceChanWithAccess(u.sniffer, u.dialer, lease, u.budget, u.trafficControl, u.access, netapi.TrafficSubject{Identity: pkt.Identity, InboundID: pkt.InboundID(), External: true})
+		if err != nil {
+			return nil, err
+		}
+		if pkt.Identity != nil {
+			source.bindIdentity(pkt.Identity)
+		}
+		return source, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !loaded {
+		select {
+		case u.cleanerWake <- struct{}{}:
+		default:
+		}
+	}
+	err = r.WritePacket(ctx, pkt)
+	if !errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func (u *Table) Close() error {

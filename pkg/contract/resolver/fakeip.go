@@ -1,6 +1,12 @@
 package resolver
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrFakeIPEntryInUse reports a mapping that open connections still depend on.
+var ErrFakeIPEntryInUse = errors.New("fakeip entry is used by an active connection")
 
 // FakeIPEntry identifies one mapping in an active address pool.
 type FakeIPEntry struct {

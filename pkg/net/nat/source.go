@@ -41,6 +41,9 @@ type replyBinding struct {
 	write     func(context.Context, []byte, net.Addr) (int, error)
 	ctx       context.Context
 	cancel    context.CancelFunc
+	// closed reports that the inbound transport behind write is gone. A new
+	// association can reuse the same address and must not inherit the binding.
+	closed atomic.Bool
 }
 
 func newContextCache(store *netapi.Context) ContextCache {
