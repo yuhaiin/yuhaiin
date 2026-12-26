@@ -37,7 +37,7 @@ type SQLiteFakeIPPool struct {
 	state            *fakeIPPoolState
 	cache            *fakeIPCache
 	closed           bool
-	// guarded by mu; never evict leased addresses
+	// see fakeIPPoolState; never evict leased addresses
 	active map[netip.Addr]uint32
 	// Serialize background and pre-eviction touch commits.
 	flushMu      sync.Mutex
@@ -267,6 +267,17 @@ func (p *SQLiteFakeIPPool) GetFakeIPForDomain(domain string) netip.Addr {
 	return ip
 }
 
+// CachedFakeIPForDomain returns the address of domain if that needs no database
+// access. It never allocates one.
+func (p *SQLiteFakeIPPool) CachedFakeIPForDomain(domain string) (netip.Addr, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.closed {
+		return netip.Addr{}, false
+	}
+	return p.cachedIP(domain, time.Now())
+}
+
 func (p *SQLiteFakeIPPool) GetDomainFromIP(ip netip.Addr) (string, bool) {
 	p.mu.RLock()
 	if p.closed {
@@ -289,19 +300,49 @@ func (p *SQLiteFakeIPPool) GetDomainFromIP(ip netip.Addr) (string, bool) {
 // LeaseDomainFromIP atomically resolves and pins a mapping against address
 // reuse until its TCP/UDP owner closes. Release may be called more than once.
 func (p *SQLiteFakeIPPool) LeaseDomainFromIP(ip netip.Addr) (string, func(), bool) {
+	p.mu.RLock()
+	if p.closed {
+		p.mu.RUnlock()
+		return "", nil, false
+	}
+	domain, ok := p.cachedDomain(ip, time.Now())
+	if ok {
+		p.addLease(ip)
+	}
+	p.mu.RUnlock()
+	if ok {
+		return domain, p.releaseLease(ip), true
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
 		return "", nil, false
 	}
-	domain, ok := p.getDomainFromIP(ip)
+	domain, ok = p.getDomainFromIP(ip)
 	if !ok {
 		return "", nil, false
 	}
+	p.addLease(ip)
+	return domain, p.releaseLease(ip), true
+}
+
+// addLease is called with mu held, at least for reading.
+func (p *SQLiteFakeIPPool) addLease(ip netip.Addr) {
+	p.state.activeMu.Lock()
 	p.active[ip]++
-	return domain, sync.OnceFunc(func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+	p.state.activeMu.Unlock()
+}
+
+func (p *SQLiteFakeIPPool) releaseLease(ip netip.Addr) func() {
+	return sync.OnceFunc(func() {
+		// Eviction holds the write lock from its flush of the touches to its
+		// commit. Without the read lock, a release in between would free the
+		// address while its touch below is not stored yet.
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+		p.state.activeMu.Lock()
+		defer p.state.activeMu.Unlock()
 		if p.active[ip] <= 1 {
 			delete(p.active, ip)
 			// The connection may outlive its last reverse lookup. Start the
@@ -315,7 +356,7 @@ func (p *SQLiteFakeIPPool) LeaseDomainFromIP(ip netip.Addr) (string, func(), boo
 		} else {
 			p.active[ip]--
 		}
-	}), true
+	})
 }
 
 func (p *SQLiteFakeIPPool) getDomainFromIP(ip netip.Addr) (string, bool) {
@@ -527,36 +568,38 @@ func (p *SQLiteFakeIPPool) loadCursor(ctx context.Context) error {
 	return nil
 }
 
+// errNoFreeAddress reports that an allocation has to recycle an address.
+var errNoFreeAddress = errors.New("fakeip: no free address")
+
 func (p *SQLiteFakeIPPool) allocate(ctx context.Context, domain string, now time.Time) (netip.Addr, error) {
+	addr, err := p.allocateFrom(ctx, domain, now, p.nextAvailable)
+	if !errors.Is(err, errNoFreeAddress) {
+		return addr, err
+	}
 	// Publish pending lazy touches before deciding which old address may be
 	// recycled. Otherwise a recently used entry could look hours old in SQL.
+	// The flush needs the only write connection, so it cannot be nested.
 	for owner := range p.state.owners {
 		if err := owner.flushTouches(ctx); err != nil {
 			return netip.Addr{}, err
 		}
 	}
+	return p.allocateFrom(ctx, domain, now, func(ctx context.Context, tx *sql.Tx) (netip.Addr, error) {
+		return p.evictLRU(ctx, tx, now)
+	})
+}
+
+// allocateFrom gives domain the address that pick returns.
+func (p *SQLiteFakeIPPool) allocateFrom(ctx context.Context, domain string, now time.Time, pick func(context.Context, *sql.Tx) (netip.Addr, error)) (netip.Addr, error) {
 	tx, err := p.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return netip.Addr{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	count, err := p.entryCount(ctx, tx)
+	addr, err := pick(ctx, tx)
 	if err != nil {
 		return netip.Addr{}, err
-	}
-
-	var addr netip.Addr
-	if count >= p.maxNum {
-		addr, err = p.evictLRU(ctx, tx, now)
-		if err != nil {
-			return netip.Addr{}, err
-		}
-	} else {
-		addr, err = p.nextAvailable(ctx, tx)
-		if err != nil {
-			return netip.Addr{}, err
-		}
 	}
 
 	if err := p.storeEntry(ctx, tx, domain, addr, now); err != nil {
@@ -641,6 +684,14 @@ func (p *SQLiteFakeIPPool) evictLRU(ctx context.Context, tx *sql.Tx, now time.Ti
 }
 
 func (p *SQLiteFakeIPPool) nextAvailable(ctx context.Context, tx *sql.Tx) (netip.Addr, error) {
+	count, err := p.entryCount(ctx, tx)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	if count >= p.maxNum {
+		return netip.Addr{}, errNoFreeAddress
+	}
+
 	limit := p.maxNum
 	if limit == 0 {
 		limit = 1
@@ -658,7 +709,7 @@ func (p *SQLiteFakeIPPool) nextAvailable(ctx context.Context, tx *sql.Tx) (netip
 			return addr, nil
 		}
 	}
-	return p.evictLRU(ctx, tx, time.Now())
+	return netip.Addr{}, errNoFreeAddress
 }
 
 func (p *SQLiteFakeIPPool) rotateNext() netip.Addr {

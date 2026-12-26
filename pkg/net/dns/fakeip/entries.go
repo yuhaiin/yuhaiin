@@ -49,7 +49,12 @@ func (f *FakeDNS) ListEntries(ctx context.Context, page, size int, query string)
 	}
 	defer func() { _ = tx.Rollback() }()
 	var total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+union+`)`, args...).Scan(&total); err != nil {
+	count := `SELECT COUNT(*) FROM (` + union + `)`
+	if query == "" {
+		// Triggers maintain the size of each pool.
+		count = `SELECT COALESCE(SUM(entry_count), 0) FROM fakeip_pool_counts WHERE (family = ? AND prefix = ?) OR (family = ? AND prefix = ?)`
+	}
+	if err := tx.QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	items := make([]contractresolver.FakeIPEntry, 0)

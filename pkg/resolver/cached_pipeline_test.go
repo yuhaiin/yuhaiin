@@ -84,6 +84,19 @@ func TestCachedDNSFollowsRouteHostsAndFakeIP(t *testing.T) {
 	check(q.Name, "192.0.2.2", false)
 	check("hosts.example.", "203.0.113.7", false)
 	check("local.example.", "203.0.113.8", true)
+	// Allocating an address writes to the database, which the probe leaves to the
+	// queued query.
+	forced := func() context.Context {
+		ctx := netapi.WithContext(t.Context())
+		ctx.ConnOptions().Resolver().SetUseFakeIP(true)
+		return ctx
+	}
+	if _, err := netapi.CachedDNS(forced(), root, query("synthetic.example.")); !errors.Is(err, netapi.ErrDNSCacheMiss) {
+		t.Fatalf("unallocated FakeIP: %v", err)
+	}
+	if _, err := root.Raw(forced(), query("synthetic.example.")); err != nil {
+		t.Fatal(err)
+	}
 	check("synthetic.example.", "fake", true)
 	check("plain.example.", "192.0.2.2", true)
 }
