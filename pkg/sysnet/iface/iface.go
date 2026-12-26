@@ -79,13 +79,20 @@ func (i Info) NeedsGateway() bool {
 // interface source, which on Android is provided by the app: Android 11+
 // denies apps the netlink dumps net.Interfaces needs.
 func List() ([]Info, error) {
-	list, err := interfaces.GetInterfaceList()
+	return list(func() map[int][2]netip.Addr {
+		gateways, _ := platformGateways()
+		return gateways
+	})
+}
+
+func list(readGateways func() map[int][2]netip.Addr) ([]Info, error) {
+	ifs, err := interfaces.GetInterfaceList()
 	if err != nil {
 		return nil, err
 	}
-	gateways := platformGateways()
-	out := make([]Info, 0, len(list))
-	for _, item := range list {
+	gateways := readGateways()
+	out := make([]Info, 0, len(ifs))
+	for _, item := range ifs {
 		if item.Interface == nil {
 			continue
 		}

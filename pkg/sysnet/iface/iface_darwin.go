@@ -1,6 +1,7 @@
 package iface
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"syscall"
@@ -22,15 +23,19 @@ func darwinAddr(a route.Addr) netip.Addr {
 }
 
 // platformGateways reads gateways of default routes from the routing table.
-func platformGateways() map[int][2]netip.Addr {
+// The error reports that a family is missing from the result.
+func platformGateways() (map[int][2]netip.Addr, error) {
+	var errs error
 	out := map[int][2]netip.Addr{}
 	for slot, f := range []int{unix.AF_INET, unix.AF_INET6} {
 		rib, err := route.FetchRIB(f, route.RIBTypeRoute, 0)
 		if err != nil {
+			errs = errors.Join(errs, err)
 			continue
 		}
 		messages, err := route.ParseRIB(route.RIBTypeRoute, rib)
 		if err != nil {
+			errs = errors.Join(errs, err)
 			continue
 		}
 		for _, m := range messages {
@@ -53,5 +58,5 @@ func platformGateways() map[int][2]netip.Addr {
 			}
 		}
 	}
-	return out
+	return out, errs
 }
