@@ -129,8 +129,11 @@ func (r *Resolver) getResolver(name string) (netapi.Resolver, bool) {
 			Config:   config,
 		}, nil
 	})
+	if err != nil {
+		return nil, false
+	}
 
-	return e.Resolver, err == nil
+	return e.Resolver, true
 }
 
 func (r *Resolver) Apply(config contractresolver.Resolver) {

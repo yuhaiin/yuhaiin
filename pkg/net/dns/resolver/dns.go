@@ -373,10 +373,7 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 		// https://serverfault.com/questions/991520/how-is-truncation-performed-in-dns-according-to-rfc-1035
 	}
 
-	ttl := uint32(300)
-	if len(msg.Answer) > 0 {
-		ttl = msg.Answer[0].Header().TTL
-	}
+	ttl := cacheTTL(msg)
 
 	if req.Qtype == dns.TypeHTTPS {
 		// Cache hints for A/AAAA lookup without modifying real HTTPS answers.
@@ -401,6 +398,32 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 	}
 
 	return msg, nil
+}
+
+// cacheTTL returns how many seconds msg may be cached, 0 when it must not be.
+func cacheTTL(msg *dns.Msg) uint32 {
+	// Failures such as SERVFAIL or REFUSED say nothing about the name; caching
+	// them would extend a short upstream outage and replace a stale good answer.
+	if msg.Rcode != dns.RcodeSuccess && msg.Rcode != dns.RcodeNameError {
+		return 0
+	}
+
+	ttl := uint32(300) // upper bound for negative answers
+	if len(msg.Answer) > 0 {
+		ttl = msg.Answer[0].Header().TTL
+		for _, rr := range msg.Answer[1:] {
+			ttl = min(ttl, rr.Header().TTL)
+		}
+	}
+
+	// An SOA in the authority section marks a negative answer (RFC 2308),
+	// including one that follows a CNAME chain in the answer section.
+	for _, rr := range msg.Ns {
+		if soa, ok := rr.(*dns.SOA); ok {
+			ttl = min(ttl, soa.Hdr.TTL, soa.Minttl)
+		}
+	}
+	return ttl
 }
 
 // Preserve upstream HTTPS/SVCB wire semantics for real DNS clients. Hints may

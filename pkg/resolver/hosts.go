@@ -2,8 +2,11 @@ package resolver
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 
 	"codeberg.org/miekg/dns"
@@ -148,7 +151,8 @@ func (h *Hosts) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi.D
 		ipaddr, _ := netip.AddrFromSlice(ip)
 
 		h.mu.RLock()
-		ptrs := h.store.lookupPtr(ipaddr)
+		// Clone: the append below must not write into the store's backing array.
+		ptrs := slices.Clone(h.store.lookupPtr(ipaddr))
 		h.mu.RUnlock()
 		domains := append(ptrs, system.LookupStaticAddr(ip)...)
 		if len(domains) == 0 {
@@ -166,6 +170,11 @@ func (h *Hosts) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi.D
 			v = system.AbsDomain(v)
 
 			msg.Answer = append(msg.Answer, &dns.PTR{
+				Hdr: dns.Header{
+					Name:  req.Name,
+					TTL:   600,
+					Class: dns.ClassINET,
+				},
 				Ptr: v,
 			})
 		}
@@ -177,7 +186,13 @@ func (h *Hosts) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi.D
 		return lookup(ctx, h.resolver, req)
 	}
 
-	domain := req.Name[:len(req.Name)-1]
+	if req.Name == "" {
+		return nil, errors.New("empty domain")
+	}
+	domain := strings.TrimSuffix(req.Name, ".")
+	if domain == "" { // the root name can not have a hosts entry
+		return lookup(ctx, h.resolver, req)
+	}
 
 	addr, err := netapi.ParseAddressPort("", domain, 0)
 	if err != nil {
@@ -204,6 +219,11 @@ func (h *Hosts) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi.D
 	if req.Qtype == dns.TypeAAAA {
 		trace.SetSource(netapi.DNSResolutionHosts)
 		msg := h.newDnsMsg(req)
+		if ip.Unmap().Is4() {
+			// NODATA: asking upstream would return the real AAAA records and
+			// let dual-stack clients bypass the hosts entry.
+			return msg, nil
+		}
 		msg.Answer = []dns.RR{
 			&dns.AAAA{
 				Hdr: dns.Header{
