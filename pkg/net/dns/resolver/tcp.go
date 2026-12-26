@@ -81,13 +81,13 @@ func tcpDo(ctx context.Context, addr netapi.Address, config Config, tlsConfig *t
 		return p, fmt.Errorf("set deadline failed: %w", err)
 	}
 
-	// dns over tcp, prefix two bytes is request data's length
-	err = pool.BinaryWriteUint16(conn, binary.BigEndian, uint16(len(b.Bytes())))
-	if err != nil {
-		return p, fmt.Errorf("write data length failed: %w", err)
-	}
-
-	_, err = conn.Write(b.Bytes())
+	// The query follows its length in one write, so that both share a segment
+	// or a TLS record.
+	query := pool.GetBytes(2 + len(b.Bytes()))
+	binary.BigEndian.PutUint16(query, uint16(len(b.Bytes())))
+	copy(query[2:], b.Bytes())
+	_, err = conn.Write(query)
+	pool.PutBytes(query)
 	if err != nil {
 		return p, fmt.Errorf("write data failed: %w", err)
 	}

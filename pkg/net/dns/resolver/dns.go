@@ -713,11 +713,16 @@ func (c *client) DNSCacheEntries() []netapi.DNSCacheEntry {
 				Qtype:  uint16(qtype),
 				Qclass: dns.ClassINET,
 			},
-			Message:   cloneDNSMessage(msg),
+			Message:   msg,
 			ExpiresIn: expiresIn,
 		})
 		return true
 	})
+	// Cached messages are immutable. Copy them for the caller without blocking
+	// queries on the cache.
+	for i := range entries {
+		entries[i].Message = cloneDNSMessage(entries[i].Message)
+	}
 	return entries
 }
 
