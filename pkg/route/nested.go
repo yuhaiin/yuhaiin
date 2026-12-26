@@ -338,7 +338,21 @@ func (s *Matchers) UpdateSnapshot(ctx context.Context, snapshot store.RouteSnaps
 	})
 }
 
+// match evaluates the entry. needIPs reports that the result depends on whether
+// a list of unresolved matches the addresses of addr.
+func (e *MatchEntry) match(ctx context.Context, addr netapi.Address, unresolved *hostMatcher) (matched, needIPs bool) {
+	if unresolved == nil {
+		return e.matcher.Match(ctx, addr), false
+	}
+	eval := evaluation{unresolved: unresolved}
+	value := eval.evaluate(ctx, e.matcher, addr)
+	return value == matchTrue, value == matchUnknown && eval.needIPs
+}
+
 func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
+	// resolved is set once the addresses of a domain were looked up, whether or
+	// not that succeeded.
+	resolved := false
 	for {
 		if ctx.Err() != nil {
 			return ProxyMode
@@ -357,6 +371,7 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 				metrics.Counter.AddGeoCountry(country)
 			}
 			state.ConnOptions().SetMaxminddb(geo)
+			resolved = true // by LookupAddr
 		} else if state.ConnOptions().Maxminddb() != nil {
 			state.SetGeo("")
 			state.ConnOptions().SetMaxminddb(nil)
@@ -365,11 +380,18 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 		if probe.deferred() {
 			return ProxyMode
 		}
-		// Resolving an address may route a DNS connection recursively. Do not
-		// hold the rule or index lock across resolver calls.
-		hosts := s.list.SearchHost(ctx, addr)
-		if probe.deferred() {
-			return ProxyMode
+		hosts := s.list.SearchHost(addr)
+		// A domain can also match lists by its addresses. Looking them up costs
+		// time and reveals the domain to a resolver, so evaluate the rules
+		// without them first. unresolved is set while they are missing.
+		var unresolved *hostMatcher
+		var ipHosts []string
+		if trie := s.list.HostTrie(); addr.IsFqdn() && len(trie.ipLists) != 0 {
+			if !resolved {
+				unresolved = trie
+			} else if ips, err := state.ConnOptions().RouteIPs(ctx, addr); err == nil {
+				ipHosts = s.list.SearchIPs(ips)
+			}
 		}
 		processes := s.list.ProcessTrie().Search(ctx, addr)
 		s.mu.RLock()
@@ -381,15 +403,20 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 		store.SetMatchedRule("", "")
 		store.ResetRuleMatches()
 		store.ConnOptions().SetMatchedLists(nil, s.listNames)
-		store.ConnOptions().AddLists(hosts...).AddLists(processes...)
+		store.ConnOptions().AddLists(hosts...).AddLists(ipHosts...).AddLists(processes...)
 		store.ReserveRuleMatches(len(matchers))
+		needIPs := false
 		for _, entry := range matchers {
 			if entry.mode.Mode() == ModeGateway && (skipGateway(ctx) || addr.Network() != "tcp") {
 				continue
 			}
 			store.NewRuleMatch(entry.id, entry.name)
 			store.SetRuleMatchTemplate(entry.traceTemplate)
-			if entry.matcher.Match(ctx, addr) {
+			var matched bool
+			if matched, needIPs = entry.match(ctx, addr, unresolved); needIPs {
+				break
+			}
+			if matched {
 				store.SetMatchedRule(entry.id, entry.name)
 				store.CompactRuleMatches()
 				s.mu.RUnlock()
@@ -397,11 +424,18 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 				mode.config = config
 				return mode
 			}
+		}
+		if needIPs {
+			store.ResetRuleMatches()
+			s.mu.RUnlock()
+			// Resolving may route a DNS connection recursively. Do not hold the
+			// rule or index lock across resolver calls.
+			_, _ = state.ConnOptions().RouteIPs(ctx, addr)
 			if probe.deferred() {
-				store.CompactRuleMatches()
-				s.mu.RUnlock()
 				return ProxyMode
 			}
+			resolved = true
+			continue
 		}
 		store.CompactRuleMatches()
 		s.mu.RUnlock()

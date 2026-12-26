@@ -73,9 +73,11 @@ func TestCachedDNSFollowsRouteHostsAndFakeIP(t *testing.T) {
 	if err := routing.Apply(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	// Routing's IP-list lookup has already warmed the proxy resolver. The cache
-	// fast path must follow the new mode instead of borrowing the direct answer.
-	check(q.Name, "192.0.2.2", false)
+	// The cache fast path must follow the new mode instead of borrowing the
+	// direct answer. No rule uses addresses, so the proxy resolver is still cold.
+	if msg, err := netapi.CachedDNS(netapi.WithContext(t.Context()), root, q); !errors.Is(err, netapi.ErrDNSCacheMiss) {
+		t.Fatalf("lookup after mode change=%v, %v", msg, err)
+	}
 	if _, err := root.Raw(netapi.WithContext(t.Context()), q); err != nil {
 		t.Fatal(err)
 	}
@@ -202,11 +204,11 @@ func TestRawReusesCacheProbeRouteDecision(t *testing.T) {
 	}
 }
 
-// A probe that lacks routing addresses defers before evaluating rules.
+// A probe that lacks routing addresses defers without leaving partial matches.
 func TestCacheProbeDefersBeforeRuleMatching(t *testing.T) {
 	p := newCachedPipeline(t)
 	editor := store.NewRouteEditorStore(p.db)
-	if _, err := editor.Save(t.Context(), routecontract.RuleDraft{Rule: routecontract.RouteRule{ID: "sites", Name: "Sites", Mode: "direct", Rules: []routecontract.RuleExpr{{Type: "host", Host: &routecontract.ListRef{List: "sites"}}}}, Lists: []routecontract.RouteListDetail{{ID: "sites", Name: "Sites", Type: "host", Source: routecontract.ListSource{Type: "local", Local: &routecontract.LocalSource{Lists: []string{"app.example"}}}}}}); err != nil {
+	if _, err := editor.Save(t.Context(), routecontract.RuleDraft{Rule: routecontract.RouteRule{ID: "sites", Name: "Sites", Mode: "direct", Rules: []routecontract.RuleExpr{{Type: "host", Host: &routecontract.ListRef{List: "sites"}}}}, Lists: []routecontract.RouteListDetail{{ID: "sites", Name: "Sites", Type: "host", Source: routecontract.ListSource{Type: "local", Local: &routecontract.LocalSource{Lists: []string{"app.example", "10.0.0.0/8"}}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.routing.Apply(t.Context()); err != nil {
@@ -225,7 +227,7 @@ func TestCacheProbeDefersBeforeRuleMatching(t *testing.T) {
 		t.Fatalf("probe=%v", err)
 	}
 	if history := request.MatchHistory(); len(history) != 0 {
-		t.Fatalf("deferred probe still evaluated rules: %v", history)
+		t.Fatalf("deferred probe kept matches: %v", history)
 	}
 	if got, _ := request.ConnOptions().TakeDNSRouteDecision("cold.example"); got != nil {
 		t.Fatalf("deferred probe recorded a decision: %v", got)
