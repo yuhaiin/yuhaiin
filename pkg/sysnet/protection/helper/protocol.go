@@ -44,15 +44,27 @@ type Response struct {
 	Error  *sysnet.ProtectionProblem `json:"error,omitzero"`
 }
 
+// readFrame reads one line. maxFrame is only the limit: a line longer than the
+// reader's buffer is collected separately, so an idle connection does not hold
+// a maxFrame sized buffer.
 func readFrame(r *bufio.Reader, v any) error {
-	line, err := r.ReadSlice('\n')
-	if errors.Is(err, bufio.ErrBufferFull) {
-		return errors.New("message too large")
+	var long []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		if len(long)+len(part) > maxFrame {
+			return errors.New("message too large")
+		}
+		if err == nil && long == nil {
+			return json.Unmarshal(part, v)
+		}
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+			return err
+		}
+		long = append(long, part...)
+		if err == nil {
+			return json.Unmarshal(long, v)
+		}
 	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(line, v)
 }
 
 func writeFrame(w io.Writer, v any) error {
@@ -104,7 +116,7 @@ func (c *Client) dialLocked(ctx context.Context) error {
 	if err != nil {
 		return c.unavailable(err)
 	}
-	c.conn, c.reader = conn, bufio.NewReaderSize(conn, maxFrame)
+	c.conn, c.reader = conn, bufio.NewReader(conn)
 	c.session++
 	return nil
 }
