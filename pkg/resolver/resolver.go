@@ -107,6 +107,10 @@ func (r *Resolver) getResolver(name string) (netapi.Resolver, bool) {
 		return e.Resolver, true
 	}
 
+	// Apply and Delete must not run between reading the config and publishing
+	// the resolver, or a stale one would stay in the store.
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	e, _, err := r.store.LoadOrCreate(name, func() (*Entry, error) {
 		config, ok := r.resolvers.Load(name)
 		if !ok {

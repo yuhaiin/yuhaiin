@@ -201,7 +201,7 @@ func (d *dnsServer) startTCP(listener net.Listener) {
 
 				trace := d.begin("tcp")
 				trace.SetClient(conn.RemoteAddr())
-				if err := d.handleTCP(context.TODO(), conn, false, trace); err != nil {
+				if err := d.handleTCP(d.ctx, conn, false, trace); err != nil {
 					log.Error("handle dns tcp failed", "err", err)
 				}
 			}()
@@ -221,6 +221,22 @@ func (d *dnsServer) handleTCP(ctx context.Context, c net.Conn, forceFakeIP bool,
 		trace.SetForceFakeIP(forceFakeIP)
 		ctx = netapi.WithDNSTrace(ctx, trace)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(d.ctx, cancel)()
+	// Interrupt blocked reads and writes when the request or server ends.
+	defer context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Unix(1, 0)) })()
+	// Reading the query and writing the answer are each bounded, so a stalled
+	// client can not hold the connection.
+	extend := func() error {
+		_ = c.SetDeadline(time.Now().Add(configuration.ResolverTimeout))
+		return ctx.Err() // the interruption above may have been overwritten
+	}
+	if err := extend(); err != nil {
+		traceFail(trace, failReadTCP, err)
+		return err
+	}
+
 	var length uint16
 	if err := binary.Read(c, binary.BigEndian, &length); err != nil {
 		traceFail(trace, failReadTCP, err)
@@ -239,6 +255,9 @@ func (d *dnsServer) handleTCP(ctx context.Context, c net.Conn, forceFakeIP bool,
 	return d.do(ctx, &doData{
 		Question: data,
 		WriteBack: func(b []byte) error {
+			if err := extend(); err != nil {
+				return err
+			}
 			if err := pool.BinaryWriteUint16(c, binary.BigEndian, uint16(len(b))); err != nil {
 				return fmt.Errorf("dns server write length failed: %w", err)
 			}
