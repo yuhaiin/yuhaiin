@@ -11,6 +11,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 )
 
 const (
@@ -249,11 +250,17 @@ func (p *SQLiteFakeIPPool) GetFakeIPForDomain(domain string) netip.Addr {
 	}
 
 	now = time.Now()
-	if ip, ok := p.getIP(ctx, domain, now); ok {
+	ip, ok, err := p.getIP(ctx, domain, now)
+	if err != nil {
+		// The domain may own an address; allocating would replace it.
+		log.Warn("read fakeip mapping failed", "err", err)
+		return netip.Addr{}
+	}
+	if ok {
 		return ip
 	}
 
-	ip, err := p.allocate(ctx, domain, now)
+	ip, err = p.allocate(ctx, domain, now)
 	if err != nil {
 		return netip.Addr{}
 	}
@@ -362,24 +369,23 @@ func (p *SQLiteFakeIPPool) cachedDomain(ip netip.Addr, now time.Time) (string, b
 	return e.domain, true
 }
 
-func (p *SQLiteFakeIPPool) getIP(ctx context.Context, domain string, now time.Time) (netip.Addr, bool) {
+func (p *SQLiteFakeIPPool) getIP(ctx context.Context, domain string, now time.Time) (netip.Addr, bool, error) {
 	if ip, ok := p.cachedIP(domain, now); ok {
-		return ip, true
+		return ip, true, nil
 	}
 	var ipBytes []byte
 	var lastUsedAt int64
 	err := p.lookupDomainStmt.QueryRowContext(ctx, p.family, p.key, domain).Scan(&ipBytes, &lastUsedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return netip.Addr{}, false
+		return netip.Addr{}, false, nil
 	}
 	if err != nil {
-		return netip.Addr{}, false
+		return netip.Addr{}, false, err
 	}
 
 	ip, ok := netip.AddrFromSlice(ipBytes)
 	if !ok || !p.prefix.Contains(ip) {
-		_ = p.deleteDomain(ctx, domain)
-		return netip.Addr{}, false
+		return netip.Addr{}, false, p.deleteDomain(ctx, domain)
 	}
 
 	p.touchDomain(domain, now, lastUsedAt)
@@ -387,7 +393,7 @@ func (p *SQLiteFakeIPPool) getIP(ctx context.Context, domain string, now time.Ti
 		lastUsedAt = now.UnixNano()
 	}
 	p.cache.put(domain, ip, lastUsedAt)
-	return ip, true
+	return ip, true, nil
 }
 
 func (p *SQLiteFakeIPPool) shouldTouch(now time.Time, lastUsedAt int64) bool {
@@ -641,7 +647,14 @@ func (p *SQLiteFakeIPPool) nextAvailable(ctx context.Context, tx *sql.Tx) (netip
 	}
 	for range limit {
 		addr := p.rotateNext()
-		if p.active[addr] == 0 && !p.ipExists(ctx, tx, addr) {
+		if p.active[addr] > 0 {
+			continue
+		}
+		exists, err := p.ipExists(ctx, tx, addr)
+		if err != nil {
+			return netip.Addr{}, err
+		}
+		if !exists {
 			return addr, nil
 		}
 	}
@@ -662,7 +675,7 @@ func (p *SQLiteFakeIPPool) rotateNext() netip.Addr {
 	return p.current
 }
 
-func (p *SQLiteFakeIPPool) ipExists(ctx context.Context, tx *sql.Tx, addr netip.Addr) bool {
+func (p *SQLiteFakeIPPool) ipExists(ctx context.Context, tx *sql.Tx, addr netip.Addr) (bool, error) {
 	var exists int
 	err := tx.QueryRowContext(ctx, `
 		SELECT 1
@@ -670,7 +683,10 @@ func (p *SQLiteFakeIPPool) ipExists(ctx context.Context, tx *sql.Tx, addr netip.
 		WHERE family = ? AND prefix = ? AND ip = ?
 		LIMIT 1
 	`, p.family, p.key, addr.AsSlice()).Scan(&exists)
-	return err == nil
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (p *SQLiteFakeIPPool) storeEntry(ctx context.Context, tx *sql.Tx, domain string, addr netip.Addr, now time.Time) error {

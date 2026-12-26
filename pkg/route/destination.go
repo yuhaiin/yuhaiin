@@ -32,9 +32,18 @@ func (m *destinationMatcher) Match(ctx context.Context, resolved netapi.Address)
 	if original == nil {
 		original = resolved
 	}
+	// Either address can carry the name or the IP: a literal destination may
+	// have been replaced by the name found in its traffic.
+	named, literal := original, resolved
+	if !named.IsFqdn() {
+		named = resolved
+	}
+	if literal.IsFqdn() {
+		literal = original
+	}
 	matched := false
-	if original.IsFqdn() {
-		host := strings.TrimSuffix(original.Hostname(), ".")
+	if named.IsFqdn() {
+		host := strings.TrimSuffix(named.Hostname(), ".")
 		for _, domain := range m.domains {
 			if suffix, ok := strings.CutPrefix(domain, "*."); ok {
 				if len(host) > len(suffix)+1 && host[len(host)-len(suffix)-1] == '.' && strings.EqualFold(host[len(host)-len(suffix):], suffix) {
@@ -47,8 +56,8 @@ func (m *destinationMatcher) Match(ctx context.Context, resolved netapi.Address)
 			}
 		}
 	}
-	if !matched && !resolved.IsFqdn() {
-		ip := resolved.(netapi.IPAddress).AddrPort().Addr().Unmap()
+	if !matched && !literal.IsFqdn() {
+		ip := literal.(netapi.IPAddress).AddrPort().Addr().Unmap()
 		for _, prefix := range m.prefixes {
 			if prefix.Contains(ip) {
 				matched = true

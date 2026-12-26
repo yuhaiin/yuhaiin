@@ -23,7 +23,7 @@ func init() {
 }
 
 type LoopbackDetector struct {
-	connStore syncmap.SyncMap[netip.AddrPort, struct{}]
+	connStore syncmap.SyncMap[netip.AddrPort, *wrapCloseConn]
 }
 
 func NewLoopback() *LoopbackDetector {
@@ -77,10 +77,18 @@ func (l *LoopbackDetector) NewConn(conn net.Conn) net.Conn {
 		return conn
 	}
 
-	key := localAddr.(netapi.IPAddr).AddrPort()
-	l.connStore.Store(key, struct{}{})
+	ipAddr, ok := localAddr.(netapi.IPAddress)
+	if !ok {
+		return conn
+	}
 
-	return NewWrapCloseConn(conn, func() { l.connStore.Delete(key) })
+	key := ipAddr.AddrPort()
+	w := &wrapCloseConn{Conn: conn}
+	// The port can be reused as soon as the socket is closed, so only remove
+	// this connection's own entry.
+	w.f = func() { l.connStore.CompareAndDelete(key, w) }
+	l.connStore.Store(key, w)
+	return w
 }
 
 type wrapCloseConn struct {
@@ -88,16 +96,10 @@ type wrapCloseConn struct {
 	f func()
 }
 
-func NewWrapCloseConn(conn net.Conn, f func()) net.Conn {
-	return &wrapCloseConn{
-		Conn: conn,
-		f:    f,
-	}
-}
-
 func (w *wrapCloseConn) Close() error {
+	err := w.Conn.Close()
 	w.f()
-	return w.Conn.Close()
+	return err
 }
 
 func (l *LoopbackDetector) CheckConnLoopback(meta *netapi.StreamMeta) bool {
@@ -110,8 +112,11 @@ func (l *LoopbackDetector) CheckConnLoopback(meta *netapi.StreamMeta) bool {
 		return false
 	}
 
-	key := srcAddr.(netapi.IPAddr).AddrPort()
-	_, ok := l.connStore.Load(key)
+	ipAddr, ok := srcAddr.(netapi.IPAddress)
+	if !ok {
+		return false
+	}
+	_, ok = l.connStore.Load(ipAddr.AddrPort())
 
 	return ok
 }

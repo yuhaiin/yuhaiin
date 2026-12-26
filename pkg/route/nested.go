@@ -379,6 +379,7 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 		}
 		store := netapi.GetContext(ctx)
 		store.SetMatchedRule("", "")
+		store.ResetRuleMatches()
 		store.ConnOptions().SetMatchedLists(nil, s.listNames)
 		store.ConnOptions().AddLists(hosts...).AddLists(processes...)
 		store.ReserveRuleMatches(len(matchers))
