@@ -19,24 +19,40 @@ func NewSyncLru[K comparable, V any](options ...Option[K, V]) *SyncLru[K, V] {
 	}
 }
 
-func (l *SyncLru[K, V]) Add(key K, value V, opts ...AddOption[K, V]) {
+func (l *SyncLru[K, V]) Add(key K, value V) {
 	l.mu.Lock()
-	l.lru.Add(key, value, opts...)
+	l.lru.Add(key, value)
 	l.mu.Unlock()
 }
-func (l *SyncLru[K, V]) LoadOrAdd(key K, value func() V, opts ...AddOption[K, V]) (v V, ok bool) {
+
+// AddWithTimeout stores value with its own timeout instead of the default one.
+func (l *SyncLru[K, V]) AddWithTimeout(key K, value V, timeout time.Duration) {
 	l.mu.Lock()
-	v, ok = l.lru.Load(key)
-	if ok {
-		l.mu.Unlock()
-		return
-	}
-
-	v = value()
-	l.lru.Add(key, v, opts...)
+	l.lru.AddWithTimeout(key, value, timeout)
 	l.mu.Unlock()
+}
 
-	return
+func (l *SyncLru[K, V]) LoadOrAdd(key K, value func() V) (v V, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if v, ok = l.lru.Load(key); ok {
+		return v, true
+	}
+	v = value()
+	l.lru.Add(key, v)
+	return v, false
+}
+
+// LoadOrAddWithTimeout is LoadOrAdd with its own timeout for an added entry.
+func (l *SyncLru[K, V]) LoadOrAddWithTimeout(key K, value func() V, timeout time.Duration) (v V, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if v, ok = l.lru.Load(key); ok {
+		return v, true
+	}
+	v = value()
+	l.lru.AddWithTimeout(key, v, timeout)
+	return v, false
 }
 
 func (l *SyncLru[K, V]) Delete(key K) {
