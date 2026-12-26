@@ -181,7 +181,7 @@ func TestRulesStartupBuildsHostIndexBeforeTestingRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lists.SearchHost(t.Context(), addr); !slices.Contains(got, "direct_2_host") {
+	if got := lists.SearchHost(addr); !slices.Contains(got, "direct_2_host") {
 		t.Fatalf("startup host index did not match nested wildcard: %v", got)
 	}
 	for _, name := range []string{"domain.idx", "cidr.idx"} {
@@ -193,7 +193,7 @@ func TestRulesStartupBuildsHostIndexBeforeTestingRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lists.SearchHost(t.Context(), ipAddr); !slices.Contains(got, "direct_2_host") {
+	if got := lists.SearchHost(ipAddr); !slices.Contains(got, "direct_2_host") {
 		t.Fatalf("startup disk host index did not match CIDR list: %v", got)
 	}
 }
