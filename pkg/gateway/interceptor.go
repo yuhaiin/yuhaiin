@@ -19,6 +19,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 )
 
 type interceptRule struct {
@@ -169,7 +170,12 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 		if !httpALPN {
 			nextProtos = nil // The ECH rejection-only handshake must not require HTTP ALPN.
 		}
-		tlsConn := tls.Server(meta.Src, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*certificate}, NextProtos: nextProtos})
+		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*certificate}, NextProtos: nextProtos}
+		if ytls.IsStrictPQ(config.PQMode) {
+			// The config is per connection, so prefer would log every fallback.
+			ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
+		}
+		tlsConn := tls.Server(meta.Src, tlsConfig)
 		_ = tlsConn.SetDeadline(time.Now().Add(10 * time.Second))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			g.engine.Counters.TLSFailures.Add(1)

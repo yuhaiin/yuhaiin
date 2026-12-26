@@ -34,7 +34,7 @@ const (
 var ErrInvalid = errors.New("invalid, incomplete or unauthenticated recovery archive")
 
 // Encryption is transient input, never a persisted settings document.
-// Specify exactly one passphrase or external X25519 public recipient. Scheduled
+// Specify exactly one passphrase or external age public recipient. Scheduled
 // backups need only the public recipient; its private identity stays elsewhere.
 type Encryption struct{ Passphrase, Recipient string }
 type Decryption struct{ Passphrase, Identity string }
@@ -47,6 +47,12 @@ func ParseRecipient(raw string) (age.Recipient, error) {
 		return r, nil
 	}
 	return age.ParseX25519Recipient(raw) //nolint:staticcheck // backward compatibility for legacy X25519 backup recipients
+}
+
+// IsPostQuantumRecipient reports whether raw is a hybrid (age1pq1...) recipient.
+func IsPostQuantumRecipient(raw string) bool {
+	_, err := age.ParseHybridRecipient(raw)
+	return err == nil
 }
 
 // ParseIdentity parses a post-quantum hybrid age identity (AGE-SECRET-KEY-PQ-1...)

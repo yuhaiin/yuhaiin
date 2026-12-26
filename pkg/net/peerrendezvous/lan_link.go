@@ -40,6 +40,15 @@ type LinkOffer struct {
 	PublisherIPs []netip.Addr `json:"publisherIps,omitempty"`
 	ClientIPs    []netip.Addr `json:"clientIps,omitempty"`
 	Subnets      []string     `json:"subnets,omitempty"`
+	// PSKVersion is set by publishers that can agree on a WireGuard preshared
+	// key. Older clients ignore it.
+	PSKVersion int `json:"pskVersion,omitzero"`
+	// PreSharedKey is the agreed key, zero when the peer predates it. It is
+	// never sent.
+	PreSharedKey [32]byte `json:"-"`
+
+	// id names the publisher session the offer came from.
+	id [16]byte
 }
 
 // Tunnel returns the tunnel addresses and subnets of every family.
@@ -53,7 +62,8 @@ func (o LinkOffer) Tunnel() (publisher, client []netip.Addr, subnets []string) {
 	return []netip.Addr{o.PublisherIP}, []netip.Addr{o.ClientIP}, subnets
 }
 
-// SameAssignment reports whether two offers assign the same tunnel.
+// SameAssignment reports whether two offers assign the same tunnel. The
+// preshared key may differ: a running tunnel can change it.
 func (o LinkOffer) SameAssignment(next LinkOffer) bool {
 	return o.PublisherIP == next.PublisherIP && o.ClientIP == next.ClientIP && o.Subnet == next.Subnet &&
 		slices.Equal(o.Routes, next.Routes) && slices.Equal(o.PublisherIPs, next.PublisherIPs) &&
@@ -64,6 +74,7 @@ func (o LinkOffer) SameAssignment(next LinkOffer) bool {
 // coordinator. Each response is bound to a fresh challenge from the outbound.
 type LinkExchange struct {
 	role     Role
+	token    [32]byte
 	cipher   cipher.AEAD
 	localKey [32]byte
 	offer    []byte
@@ -76,6 +87,7 @@ type LinkExchange struct {
 	chunkCount int
 	chunks     [linkMaxChunks][]byte
 	result     chan LinkOffer
+	psk        linkPSK
 
 	// The peer list travels separately from the offer: the gateway sends it
 	// again only when the client reports an older version.
@@ -97,11 +109,12 @@ func NewLinkExchange(token [32]byte, role Role, localKey [32]byte, offer LinkOff
 	if err != nil {
 		return nil, err
 	}
-	x := &LinkExchange{role: role, cipher: aead, localKey: localKey, result: make(chan LinkOffer, 1)}
+	x := &LinkExchange{role: role, token: token, cipher: aead, localKey: localKey, result: make(chan LinkOffer, 1)}
 	rand.Read(x.challenge[:])
 	rand.Read(x.peersChallenge[:])
+	rand.Read(x.psk.challenge[:])
 	if role == Publisher {
-		offer.PublicKey = localKey
+		offer.PublicKey, offer.PSKVersion = localKey, linkPSKVersion
 		x.offer, err = json.Marshal(offer)
 		if err != nil {
 			return nil, err
@@ -145,6 +158,9 @@ func (x *LinkExchange) request(s *Socket) {
 	if x.remoteKey != [32]byte{} {
 		peers = append(x.peersChallenge[:16:16], x.peersID[:]...)
 	}
+	if x.psk.key != [32]byte{} && x.psk.offerID != [16]byte{} {
+		x.sendPSK(s, nil, Dialer, pskStatus, x.psk.challenge[:], x.psk.id[:])
+	}
 	x.mu.Unlock()
 	_, _ = s.WriteTo(x.seal(linkControlMagic, Dialer, request), nil)
 	if peers != nil {
@@ -159,7 +175,8 @@ func (x *LinkExchange) seal(magic string, role Role, payload []byte) []byte {
 
 func (x *LinkExchange) receive(s *Socket, packet []byte, peer *net.UDPAddr) bool {
 	peers := bytes.HasPrefix(packet, []byte(linkPeersMagic))
-	if !peers && !bytes.HasPrefix(packet, []byte(linkControlMagic)) {
+	psk := bytes.HasPrefix(packet, []byte(linkPSKMagic))
+	if !peers && !psk && !bytes.HasPrefix(packet, []byte(linkControlMagic)) {
 		return false
 	}
 	headerSize := len(linkControlMagic) + 1
@@ -172,6 +189,8 @@ func (x *LinkExchange) receive(s *Socket, packet []byte, peer *net.UDPAddr) bool
 	}
 	x.mu.Lock()
 	switch {
+	case psk:
+		x.receivePSK(s, peer, payload)
 	case peers && x.role == Publisher:
 		x.respondPeers(s, peer, payload)
 	case peers:
@@ -184,7 +203,7 @@ func (x *LinkExchange) receive(s *Socket, packet []byte, peer *net.UDPAddr) bool
 	case x.role == Publisher:
 		x.respond(s, peer, payload)
 	default:
-		x.accept(payload)
+		x.accept(s, payload)
 	}
 	x.mu.Unlock()
 	return true
@@ -247,6 +266,7 @@ func (x *LinkExchange) respond(s *Socket, peer *net.UDPAddr, request []byte) {
 		x.remoteKey = key
 		x.publish(LinkOffer{PublicKey: key})
 	}
+	x.expirePSK()
 	total := (len(x.offer) + linkChunkSize - 1) / linkChunkSize
 	for i := range total {
 		payload := append(make([]byte, 0, linkHeaderSize+linkChunkSize), request[:16]...)
@@ -258,7 +278,7 @@ func (x *LinkExchange) respond(s *Socket, peer *net.UDPAddr, request []byte) {
 	}
 }
 
-func (x *LinkExchange) accept(payload []byte) {
+func (x *LinkExchange) accept(s *Socket, payload []byte) {
 	if len(payload) <= linkHeaderSize || len(payload) > linkHeaderSize+linkChunkSize || !bytes.Equal(payload[:16], x.challenge[:]) {
 		return
 	}
@@ -292,7 +312,7 @@ func (x *LinkExchange) accept(payload []byte) {
 	rand.Read(x.challenge[:])
 	x.chunkCount = 0
 	clear(x.chunks[:])
-	x.publish(offer)
+	x.publishOffer(s, offer, id)
 }
 
 func (x *LinkExchange) publish(offer LinkOffer) {

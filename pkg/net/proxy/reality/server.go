@@ -93,9 +93,30 @@ func NewServer(config ServerConfig, ii netapi.Listener) (netapi.Listener, error)
 		SessionTicketsDisabled: true,
 	}
 
+	if mldsa65Key != nil {
+		return netapi.NewListener(newMLDSAListener(ii, realityConfig), ii), nil
+	}
+
 	lis := reality.NewListener(ii, realityConfig)
 
 	return netapi.NewListener(lis, ii), nil
+}
+
+// GenerateMLDSA65Seed returns a new ML-DSA-65 private key seed.
+func GenerateMLDSA65Seed() string {
+	seed := make([]byte, mldsa.PrivateKeySize)
+	rand.Read(seed)
+	return base64.RawURLEncoding.EncodeToString(seed)
+}
+
+// MLDSA65Verify returns the public key of an ML-DSA-65 seed, in the form a
+// client takes as mldsa65_verify. An empty seed has an empty key.
+func MLDSA65Verify(seed string) (string, error) {
+	key, err := parseMLDSA65PrivateKey(seed)
+	if err != nil || key == nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), nil
 }
 
 func parseX25519PrivateKey(encodedKey string) (*ecdh.PrivateKey, error) {

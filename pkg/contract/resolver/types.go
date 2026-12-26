@@ -78,6 +78,11 @@ func (x Resolver) Validate() error {
 	if x.Type != "system" && strings.TrimSpace(x.Host) == "" {
 		return errors.New("resolver host is empty")
 	}
+	switch strings.ToLower(strings.TrimSpace(x.PQMode)) {
+	case "", "prefer", "require":
+	default:
+		return fmt.Errorf("unsupported pqMode %q: expected prefer or require", x.PQMode)
+	}
 	return nil
 }
 

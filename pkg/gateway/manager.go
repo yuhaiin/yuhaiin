@@ -6,6 +6,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"net"
 	"net/http"
@@ -268,6 +269,12 @@ func (m *Manager) prepare(ctx context.Context, config contract.Config) (*snapsho
 		if !slices.Contains([]string{"", "off", "termination"}, g.TLSMode) {
 			return nil, errors.New("listener TLS mode must be off or termination")
 		}
+		if _, err := ytls.NormalizePQMode(g.PQMode); err != nil {
+			return nil, err
+		}
+		if ytls.IsStrictPQ(g.PQMode) && g.TLSMode != "termination" {
+			return nil, errors.New("pqMode require needs a TLS termination listener")
+		}
 		if len(g.ManagedCertificateIDs) > 0 && (g.TLSMode != "termination" || g.Listen == "" || g.CertificateFile != "" || g.KeyFile != "") {
 			return nil, errors.New("managed certificates require a TLS termination listener without file certificates")
 		}
@@ -331,6 +338,7 @@ func (m *Manager) prepare(ctx context.Context, config contract.Config) (*snapsho
 				}
 				entry.tls = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}, NextProtos: []string{"h2", "http/1.1"}}
 			}
+			ytls.ApplyPQPolicy(entry.tls, g.PQMode)
 		}
 		if g.Listen != "" {
 			host, _, err := net.SplitHostPort(g.Listen)
@@ -356,6 +364,9 @@ func (m *Manager) prepare(ctx context.Context, config contract.Config) (*snapsho
 		}
 		if !slices.Contains([]string{"off", "http_only", "tls_passthrough", "https_mitm"}, i.Mode) {
 			return nil, errors.New("unsupported interception mode")
+		}
+		if _, err := ytls.NormalizePQMode(i.PQMode); err != nil {
+			return nil, err
 		}
 		if i.Mode == "https_mitm" && (m.Authority == nil || !m.Authority.Status().Present) {
 			return nil, errors.New("generate a gateway CA before enabling MITM")

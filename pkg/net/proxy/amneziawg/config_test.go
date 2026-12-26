@@ -51,3 +51,23 @@ func TestRejectUnsafeUpstreamParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestRequirePreSharedKey(t *testing.T) {
+	zero := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	valid := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+	for _, tt := range []struct {
+		key     string
+		require bool
+		ok      bool
+	}{{"", false, true}, {valid, false, true}, {valid, true, true}, {"", true, false}, {zero, true, false}} {
+		c := testConfig()
+		c.Peers[0].PreSharedKey, c.RequirePreSharedKey = tt.key, tt.require
+		client, err := NewClient(c, nil)
+		if (err == nil) != tt.ok {
+			t.Errorf("key %q require %v: err = %v", tt.key, tt.require, err)
+		}
+		if client != nil {
+			_ = client.Close()
+		}
+	}
+}

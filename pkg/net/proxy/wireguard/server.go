@@ -31,6 +31,8 @@ type ServerConfig struct {
 	Addresses  []string
 	MTU        int
 	Peers      []ServerPeer
+	// RequirePreSharedKey rejects peers without a preshared key.
+	RequirePreSharedKey bool
 }
 
 type inboundServer struct {
@@ -104,6 +106,9 @@ func serverIPC(c ServerConfig) (*bytes.Buffer, []netip.Prefix, error) {
 			return nil, nil, fmt.Errorf("wireguard: duplicate peer %d", i)
 		}
 		seenKeys[public] = true
+		if err := CheckPreSharedKey("wireguard inbound", i, peer.PreSharedKey, c.RequirePreSharedKey); err != nil {
+			return nil, nil, err
+		}
 		if len(peer.AllowedIPs) == 0 {
 			return nil, nil, fmt.Errorf("wireguard: peer %d requires allowedIps", i)
 		}

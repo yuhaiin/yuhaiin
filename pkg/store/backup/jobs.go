@@ -45,6 +45,9 @@ func NormalizeRecoveryPolicy(input contractrecovery.Policy) (contractrecovery.Po
 		if _, err := archive.ParseRecipient(p.Recipient); err != nil {
 			return p, errors.New("full backup requires a public age recipient")
 		}
+		if p.RequirePostQuantum && !archive.IsPostQuantumRecipient(p.Recipient) {
+			return p, errors.New("full backup requires a post-quantum age1pq1 recipient")
+		}
 	}
 	if p.TimeoutMinutes == 0 {
 		p.TimeoutMinutes = 30

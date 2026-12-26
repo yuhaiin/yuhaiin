@@ -32,8 +32,7 @@ type doq struct {
 	host       netapi.Address
 	dialer     netapi.PacketProxy
 
-	servername string
-	pqMode     string
+	tlsConfig *tls.Config
 
 	// mu guards conn, connection and closed.
 	mu     sync.RWMutex
@@ -56,13 +55,16 @@ func NewDoQ(config Config) (Transport, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &doq{
-		ctx:        ctx,
-		cancel:     cancel,
-		dialer:     config.Dialer,
-		host:       addr,
-		servername: config.Servername,
-		pqMode:     config.PQMode,
+		ctx:    ctx,
+		cancel: cancel,
+		dialer: config.Dialer,
+		host:   addr,
+		tlsConfig: &tls.Config{
+			NextProtos: []string{"http/1.1", "doq-i02", "doq-i01", "doq-i00", "doq", "dq", http2.NextProtoTLS},
+			ServerName: config.Servername,
+		},
 	}
+	ytls.ApplyPQPolicy(d.tlsConfig, config.PQMode)
 
 	return d, nil
 }
@@ -223,14 +225,7 @@ func (d *doq) initSession(ctx context.Context) (*quic.Conn, error) {
 			direct.NewBufferPacketConn(d.conn),
 			fmt.Sprint(doqConnID.Add(1))},
 		d.host,
-		func() *tls.Config {
-			cfg := &tls.Config{
-				NextProtos: []string{"http/1.1", "doq-i02", "doq-i01", "doq-i00", "doq", "dq", http2.NextProtoTLS},
-				ServerName: d.servername,
-			}
-			ytls.ApplyPQPolicy(cfg, d.pqMode)
-			return cfg
-		}(),
+		d.tlsConfig.Clone(),
 		// A QUIC Initial must fit an IPv6 minimum-MTU path, including the
 		// 40-byte IPv6 and 8-byte UDP headers. Larger defaults require IP
 		// fragmentation inside 1280-byte VPNs before PMTU discovery can run.

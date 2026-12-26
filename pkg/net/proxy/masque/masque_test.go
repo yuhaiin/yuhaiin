@@ -2,9 +2,14 @@ package masque
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
+	"slices"
 	"testing"
+
+	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
 func TestIsRetryableHTTP3ConnectFailure(t *testing.T) {
@@ -40,5 +45,26 @@ func TestInvalidMASQUETransport(t *testing.T) {
 	_, err := NewMasqueWithTransport(nil, nil, nil, nil, 1280, "h1")
 	if err == nil {
 		t.Fatal("unsupported MASQUE transport accepted")
+	}
+}
+
+func TestMasquePQMode(t *testing.T) {
+	for mode, ok := range map[string]bool{"": true, "prefer": true, "require": true, "off": false} {
+		proxy, err := NewClient(contractnode.Masque{
+			Endpoint: "127.0.0.1:443", URL: "https://localhost/masque", LocalAddresses: []string{"10.88.0.2/32"}, PQMode: mode,
+		}, netapi.NewErrProxy(errors.New("unused bootstrap")))
+		if (err == nil) != ok {
+			t.Errorf("pq_mode %q: err = %v", mode, err)
+		}
+		if err != nil {
+			continue
+		}
+		client := proxy.(*Masque)
+		strict := client.TlsConfig.MinVersion == tls.VersionTLS13 && slices.Contains(client.TlsConfig.CurvePreferences, tls.X25519MLKEM768) &&
+			!slices.Contains(client.TlsConfig.CurvePreferences, tls.X25519)
+		if strict != (mode == "require") {
+			t.Errorf("pq_mode %q: strict = %v", mode, strict)
+		}
+		_ = client.Close()
 	}
 }

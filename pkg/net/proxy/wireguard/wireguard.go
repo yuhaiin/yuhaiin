@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +66,8 @@ func wireguardConfigFromContract(config contractnode.Wireguard) Config {
 		Peers:       wireguardPeersFromContract(config.Peers),
 		MTU:         config.MTU,
 		Reserved:    config.Reserved,
+
+		RequirePreSharedKey: config.RequirePreSharedKey,
 	}
 }
 
@@ -89,6 +92,8 @@ type Config struct {
 	Peers       []PeerConfig           `json:"peers,omitzero"`
 	MTU         int32                  `json:"mtu,omitzero"`
 	Reserved    []byte                 `json:"reserved,omitzero"`
+	// RequirePreSharedKey rejects peers without a preshared key.
+	RequirePreSharedKey bool `json:"requirePreSharedKey,omitzero"`
 }
 
 type PeerConfig struct {
@@ -100,6 +105,11 @@ type PeerConfig struct {
 }
 
 func NewClient(conf Config, _ netapi.Proxy) (netapi.Proxy, error) {
+	for i, peer := range conf.Peers {
+		if err := CheckPreSharedKey("wireguard", i, peer.PreSharedKey, conf.RequirePreSharedKey); err != nil {
+			return nil, err
+		}
+	}
 	return newClient(conf, newNetBindClient(conf.Reserved), false)
 }
 
@@ -194,6 +204,18 @@ func (w *Wireguard) AutoConnect(context.Context) error {
 		}
 	}
 	return nil
+}
+
+// setPreSharedKey changes the preshared key of a peer on the running device. It
+// takes effect with the next handshake; a zero key removes it.
+func (w *Wireguard) setPreSharedKey(peer, key [32]byte) error {
+	w.lifecycleMu.Lock()
+	defer w.lifecycleMu.Unlock()
+	if w.closed || w.device == nil {
+		return net.ErrClosed
+	}
+	return w.device.IpcSetOperation(strings.NewReader(
+		fmt.Sprintf("public_key=%x\nupdate_only=true\npreshared_key=%x\n", peer, key)))
 }
 
 // StackDiagnostic reads an existing userspace TCP stack without a peer probe.

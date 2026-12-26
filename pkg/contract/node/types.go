@@ -450,6 +450,9 @@ type Reality struct {
 	MLDSA65Verify string `json:"mldsa65_verify,omitzero"`
 	ShortID       string `json:"short_id,omitzero" secret:"true"`
 	Debug         bool   `json:"debug,omitzero"`
+	// RequirePQ needs MLDSA65Verify and accepts only a hybrid post-quantum key
+	// exchange.
+	RequirePQ bool `json:"require_pq,omitzero"`
 }
 
 type TLS struct {
@@ -492,6 +495,25 @@ type IKEv2 struct {
 	Password    string                 `json:"password,omitzero" secret:"true"`
 	TCP         bool                   `json:"tcp,omitzero"`
 	MTU         int32                  `json:"mtu,omitzero"`
+	// PostQuantum is "" or "prefer" to offer ML-KEM-768 with classical
+	// fallback, "require" to refuse the fallback, or "off".
+	PostQuantum string `json:"post_quantum,omitzero"`
+}
+
+const (
+	IKEv2PostQuantumPrefer  = "prefer"
+	IKEv2PostQuantumRequire = "require"
+	IKEv2PostQuantumOff     = "off"
+)
+
+// ValidateIKEv2PostQuantum checks an IKEv2.PostQuantum value.
+func ValidateIKEv2PostQuantum(mode string) error {
+	switch mode {
+	case "", IKEv2PostQuantumPrefer, IKEv2PostQuantumRequire, IKEv2PostQuantumOff:
+		return nil
+	default:
+		return fmt.Errorf("unsupported post_quantum %q: expected prefer, require or off", mode)
+	}
 }
 
 type AnyConnect struct {
@@ -558,6 +580,8 @@ type Wireguard struct {
 	Peers       []WireguardPeer        `json:"peers,omitzero"`
 	MTU         int32                  `json:"mtu,omitzero"`
 	Reserved    []byte                 `json:"reserved,omitzero"`
+	// RequirePreSharedKey rejects peers without a preshared key.
+	RequirePreSharedKey bool `json:"requirePreSharedKey,omitzero"`
 }
 
 // AmneziaWG uses the official amneziawg-go/v3 userspace protocol engine.
@@ -588,6 +612,8 @@ type AmneziaWG struct {
 	ContentPaddingAddition string                 `json:"content_padding_addition,omitzero"`
 	RandomTrailers         bool                   `json:"random_trailers,omitzero"`
 	DisableCookies         bool                   `json:"disable_cookies,omitzero"`
+	// RequirePreSharedKey rejects peers without a preshared key.
+	RequirePreSharedKey bool `json:"requirePreSharedKey,omitzero"`
 }
 
 type WireguardPeer struct {
@@ -633,6 +659,8 @@ type CloudflareWarpMasque struct {
 	LocalAddresses    []string               `json:"local_addresses,omitzero"`
 	MTU               int32                  `json:"mtu,omitzero"`
 	Transport         string                 `json:"transport,omitzero"`
+	// PQMode is prefer (the default) or require, as in TLS.
+	PQMode string `json:"pq_mode,omitzero"`
 }
 
 // Masque configures a standards-based RFC 9484 CONNECT-IP client.
@@ -649,6 +677,8 @@ type Masque struct {
 	LocalAddresses     []string               `json:"local_addresses"`
 	MTU                int32                  `json:"mtu,omitzero"`
 	Transport          string                 `json:"transport,omitzero"`
+	// PQMode is prefer (the default) or require, as in TLS.
+	PQMode string `json:"pq_mode,omitzero"`
 }
 
 type PointAsEndpoint struct {

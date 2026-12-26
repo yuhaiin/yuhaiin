@@ -60,7 +60,9 @@ func contractCryptoMethod(value string) CryptoMethod {
 	switch value {
 	case "AeadCryptoMethod_XChacha20Poly1305", string(CryptoMethodXChacha20Poly1305):
 		return CryptoMethodXChacha20Poly1305
-	default:
+	case "AeadCryptoMethod_Chacha20Poly1305":
 		return CryptoMethodChacha20Poly1305
+	default:
+		return CryptoMethod(value)
 	}
 }

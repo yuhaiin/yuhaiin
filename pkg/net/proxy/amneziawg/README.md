@@ -35,4 +35,6 @@ encoding. `jc`, `jmin`, `jmax`, `s1`–`s4`, `h1`–`h4`, `i1`–`i5`,
 match the server peer configuration. `mtu` is optional and defaults to 1400.
 
 Peer options are `publicKey`, `preSharedKey`, `endpoint`, `keepAlive`, and
-`allowedIps`, matching the WireGuard peer shape.
+`allowedIps`, matching the WireGuard peer shape. Set `requirePreSharedKey` to
+reject peers without a `preSharedKey`, which protects recorded traffic against a
+future quantum computer.

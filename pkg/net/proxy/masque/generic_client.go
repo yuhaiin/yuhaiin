@@ -11,6 +11,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/apernet/quic-go/http3"
@@ -87,6 +88,10 @@ func NewClient(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error)
 		}
 		tlsConfig.Certificates = []tls.Certificate{pair}
 	}
+	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
+		return nil, fmt.Errorf("masque: %w", err)
+	}
+	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
 	client, err := NewMasqueWithTransport(p, tlsConfig, addr, addresses, mtu, config.Transport, config.TCPSettings)
 	if err != nil {
 		return nil, err

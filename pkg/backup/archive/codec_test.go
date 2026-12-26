@@ -491,3 +491,25 @@ func TestLegacyX25519RecipientAndIdentityCompatibility(t *testing.T) {
 		t.Fatalf("post-quantum hybrid identity should be parseable: %v", err)
 	}
 }
+
+func TestLegacyX25519ArchiveRoundTrip(t *testing.T) {
+	stage, manifest, _ := recoveryFixture(t)
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // existing archives use X25519
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if _, err := Write(t.Context(), &archive, stage, manifest, Encryption{Recipient: identity.Recipient().String()}); err != nil {
+		t.Fatal(err)
+	}
+	if IsPostQuantumRecipient(identity.Recipient().String()) {
+		t.Fatal("X25519 recipient reported as post-quantum")
+	}
+	prepared, err := Prepare(t.Context(), bytes.NewReader(archive.Bytes()), t.TempDir(), Decryption{Identity: identity.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepared.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

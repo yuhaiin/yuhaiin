@@ -1,5 +1,7 @@
 # config
 
+See [post-quantum settings](post-quantum.md) for `pqMode` and related fields.
+
 ```json
 {
   "ipv6": false, // enabled ipv6

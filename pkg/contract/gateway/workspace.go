@@ -35,6 +35,7 @@ type ListenerSource struct {
 	Listen                string   `json:"listen"`
 	AllowedSources        []string `json:"allowedSources"`
 	TLSMode               string   `json:"tlsMode"`
+	PQMode                string   `json:"pqMode,omitzero"`
 	CertificateFile       string   `json:"certificateFile,omitempty"`
 	KeyFile               string   `json:"keyFile,omitempty"`
 	ManagedCertificateIDs []string `json:"managedCertificateIds,omitempty"`
@@ -70,6 +71,7 @@ type InterceptionSettings struct {
 	Sources        []string `json:"sources"`
 	Processes      []string `json:"processes"`
 	UnknownTLS     string   `json:"unknownTls"`
+	PQMode         string   `json:"pqMode,omitzero"`
 }
 
 // NormalizeCondition converts legacy single-value leaves to the canonical
@@ -110,7 +112,7 @@ func settingsOf(i Interception) InterceptionSettings {
 		Mode:    i.Mode,
 		Domains: i.Domains, ExcludeDomains: i.ExcludeDomains,
 		Ports: i.Ports, Sources: i.Sources,
-		Processes: i.Processes, UnknownTLS: i.UnknownTLS,
+		Processes: i.Processes, UnknownTLS: i.UnknownTLS, PQMode: i.PQMode,
 	}
 }
 
@@ -119,7 +121,7 @@ func (s InterceptionSettings) interception(gatewayID string) Interception {
 		GatewayID: gatewayID, Mode: s.Mode,
 		Domains: s.Domains, ExcludeDomains: s.ExcludeDomains,
 		Ports: s.Ports, Sources: s.Sources,
-		Processes: s.Processes, UnknownTLS: s.UnknownTLS,
+		Processes: s.Processes, UnknownTLS: s.UnknownTLS, PQMode: s.PQMode,
 	}
 }
 
@@ -166,7 +168,7 @@ func WorkspaceFromConfig(cfg Config) (Workspace, error) {
 			entry.Listener = &ListenerSource{
 				Listen: g.Listen, AllowedSources: g.AllowedSources, TLSMode: g.TLSMode,
 				CertificateFile: g.CertificateFile, KeyFile: g.KeyFile,
-				ManagedCertificateIDs: g.ManagedCertificateIDs, ACMEHTTP01: g.ACMEHTTP01,
+				ManagedCertificateIDs: g.ManagedCertificateIDs, ACMEHTTP01: g.ACMEHTTP01, PQMode: g.PQMode,
 			}
 		}
 		usedPools := make(map[string]bool)
@@ -274,6 +276,7 @@ func ConfigFromWorkspace(doc Workspace) (Config, error) {
 			entry.TLSMode, entry.CertificateFile, entry.KeyFile =
 				g.Listener.TLSMode, g.Listener.CertificateFile, g.Listener.KeyFile
 			entry.ManagedCertificateIDs, entry.ACMEHTTP01 = g.Listener.ManagedCertificateIDs, g.Listener.ACMEHTTP01
+			entry.PQMode = g.Listener.PQMode
 		}
 		pools := map[string]bool{}
 		for _, pool := range g.BackendPools {

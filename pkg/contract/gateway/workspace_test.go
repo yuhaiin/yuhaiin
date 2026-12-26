@@ -13,7 +13,7 @@ func workspaceFixture() Config {
 		Revision: 7,
 		Gateways: []Gateway{{
 			ID: "site", Name: "Site", Enabled: true, Revision: 3,
-			Listen: "127.0.0.1:8080", TLSMode: "off", RuleIDs: []string{"path"},
+			Listen: "127.0.0.1:8080", TLSMode: "termination", PQMode: "require", RuleIDs: []string{"path"},
 			Default: Action{Type: "reverse_proxy", Upstream: "pool",
 				Outbound: route.Target{Type: "inherit_route"}},
 		}},
@@ -24,11 +24,11 @@ func workspaceFixture() Config {
 		}},
 		Upstreams: []Upstream{{
 			ID: "pool", Name: "Local", Backends: []Backend{{URL: "http://127.0.0.1:3000", Weight: 1}},
-			Balance: "round_robin",
+			Balance: "round_robin", PQMode: "require",
 		}},
 		Interceptions: []Interception{{
 			GatewayID: "site", Mode: "http_only",
-			Domains: []string{"example.com"}, UnknownTLS: "passthrough",
+			Domains: []string{"example.com"}, UnknownTLS: "passthrough", PQMode: "require",
 		}},
 		FilterLists: []FilterList{{
 			ID: "filter", Name: "Ads", GatewayID: "site", Enabled: true,

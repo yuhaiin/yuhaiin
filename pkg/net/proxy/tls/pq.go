@@ -3,7 +3,12 @@ package tls
 import (
 	"crypto/tls"
 	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 )
 
 const (
@@ -47,11 +52,54 @@ func PreferredPQCurves() []tls.CurveID {
 
 // ApplyPQPolicy applies the configured post-quantum policy to cfg.
 // Empty or "prefer" preserves Go's default opportunistic hybrid PQ negotiation
-// with classical fallback; "require" locks TLS 1.3 and hybrid PQ groups only.
+// with classical fallback, and logs when a connection fell back; "require" locks
+// TLS 1.3 and hybrid PQ groups only.
 func ApplyPQPolicy(cfg *tls.Config, mode string) {
-	if cfg == nil || !IsStrictPQ(mode) {
+	if cfg == nil {
+		return
+	}
+	if !IsStrictPQ(mode) {
+		var fallback PQFallbackLog
+		verify := cfg.VerifyConnection
+		cfg.VerifyConnection = func(state tls.ConnectionState) error {
+			if verify != nil {
+				if err := verify(state); err != nil {
+					return err
+				}
+			}
+			fallback.LogTLS("tls", state)
+			return nil
+		}
 		return
 	}
 	cfg.MinVersion = tls.VersionTLS13
 	cfg.CurvePreferences = PreferredPQCurves()
+}
+
+// pqFallbackInterval bounds how often one PQFallbackLog reports.
+const pqFallbackInterval = 10 * time.Minute
+
+// PQFallbackLog reports connections of one endpoint that used a classical key
+// exchange. The zero value is ready to use.
+type PQFallbackLog struct{ last atomic.Int64 }
+
+// Log reports a fallback, at most once per pqFallbackInterval.
+func (f *PQFallbackLog) Log(protocol, keyExchange string, args ...any) {
+	now := time.Now().UnixNano()
+	last := f.last.Load()
+	if last != 0 && now-last < int64(pqFallbackInterval) || !f.last.CompareAndSwap(last, now) {
+		return
+	}
+	log.Info("connection fell back to a classical key exchange", append([]any{"protocol", protocol, "key_exchange", keyExchange}, args...)...)
+}
+
+// LogTLS reports state if it used a classical key exchange.
+func (f *PQFallbackLog) LogTLS(protocol string, state tls.ConnectionState) {
+	// TLS 1.3 always has a group, so zero means the TLS stack did not report it.
+	if state.CurveID == 0 && state.Version >= tls.VersionTLS13 {
+		return
+	}
+	if !slices.Contains(PreferredPQCurves(), state.CurveID) {
+		f.Log(protocol, state.CurveID.String(), "server_name", state.ServerName, "version", tls.VersionName(state.Version))
+	}
 }

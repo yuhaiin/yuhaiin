@@ -239,16 +239,25 @@ func fillGeneratedFields(inbound *contract.Inbound) error {
 	return nil
 }
 
+// fillReality generates the keys of a new inbound. A saved inbound keeps its
+// keys: adding an ML-DSA-65 seed to it is left to the operator.
 func fillReality(config *contract.RealityTransport) error {
-	if config.PrivateKey != "" {
-		return nil
+	if config.PrivateKey == "" {
+		pri, pub, err := reality.GenerateKey()
+		if err != nil {
+			return err
+		}
+		config.PrivateKey = pri
+		config.PublicKey = pub
+		if config.MLDSA65Seed == "" {
+			config.MLDSA65Seed = reality.GenerateMLDSA65Seed()
+		}
 	}
-	pri, pub, err := reality.GenerateKey()
+	verify, err := reality.MLDSA65Verify(config.MLDSA65Seed)
 	if err != nil {
 		return err
 	}
-	config.PrivateKey = pri
-	config.PublicKey = pub
+	config.MLDSA65Verify = verify
 	return nil
 }
 
