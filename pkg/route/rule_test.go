@@ -230,7 +230,7 @@ func TestRuleChangesCanBeScheduledAndAppliedImmediately(t *testing.T) {
 	}
 }
 
-func newTestMatchers(t *testing.T) *Matchers {
+func newTestMatchers(t testing.TB) *Matchers {
 	t.Helper()
 
 	lists := &Lists{

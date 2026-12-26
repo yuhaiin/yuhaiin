@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -85,42 +84,56 @@ func (s *Network) Match(ctx context.Context, addr netapi.Address) bool {
 	}
 }
 
+type portRange struct{ first, last uint16 }
+
 type Port struct {
-	set *set.Set[uint16]
+	// ranges are sorted and do not overlap.
+	ranges []portRange
 }
 
 func NewPort(ports string) *Port {
-	p := &Port{
-		set: set.NewSet[uint16](),
-	}
-
+	var ranges []portRange
 	for part := range strings.SplitSeq(ports, ",") {
-		start, end, isRange := strings.Cut(strings.TrimSpace(part), "-")
-		first, err := strconv.ParseUint(start, 10, 16)
+		start, end, isRange := strings.Cut(part, "-")
+		first, err := strconv.ParseUint(strings.TrimSpace(start), 10, 16)
 		if err != nil || first == 0 {
 			continue
 		}
 		last := first
 		if isRange {
-			last, err = strconv.ParseUint(end, 10, 16)
+			last, err = strconv.ParseUint(strings.TrimSpace(end), 10, 16)
 			if err != nil || last < first {
 				continue
 			}
 		}
-		for port := first; port <= last; port++ {
-			p.set.Push(uint16(port))
-		}
+		ranges = append(ranges, portRange{uint16(first), uint16(last)})
 	}
 
-	return p
+	slices.SortFunc(ranges, func(a, b portRange) int { return cmp.Compare(a.first, b.first) })
+	merged := ranges[:0]
+	for _, r := range ranges {
+		if n := len(merged); n > 0 && r.first <= merged[n-1].last {
+			merged[n-1].last = max(merged[n-1].last, r.last)
+			continue
+		}
+		merged = append(merged, r)
+	}
+	return &Port{ranges: slices.Clip(merged)}
+}
+
+func (s *Port) has(port uint16) bool {
+	// The last range that starts at or before port is the only candidate.
+	i, found := slices.BinarySearchFunc(s.ranges, port, func(r portRange, port uint16) int { return cmp.Compare(r.first, port) })
+	return found || i > 0 && port <= s.ranges[i-1].last
 }
 
 func (s *Port) Match(ctx context.Context, addr netapi.Address) bool {
 	store := netapi.GetContext(ctx)
 	port := uint16(addr.Port())
-	ok := s.set.Has(port)
+	ok := s.has(port)
 	if store.RecordingMatchHistory() {
-		recordMatch(store, fmt.Sprintf("Port %d", port), ok)
+		var label [len("Port 65535")]byte
+		recordMatch(store, string(strconv.AppendUint(append(label[:0], "Port "...), uint64(port), 10)), ok)
 	}
 	return ok
 }
@@ -150,7 +163,9 @@ func (s *Geoip) Match(ctx context.Context, addr netapi.Address) bool {
 	store := netapi.GetContext(ctx)
 	geo := store.GetGeo()
 	ok := s.countries.Has(geo)
-	recordMatch(store, fmt.Sprintf("Geoip %s", geo), ok)
+	if store.RecordingMatchHistory() {
+		recordMatch(store, "Geoip "+geo, ok)
+	}
 	return ok
 }
 
@@ -349,6 +364,10 @@ func (e *MatchEntry) match(ctx context.Context, addr netapi.Address, unresolved 
 	return value == matchTrue, value == matchUnknown && eval.needIPs
 }
 
+// earlyMatchRules is the number of rules whose history is reserved up front.
+// Most flows match one of the first rules; the others reserve room for the rest.
+const earlyMatchRules = 16
+
 func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 	// resolved is set once the addresses of a domain were looked up, whether or
 	// not that succeeded.
@@ -404,9 +423,12 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 		store.ResetRuleMatches()
 		store.ConnOptions().SetMatchedLists(nil, s.listNames)
 		store.ConnOptions().AddLists(hosts...).AddLists(ipHosts...).AddLists(processes...)
-		store.ReserveRuleMatches(len(matchers))
+		store.ReserveRuleMatches(min(len(matchers), earlyMatchRules))
 		needIPs := false
-		for _, entry := range matchers {
+		for i, entry := range matchers {
+			if i == earlyMatchRules {
+				store.ReserveRuleMatches(len(matchers) - i)
+			}
 			if entry.mode.Mode() == ModeGateway && (skipGateway(ctx) || addr.Network() != "tcp") {
 				continue
 			}
