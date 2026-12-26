@@ -1,21 +1,10 @@
 package domain
 
 import (
-	"iter"
 	"sync"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
-
-type Trie[T comparable] interface {
-	Insert(domain string, mark T)
-	Batch(iter iter.Seq2[string, T]) error
-	Search(domain netapi.Address) []T
-	SearchString(domain string) []T
-	Remove(domain string, mark T)
-	Clear() error
-	Close() error
-}
 
 type Fqdn[T comparable] struct {
 	Root     *trie[T] `json:"root"`
@@ -33,13 +22,6 @@ func (d *Fqdn[T]) Insert(domain string, mark T) {
 
 	r := newReader(domain, d.separate)
 	insert(d.Root, r, mark)
-}
-
-func (d *Fqdn[T]) Batch(iter iter.Seq2[string, T]) error {
-	for k, v := range iter {
-		d.Insert(k, v)
-	}
-	return nil
 }
 
 func (d *Fqdn[T]) Search(domain netapi.Address) []T {
@@ -67,19 +49,6 @@ func (d *Fqdn[T]) Remove(domain string, mark T) {
 
 	r := newReader(domain, d.separate)
 	remove(d.Root, r, mark)
-}
-
-func (d *Fqdn[T]) Clear() error {
-	d.Root = &trie[T]{Child: map[string]*trie[T]{}}
-	return nil
-}
-
-func (d *Fqdn[T]) SetSeparate(b byte) {
-	d.separate = b
-}
-
-func (d *Fqdn[T]) Close() error {
-	return nil
 }
 
 func NewTrie[T comparable]() *Fqdn[T] {

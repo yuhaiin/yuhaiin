@@ -1,6 +1,7 @@
 package iface
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 
@@ -30,12 +31,15 @@ func platformType(ifc net.Interface) string {
 	return ""
 }
 
-// platformGateways reads next hops of default routes.
-func platformGateways() map[int][2]netip.Addr {
+// platformGateways reads next hops of default routes. The error reports that a
+// family is missing from the result.
+func platformGateways() (map[int][2]netip.Addr, error) {
+	var errs error
 	out := map[int][2]netip.Addr{}
 	for slot, f := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
 		rows, err := winipcfg.GetIPForwardTable2(f)
 		if err != nil {
+			errs = errors.Join(errs, err)
 			continue
 		}
 		for _, r := range rows {
@@ -53,5 +57,5 @@ func platformGateways() map[int][2]netip.Addr {
 			}
 		}
 	}
-	return out
+	return out, errs
 }

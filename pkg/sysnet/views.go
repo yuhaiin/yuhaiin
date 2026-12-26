@@ -26,8 +26,12 @@ func (m *Manager) startMonitor(interval time.Duration) {
 	closer := interfaces.AddNetworkMonitor(func(string) { m.Reconcile("network changed") })
 	done := make(chan struct{})
 	// The baseline is taken now, so a change before the first tick counts.
+	poll := m.opts.PollInterfaces
+	if poll == nil {
+		poll = m.opts.Interfaces
+	}
 	last := ""
-	if list, err := m.opts.Interfaces(); err == nil {
+	if list, err := poll(); err == nil {
 		last = fingerprint(list)
 	}
 	go func() {
@@ -39,7 +43,7 @@ func (m *Manager) startMonitor(interval time.Duration) {
 				return
 			case <-ticker.C:
 			}
-			list, err := m.opts.Interfaces()
+			list, err := poll()
 			if err != nil {
 				continue
 			}

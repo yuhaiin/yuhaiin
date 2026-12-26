@@ -13,6 +13,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2/internal/obfs"
@@ -33,12 +34,23 @@ type Client struct {
 	parent    netapi.Proxy
 	ctx       context.Context
 	cancel    context.CancelFunc
-	gate      chan struct{}
-	session   *nativeClientSession
-	preferred *net.UDPAddr
 	fallback  ytls.PQFallbackLog
 	closeOnce sync.Once
 	closeErr  error
+
+	mu        sync.Mutex // guards the fields below
+	session   *nativeClientSession
+	preferred *net.UDPAddr
+	setup     *sessionSetup // non-nil while a session is being established
+}
+
+// sessionSetup is one session establishment shared by every caller that needs
+// it. The results may be read once done is closed.
+type sessionSetup struct {
+	state   *netapi.Context
+	done    chan struct{}
+	session *nativeClientSession
+	err     error
 }
 
 func validateOptions(auth, salamander string, up, down uint64) error {
@@ -76,103 +88,147 @@ func NewClient(config contractnode.Hysteria2, parent netapi.Proxy) (netapi.Proxy
 		parent = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Client{config: config, parent: parent, ctx: ctx, cancel: cancel, gate: make(chan struct{}, 1)}, nil
+	return &Client{config: config, parent: parent, ctx: ctx, cancel: cancel}, nil
 }
 
+// getSession returns the live session or waits for one to be established.
+// Establishment is shared: a caller giving up only stops its own waiting, and
+// the session it asked for remains available to the others.
 func (c *Client) getSession(ctx context.Context) (*nativeClientSession, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-c.ctx.Done():
-		return nil, net.ErrClosed
-	case c.gate <- struct{}{}:
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	defer func() { <-c.gate }()
+	c.mu.Lock()
 	if c.ctx.Err() != nil {
+		c.mu.Unlock()
 		return nil, net.ErrClosed
 	}
 	if c.session != nil && c.session.Context().Err() == nil {
-		return c.session, nil
+		session := c.session
+		c.mu.Unlock()
+		return session, nil
 	}
-	if c.session != nil {
-		_ = c.session.Close()
+	setup := c.setup
+	if setup == nil {
+		// The caller may return, and reuse or modify its context, before setup
+		// finishes. Work on a copy that keeps its routing options.
+		setup = &sessionSetup{state: netapi.ForkContext(context.WithoutCancel(ctx)), done: make(chan struct{})}
+		c.setup = setup
+		stale := c.session
 		c.session = nil
+		go c.runSetup(setup, stale, c.preferred)
 	}
-	setup, cancel := context.WithTimeout(ctx, configuration.Timeout)
+	c.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-setup.done:
+	}
+	netapi.GetContext(ctx).SetInterface(setup.state.GetInterface())
+	return setup.session, setup.err
+}
+
+func (c *Client) runSetup(setup *sessionSetup, stale *nativeClientSession, preferred *net.UDPAddr) {
+	defer close(setup.done)
+	if stale != nil {
+		_ = stale.Close()
+	}
+	ctx, cancel := context.WithTimeout(netapi.WithoutDNSTrace(setup.state), configuration.Timeout)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
+	session, winner, err := c.connect(ctx, preferred)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.setup = nil
+	if c.ctx.Err() != nil {
+		if session != nil {
+			_ = session.Close()
+		}
+		setup.err = net.ErrClosed
+		return
+	}
+	if err != nil {
+		// Keep the last known-good endpoint: a transient outage that fails
+		// every candidate should not discard it for the next reconnect.
+		log.Debug("hysteria2 session setup failed", "host", c.config.Host, "err", err)
+		setup.err = err
+		return
+	}
+	c.fallback.LogTLS("hysteria2", session.conn.ConnectionState().TLS)
+	c.session, setup.session = session, session
+	if winner != nil {
+		log.Debug("hysteria2 happy eyeballs selected endpoint", "host", c.config.Host, "remote", winner, "previous", preferred)
+		c.preferred = winner
+	}
+}
+
+// connect establishes one session. The returned endpoint is nil unless it was
+// selected by Happy Eyeballs.
+func (c *Client) connect(ctx context.Context, preferred *net.UDPAddr) (*nativeClientSession, *net.UDPAddr, error) {
 	server, ports, err := parseServerAddress(c.config.Host)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg := c.config.TLS
 	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig, PQMode: cfg.PQMode})
 	// Chrome's ClientHello does not support VerifyConnection, which
-	// ParseTLSConfig sets only to log a classical fallback. Log it below instead,
-	// where the native TLS stack reports the group; Chrome's does not.
+	// ParseTLSConfig sets only to log a classical fallback. runSetup logs it
+	// instead when the native TLS stack reports the group; Chrome's does not.
 	tlsConfig.VerifyConnection = nil
 	chromeParrot := !shouldDisableChromeParrot(cfg)
 	if tlsConfig.ServerName == "" {
 		tlsConfig.ServerName = server.Hostname()
 	}
-	var session *nativeClientSession
 	if c.config.HappyEyeballs || (len(c.config.HopAddresses) == 0 && ports == nil) {
 		// Ordinary hostnames race all resolved A/AAAA records automatically.
 		// Explicit relay lists can opt in instead of periodic address hopping.
-		answers, err := happyEyeballsAnswers(setup, c.config, c.preferred)
+		answers, err := happyEyeballsAnswers(ctx, c.config, preferred)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		preferIPv4 := netapi.GetContext(setup).ConnOptions().Resolver().Mode() == netapi.ResolverModePreferIPv4
-		var winner *net.UDPAddr
-		session, winner, err = raceHappyEyeballsv2(setup, answers, c.preferred, preferIPv4, func(attempt context.Context, remote *net.UDPAddr) (*nativeClientSession, error) {
+		preferIPv4 := netapi.GetContext(ctx).ConnOptions().Resolver().Mode() == netapi.ResolverModePreferIPv4
+		session, winner, err := raceHappyEyeballsv2(ctx, answers, preferred, preferIPv4, func(attempt context.Context, remote *net.UDPAddr) (*nativeClientSession, error) {
 			factory := &connFactory{ctx: attempt, hopCtx: c.ctx, parent: c.parent, password: c.config.SalamanderPassword}
 			return dialNativeSession(attempt, factory, remote, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS, chromeParrot)
 		})
 		if err != nil {
-			// Keep the last known-good endpoint: a transient outage that fails
-			// every candidate should not discard it for the next reconnect.
-			return nil, fmt.Errorf("hysteria2 connect: %w", err)
+			return nil, nil, fmt.Errorf("hysteria2 connect: %w", err)
 		}
-		c.preferred = winner
+		return session, winner, nil
+	}
+
+	var serverAddr net.Addr
+	if len(c.config.HopAddresses) != 0 {
+		serverAddr, err = resolveAddressHops(ctx, c.config)
+		if err != nil {
+			return nil, nil, err
+		}
 	} else {
-		var serverAddr net.Addr
-		if len(c.config.HopAddresses) != 0 {
-			serverAddr, err = resolveAddressHops(setup, c.config)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			remote, err := resolveHopAddress(setup, server)
-			if err != nil {
-				return nil, err
-			}
-			serverAddr = remote
-			if ports != nil {
-				if remote.Zone != "" {
-					return nil, errors.New("hysteria2 port hopping does not support scoped IPv6 addresses")
-				}
-				serverAddr = &addressHopAddr{Addr: remote, targets: []hopTarget{{ip: remote.IP, ports: ports.Ports()}}}
-			}
-		}
-		interval, err := hopIntervalConfig(c.config)
+		remote, err := resolveHopAddress(ctx, server)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		factory := &connFactory{ctx: setup, hopCtx: c.ctx, parent: c.parent, password: c.config.SalamanderPassword, hopInterval: interval}
-		session, err = dialNativeSession(setup, factory, serverAddr, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS, chromeParrot)
-		if err != nil {
-			return nil, fmt.Errorf("hysteria2 connect: %w", err)
+		serverAddr = remote
+		if ports != nil {
+			if remote.Zone != "" {
+				return nil, nil, errors.New("hysteria2 port hopping does not support scoped IPv6 addresses")
+			}
+			serverAddr = &addressHopAddr{Addr: remote, targets: []hopTarget{{ip: remote.IP, ports: ports.Ports()}}}
 		}
 	}
-	if c.ctx.Err() != nil {
-		_ = session.Close()
-		return nil, net.ErrClosed
+	interval, err := hopIntervalConfig(c.config)
+	if err != nil {
+		return nil, nil, err
 	}
-	c.fallback.LogTLS("hysteria2", session.conn.ConnectionState().TLS)
-	c.session = session
-	return c.session, nil
+	factory := &connFactory{ctx: ctx, hopCtx: c.ctx, parent: c.parent, password: c.config.SalamanderPassword, hopInterval: interval}
+	session, err := dialNativeSession(ctx, factory, serverAddr, c.config.Auth, tlsConfig, c.config.UploadBPS, c.config.DownloadBPS, chromeParrot)
+	if err != nil {
+		return nil, nil, fmt.Errorf("hysteria2 connect: %w", err)
+	}
+	return session, nil, nil
 }
 
 func (c *Client) Conn(ctx context.Context, addr netapi.Address) (net.Conn, error) {
@@ -204,10 +260,18 @@ func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
 		c.cancel()
-		c.gate <- struct{}{}
-		defer func() { <-c.gate }()
-		if c.session != nil {
-			c.closeErr = c.session.Close()
+		// No setup can start once c.ctx is done; wait for a running one.
+		c.mu.Lock()
+		setup := c.setup
+		c.mu.Unlock()
+		if setup != nil {
+			<-setup.done
+		}
+		c.mu.Lock()
+		session := c.session
+		c.mu.Unlock()
+		if session != nil {
+			c.closeErr = session.Close()
 		}
 		if c.parent != nil {
 			c.closeErr = errors.Join(c.closeErr, c.parent.Close())

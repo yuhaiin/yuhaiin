@@ -22,7 +22,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trie/codec"
+	"github.com/Asutorufa/yuhaiin/pkg/net/trie/disk"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/maxminddb"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicx"
@@ -34,83 +34,79 @@ type Cache interface {
 	Close() error
 }
 
-type mmapDir struct {
-	dir string
-}
-
-func (m mmapDir) Dir() string  { return m.dir }
-func (m mmapDir) Close() error { return nil }
-
+// hostMatcher indexes the host lists of one configuration. Lists are added
+// first; Optimize then makes the index searchable, after which a disk index is
+// immutable.
 type hostMatcher struct {
 	lists *set.Set[string]
-	trie  *trie.Trie[string]
-	cache Cache
-	mu    sync.Mutex
+	index hostIndex
+	add   func(iter.Seq2[string, string]) error
+	// builder and dir are only set when the index is kept on disk.
+	builder *disk.Builder
+	dir     string
+	mu      sync.Mutex
+}
+
+// hostIndex returns slices that may be shared, so callers must not modify them.
+type hostIndex interface {
+	SearchFqdn(netapi.Address) []string
+	Close() error
 }
 
 func newHostTrie(path string, useDisk bool) *hostMatcher {
+	h := &hostMatcher{lists: set.NewSet[string]()}
 	if !useDisk {
-		return &hostMatcher{
-			lists: set.NewSet[string](),
-			trie:  trie.NewTrie[string](),
-		}
+		memory := trie.NewTrie[string]()
+		h.index, h.add = memory, memory.Batch
+		return h
 	}
 
-	path, err := os.MkdirTemp(path, "trie.*.db")
+	dir, err := os.MkdirTemp(path, "trie.*.db")
 	if err != nil {
 		// mkdirtemp will try over 10000 times
 		// if failed, it must be something wrong, so we just panic
 		panic(err)
 	}
-
-	trie := trie.NewTrie[string](trie.WithMmap(path), trie.WithMmapCIDR(path), trie.WithCodec(codec.UnsafeStringCodec{}))
-
-	return &hostMatcher{
-		lists: set.NewSet[string](),
-		trie:  trie,
-		cache: mmapDir{dir: path},
-	}
-}
-
-func (h *hostMatcher) Clear() {
-	h.lists.Clear()
-	if err := h.trie.Clear(); err != nil {
-		log.Error("clear host matcher trie failed", "err", err)
-	}
+	h.dir, h.index, h.builder = dir, new(disk.Index), disk.NewBuilder(dir)
+	h.add = h.builder.Batch
+	return h
 }
 
 func (h *hostMatcher) Close() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	err := h.trie.Close()
-	if h.cache == nil {
+	err := h.index.Close()
+	if h.dir == "" {
 		return err
 	}
-	err = errors.Join(err, h.cache.Close(), os.RemoveAll(h.cache.Dir()))
-	h.cache = nil
+	err = errors.Join(err, h.builder.Close(), os.RemoveAll(h.dir))
+	h.dir = ""
 	return err
 }
 
-func (h *hostMatcher) Optimize() error { return h.trie.Optimize() }
-
-func (h *hostMatcher) Sync() error {
-	return h.trie.Sync()
+// Optimize finishes a disk index. An in-memory index is always searchable.
+func (h *hostMatcher) Optimize() error {
+	if h.builder == nil {
+		return nil
+	}
+	index, err := h.builder.Build()
+	if err != nil {
+		return err
+	}
+	h.index = index
+	return nil
 }
 
 func (h *hostMatcher) Add(host iter.Seq[string], list string) error {
 	h.lists.Push(list)
-	return h.trie.Batch(func(yield func(string, string) bool) {
+	return h.add(func(yield func(string, string) bool) {
 		for str := range host {
 			if !yield(str, list) {
 				return
 			}
 		}
 	})
-}
-
-func (h *hostMatcher) Search(ctx context.Context, addr netapi.Address) []string {
-	return h.trie.Search(ctx, addr)
 }
 
 func (h *hostMatcher) Include(list string) bool {
@@ -142,8 +138,6 @@ type Lists struct {
 	refreshCancel  context.CancelFunc
 
 	hostTrie               *hostMatcher
-	hostTrieBuild          *hostMatcher
-	hostTrieBuildErr       error
 	hostTrieDisk           atomic.Bool
 	hostTrieRefreshTimer   *time.Timer
 	hostTrieRefreshTimerMu sync.Mutex
@@ -214,7 +208,7 @@ func NewLists(lists RouteListBook, settings RouteListSettingsBook, configPath st
 		settings:       settings,
 		proxy:          proxy,
 		downloader:     NewDownloader(filepath.Join(configPath, "rules"), proxy.Load),
-		hostTrie:       newHostTrie(configuration.DataDir.Load(), listConfig.HostIndexDisk),
+		hostTrie:       newHostTrie("", false), // empty until the first build
 	}
 	l.processTrie.Store(emptyProcessMatcher())
 	l.hostTrieDisk.Store(listConfig.HostIndexDisk)
@@ -723,7 +717,7 @@ func (s *Lists) refreshHostTrie() {
 		}
 	}
 	if err := hostTrie.Optimize(); err != nil {
-		log.Error("sync host trie failed", "err", err)
+		log.Error("build host trie failed", "err", err)
 		if closeErr := hostTrie.Close(); closeErr != nil {
 			log.Error("close failed host trie build", "err", closeErr)
 		}
@@ -747,17 +741,11 @@ func (s *Lists) HostTrie() *hostMatcher {
 }
 
 // SearchHost holds the trie read lock for the whole lookup so a concurrent
-// refresh cannot close an mmap while it is being queried.
+// refresh cannot close an mmap while it is being queried. The result may be
+// shared and must not be modified.
 func (s *Lists) SearchHost(ctx context.Context, addr netapi.Address) []string {
-	clone := func(values []string) []string {
-		result := make([]string, len(values))
-		for i, value := range values {
-			result[i] = strings.Clone(value)
-		}
-		return result
-	}
 	s.hostTrieMu.RLock()
-	matches := clone(s.hostTrie.trie.SearchFqdn(addr))
+	matches := s.hostTrie.index.SearchFqdn(addr)
 	s.hostTrieMu.RUnlock()
 	if len(matches) > 0 || !addr.IsFqdn() {
 		return matches
@@ -769,98 +757,12 @@ func (s *Lists) SearchHost(ctx context.Context, addr netapi.Address) []string {
 	s.hostTrieMu.RLock()
 	defer s.hostTrieMu.RUnlock()
 	for ip := range ips.Iter() {
-		matched := s.hostTrie.trie.SearchFqdn(netapi.ParseIPAddr(addr.Network(), ip, addr.Port()))
+		matched := s.hostTrie.index.SearchFqdn(netapi.ParseIPAddr(addr.Network(), ip, addr.Port()))
 		if len(matched) > 0 {
-			return clone(matched)
+			return matched
 		}
 	}
 	return nil
-}
-
-func (s *Lists) SetHostTrie(hostTrie *hostMatcher) {
-	s.hostTrieMu.Lock()
-	s.hostTrie = hostTrie
-	s.hostTrieMu.Unlock()
-}
-
-func (s *Lists) ResetHostTrie() {
-	s.hostListMu.Lock()
-	defer s.hostListMu.Unlock()
-	s.resetHostTrieLocked()
-}
-
-func (s *Lists) resetHostTrieLocked() {
-	s.hostTrieMu.Lock()
-	s.hostTrie.Clear()
-	s.hostTrieMu.Unlock()
-}
-
-func (s *Lists) AddNewHostList(name string) {
-	s.hostListMu.Lock()
-	defer s.hostListMu.Unlock()
-	s.addNewHostListLocked(name)
-	s.syncHostTrie()
-}
-
-func (s *Lists) addNewHostListLocked(name string) {
-	rules, iter, err := s.getIter(name)
-	if err != nil {
-		log.Warn("get list failed", "list", name, "err", err)
-		return
-	}
-
-	if rules.Type == "process" {
-		return
-	}
-
-	if s.hostTrieBuild != nil {
-		if err := s.hostTrieBuild.Add(iter, name); err != nil {
-			log.Error("add host failed", "list", name, "err", err)
-			s.hostTrieBuildErr = errors.Join(s.hostTrieBuildErr, err)
-		}
-		return
-	}
-	s.hostTrieMu.RLock()
-	defer s.hostTrieMu.RUnlock()
-	if err := s.hostTrie.Add(iter, name); err != nil {
-		log.Error("add host failed", "list", name, "err", err)
-	}
-}
-
-func (s *Lists) updateHostLists(fn func()) {
-	s.hostListMu.Lock()
-	defer s.hostListMu.Unlock()
-
-	build := newHostTrie(configuration.DataDir.Load(), s.hostTrieDisk.Load())
-	s.hostTrieBuild = build
-	s.hostTrieBuildErr = nil
-	fn()
-	buildErr := errors.Join(s.hostTrieBuildErr, build.Optimize())
-	s.hostTrieBuild = nil
-	s.hostTrieBuildErr = nil
-	if buildErr != nil {
-		log.Error("build host trie failed", "err", buildErr)
-		if err := build.Close(); err != nil {
-			log.Error("close failed host trie build", "err", err)
-		}
-		return
-	}
-
-	s.hostTrieMu.Lock()
-	old := s.hostTrie
-	s.hostTrie = build
-	s.hostTrieMu.Unlock()
-	if err := old.Close(); err != nil {
-		log.Error("close host trie failed", "err", err)
-	}
-}
-
-func (s *Lists) syncHostTrie() {
-	s.hostTrieMu.RLock()
-	defer s.hostTrieMu.RUnlock()
-	if err := s.hostTrie.Sync(); err != nil {
-		log.Error("sync host trie failed", "err", err)
-	}
 }
 
 // refreshProcessTrie rebuilds the process index from the current content of

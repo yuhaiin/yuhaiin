@@ -76,17 +76,34 @@ func (r portRanges) contains(port uint16) bool {
 	return false
 }
 
-// random returns a uniformly sampled port without materializing the set.
-func (r portRanges) random(intn func(int) int) uint16 {
+// random returns a uniformly sampled port other than exclude, without
+// materializing the set. It reports false if there is no such port. Zero is
+// never a member, so it excludes nothing.
+func (r portRanges) random(intn func(int) int, exclude uint16) (uint16, bool) {
 	n := 0
 	for _, v := range r {
 		n += int(v.End) - int(v.Start) + 1
 	}
+	excluded := r.contains(exclude)
+	if excluded {
+		n--
+	}
+	if n <= 0 {
+		return 0, false
+	}
 	i := intn(n)
 	for _, v := range r {
 		size := int(v.End) - int(v.Start) + 1
+		skip := excluded && exclude >= v.Start && exclude <= v.End
+		if skip {
+			size--
+		}
 		if i < size {
-			return uint16(int(v.Start) + i)
+			port := int(v.Start) + i
+			if skip && port >= int(exclude) {
+				port++
+			}
+			return uint16(port), true
 		}
 		i -= size
 	}

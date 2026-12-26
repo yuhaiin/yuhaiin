@@ -3,10 +3,13 @@ package hysteria2
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	node "github.com/Asutorufa/yuhaiin/pkg/contract/node"
@@ -295,32 +298,145 @@ func TestHappyEyeballsv2PreferredEndpointFirst(t *testing.T) {
 	}
 }
 
-func TestHappyEyeballsAnswersReusesPreferredPort(t *testing.T) {
-	preferred := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1500}
-	for range 20 {
-		batches, err := happyEyeballsAnswers(t.Context(), node.Hysteria2{Host: "127.0.0.1:1000-2000"}, preferred)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []*net.UDPAddr
-		for batch := range batches {
-			got = append(got, batch.addrs...)
-		}
-		if len(got) != 1 || got[0].Port != 1500 {
-			t.Fatalf("got %v, want port 1500", got)
-		}
-	}
-	// A preferred port outside the configured range is ignored.
-	batches, err := happyEyeballsAnswers(t.Context(), node.Hysteria2{Host: "127.0.0.1:3000-3001"}, preferred)
+func collectHappyEyeballsAnswers(t *testing.T, ctx context.Context, config node.Hysteria2, preferred *net.UDPAddr) []*net.UDPAddr {
+	t.Helper()
+	batches, err := happyEyeballsAnswers(ctx, config, preferred)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var got []*net.UDPAddr
 	for batch := range batches {
-		for _, addr := range batch.addrs {
-			if addr.Port != 3000 && addr.Port != 3001 {
-				t.Fatalf("port %d outside range", addr.Port)
-			}
+		got = append(got, batch.addrs...)
+	}
+	return got
+}
+
+func TestHappyEyeballsAnswersSamplesBesidesPreferredPort(t *testing.T) {
+	preferred := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1500}
+	sampled := make(map[int]struct{})
+	for range 50 {
+		got := collectHappyEyeballsAnswers(t, t.Context(), node.Hysteria2{Host: "127.0.0.1:1000-2000"}, preferred)
+		if len(got) != 2 || got[0].Port != 1500 {
+			t.Fatalf("got %v, want port 1500 and one alternative", got)
 		}
+		if port := got[1].Port; port == 1500 || port < 1000 || port > 2000 {
+			t.Fatalf("alternative port %d", port)
+		}
+		sampled[got[1].Port] = struct{}{}
+	}
+	if len(sampled) < 2 {
+		t.Fatal("alternative port never rotated")
+	}
+	// A preferred port outside the configured range is ignored.
+	got := collectHappyEyeballsAnswers(t, t.Context(), node.Hysteria2{Host: "127.0.0.1:3000-3001"}, preferred)
+	if len(got) != 1 || (got[0].Port != 3000 && got[0].Port != 3001) {
+		t.Fatalf("got %v, want one port in 3000-3001", got)
+	}
+	// A single port has no alternative.
+	got = collectHappyEyeballsAnswers(t, t.Context(), node.Hysteria2{Host: "127.0.0.1:1500"}, preferred)
+	if len(got) != 1 || got[0].Port != 1500 {
+		t.Fatalf("got %v, want only port 1500", got)
+	}
+}
+
+func TestHappyEyeballsAnswersDeduplicatesEntries(t *testing.T) {
+	ctx := netapi.WithContext(t.Context())
+	ctx.ConnOptions().Resolver().SetResolver(&addressHopTestResolver{lookup: func(context.Context, string) (*netapi.IPs, error) {
+		return &netapi.IPs{A: []net.IP{net.IPv4(192, 0, 2, 1), net.IPv4(192, 0, 2, 2)}}, nil
+	}})
+	// Only the preferred IP gets the extra candidate, and a repeated entry
+	// contributes nothing, whether it is a hostname or a literal.
+	got := collectHappyEyeballsAnswers(t, ctx, node.Hysteria2{
+		Host:         "relay.example:1000-2000",
+		HopAddresses: []string{"RELAY.example.:1000-2000", "192.0.2.3:443", "192.0.2.3:443"},
+	}, &net.UDPAddr{IP: net.IPv4(192, 0, 2, 2), Port: 1500})
+	count := make(map[string]int)
+	for _, addr := range got {
+		count[addr.IP.String()]++
+	}
+	if len(got) != 4 || count["192.0.2.1"] != 1 || count["192.0.2.2"] != 2 || count["192.0.2.3"] != 1 {
+		t.Fatalf("candidates = %v", got)
+	}
+}
+
+func TestHappyEyeballsv2WaitsBrieflyForPreferredEndpoint(t *testing.T) {
+	ipv6 := &net.UDPAddr{IP: net.ParseIP("2001:db8::1"), Port: 443}
+	preferred := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 9), Port: 443}
+	for _, tc := range []struct {
+		name    string
+		arrives bool
+		want    *net.UDPAddr
+	}{
+		{name: "answer close behind", arrives: true, want: preferred},
+		{name: "answer missing", want: ipv6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				batches := make(chan happyEyeballsBatch, 2) // never closed: a lookup is still pending
+				batches <- happyEyeballsBatch{addrs: []*net.UDPAddr{ipv6}}
+				if tc.arrives {
+					time.AfterFunc(10*time.Millisecond, func() {
+						batches <- happyEyeballsBatch{addrs: []*net.UDPAddr{preferred}}
+					})
+				}
+				start := time.Now()
+				_, addr, err := raceHappyEyeballsv2(t.Context(), batches, preferred, false, func(context.Context, *net.UDPAddr) (*happyEyeballsTestConn, error) {
+					return &happyEyeballsTestConn{}, nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if addr != tc.want {
+					t.Fatalf("first attempt = %v, want %v", addr, tc.want)
+				}
+				if elapsed := time.Since(start); elapsed > happyEyeballsResolutionDelay {
+					t.Fatalf("first attempt delayed by %v", elapsed)
+				}
+			})
+		})
+	}
+}
+
+func TestHappyEyeballsv2ReportsRelevantDNSErrors(t *testing.T) {
+	notFound := func(host string) happyEyeballsBatch {
+		return happyEyeballsBatch{host: host, err: &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}}
+	}
+	batches := make(chan happyEyeballsBatch, 5)
+	batches <- notFound("v4only.example")
+	batches <- happyEyeballsBatch{host: "v4only.example", addrs: []*net.UDPAddr{{IP: net.IPv4(192, 0, 2, 1), Port: 443}}}
+	batches <- notFound("typo.example")
+	batches <- happyEyeballsBatch{host: "slow.example", err: &net.DNSError{Err: "lookup timed out", Name: "slow.example", IsTimeout: true}}
+	batches <- happyEyeballsBatch{host: "slow.example", addrs: []*net.UDPAddr{{IP: net.IPv4(192, 0, 2, 2), Port: 443}}}
+	close(batches)
+	_, _, err := raceHappyEyeballsv2(t.Context(), batches, nil, true, func(context.Context, *net.UDPAddr) (*happyEyeballsTestConn, error) {
+		return nil, errors.New("unreachable")
+	})
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	message := err.Error()
+	if strings.Count(message, "unreachable") != 2 || !strings.Contains(message, "typo.example") || !strings.Contains(message, "lookup timed out") {
+		t.Fatalf("lost a relevant error: %v", err)
+	}
+	if strings.Contains(message, "v4only.example") {
+		t.Fatalf("reported the missing address family of a resolved host: %v", err)
+	}
+}
+
+func TestHappyEyeballsAcceptsScopedIPv6(t *testing.T) {
+	config := node.Hysteria2{Host: "[fe80::1%eth0]:443", HopAddresses: []string{"[fe80::1%eth1]:443"}, Auth: "secret"}
+	if _, err := NewClient(config, nil); err == nil {
+		t.Fatal("periodic address hopping accepted a scoped IPv6 address")
+	}
+	config.HappyEyeballs = true
+	client, err := NewClient(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	got := collectHappyEyeballsAnswers(t, t.Context(), config, nil)
+	if len(got) != 2 || got[0].Zone != "eth0" || got[1].Zone != "eth1" {
+		t.Fatalf("candidates = %v, want both zones", got)
 	}
 }
 
@@ -331,9 +447,26 @@ func TestPortRangesRandomAndContains(t *testing.T) {
 	}
 	want := ranges.Ports()
 	for i := range want {
-		if got := ranges.random(func(int) int { return i }); got != want[i] {
+		if got, ok := ranges.random(func(int) int { return i }, 0); !ok || got != want[i] {
 			t.Fatalf("random index %d = %d, want %d", i, got, want[i])
 		}
+	}
+	for _, exclude := range want {
+		remaining := slices.DeleteFunc(slices.Clone(want), func(p uint16) bool { return p == exclude })
+		for i := range remaining {
+			got, ok := ranges.random(func(n int) int {
+				if n != len(remaining) {
+					t.Fatalf("sampled from %d ports, want %d", n, len(remaining))
+				}
+				return i
+			}, exclude)
+			if !ok || got != remaining[i] {
+				t.Fatalf("random index %d without %d = %d, want %d", i, exclude, got, remaining[i])
+			}
+		}
+	}
+	if got, ok := (portRanges{{Start: 65535, End: 65535}}).random(rand.IntN, 65535); ok {
+		t.Fatalf("random returned excluded port %d", got)
 	}
 	for _, p := range want {
 		if !ranges.contains(p) {
@@ -347,17 +480,25 @@ func TestPortRangesRandomAndContains(t *testing.T) {
 	}
 }
 
+type hysteria2TestParent struct {
+	netapi.Proxy
+	packetConn func(context.Context, netapi.Address) (net.PacketConn, error)
+}
+
+func (*hysteria2TestParent) Close() error { return nil }
+func (p *hysteria2TestParent) PacketConn(ctx context.Context, addr netapi.Address) (net.PacketConn, error) {
+	return p.packetConn(ctx, addr)
+}
+
 func TestHysteria2HappyEyeballsKeepsPreferredAfterFailure(t *testing.T) {
-	blackhole, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blackhole.Close()
+	unreachable := errors.New("network is unreachable")
 	proxy, err := NewClient(node.Hysteria2{
-		Host: blackhole.LocalAddr().String(),
+		Host: "192.0.2.2:443",
 		Auth: "secret",
 		TLS:  node.TLS{InsecureSkipVerify: true},
-	}, nil)
+	}, &hysteria2TestParent{packetConn: func(context.Context, netapi.Address) (net.PacketConn, error) {
+		return nil, unreachable
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,12 +506,91 @@ func TestHysteria2HappyEyeballsKeepsPreferredAfterFailure(t *testing.T) {
 	client := proxy.(*Client)
 	previous := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 443}
 	client.preferred = previous
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	if _, err := client.getSession(ctx); err == nil {
-		t.Fatal("expected connection failure")
+	if _, err := client.getSession(t.Context()); !errors.Is(err, unreachable) {
+		t.Fatalf("getSession = %v, want %v", err, unreachable)
 	}
 	if client.preferred != previous {
 		t.Fatalf("preferred endpoint reset to %v after failure", client.preferred)
+	}
+}
+
+// The caller that happens to start the shared setup may be the first to leave.
+func TestHysteria2SessionSetupSurvivesCallerCancellation(t *testing.T) {
+	host, ca, _, _ := newTestServer(t, "")
+	dialing, release := make(chan struct{}), make(chan struct{})
+	var dials atomic.Int32
+	proxy, err := NewClient(node.Hysteria2{
+		Host: host,
+		Auth: "secret",
+		TLS:  node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}},
+	}, &hysteria2TestParent{packetConn: func(ctx context.Context, _ netapi.Address) (net.PacketConn, error) {
+		if dials.Add(1) == 1 {
+			close(dialing)
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return net.ListenPacket("udp4", "127.0.0.1:0")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	client := proxy.(*Client)
+
+	firstCtx, cancelFirst := context.WithCancel(t.Context())
+	defer cancelFirst()
+	first := make(chan error, 1)
+	go func() {
+		_, err := client.getSession(firstCtx)
+		first <- err
+	}()
+	<-dialing
+	second := make(chan error, 1)
+	go func() {
+		_, err := client.getSession(t.Context())
+		second <- err
+	}()
+	cancelFirst()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled caller = %v", err)
+	}
+	close(release)
+	if err := <-second; err != nil {
+		t.Fatalf("remaining caller = %v", err)
+	}
+	if dials.Load() != 1 {
+		t.Fatalf("dials = %d, want one shared setup", dials.Load())
+	}
+}
+
+func TestHysteria2CloseInterruptsSessionSetup(t *testing.T) {
+	dialing := make(chan struct{})
+	proxy, err := NewClient(node.Hysteria2{Host: "192.0.2.1:443", Auth: "secret"},
+		&hysteria2TestParent{packetConn: func(ctx context.Context, _ netapi.Address) (net.PacketConn, error) {
+			close(dialing)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := proxy.(*Client)
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := client.getSession(t.Context())
+		waiting <- err
+	}()
+	<-dialing
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waiting; !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("waiting caller = %v, want %v", err, net.ErrClosed)
+	}
+	if _, err := client.getSession(t.Context()); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("getSession after Close = %v, want %v", err, net.ErrClosed)
 	}
 }

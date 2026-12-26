@@ -256,9 +256,6 @@ func (s *Lists) prepareRuleData(ctx context.Context, rules []contractroute.Route
 	if err := prepared.host.Optimize(); err != nil {
 		return nil, err
 	}
-	if err := prepared.host.Sync(); err != nil {
-		return nil, err
-	}
 	success = true
 	return prepared, nil
 }
