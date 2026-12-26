@@ -32,7 +32,9 @@ func validateHopAddresses(config node.Hysteria2) error {
 		if addr.Hostname() == "" {
 			return errors.New("hysteria2 hopping address has an empty host")
 		}
-		if len(config.HopAddresses) != 0 {
+		// Happy Eyeballs gives each candidate its own ordinary UDP socket, so
+		// only periodic hopping is unable to carry an IPv6 zone.
+		if len(config.HopAddresses) != 0 && !config.HappyEyeballs {
 			if ip, ok := addr.(netapi.IPAddress); ok && ip.AddrPort().Addr().Zone() != "" {
 				return errors.New("hysteria2 address hopping does not support scoped IPv6 addresses")
 			}

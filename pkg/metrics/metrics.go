@@ -82,6 +82,8 @@ type Metrics interface {
 	AddListenerTransportRequest()
 	AddHappyEyeballsv2DialRequest()
 	AddHappyEyeballsIPsAttempted(int)
+	AddHysteria2HappyEyeballsDialRequest()
+	AddHysteria2HappyEyeballsIPsAttempted(int)
 	AddDnsQueryDuration(string, time.Duration)
 	AddDnsQuery(string)
 	AddDnsQueryError(string)
@@ -132,6 +134,8 @@ func (m *EmptyMetrics) AddDnsQueryDuration(string, time.Duration) {}
 func (m *EmptyMetrics) AddDnsQueryError(string)                   {}
 func (m *EmptyMetrics) AddDnsQuery(string)                        {}
 func (m *EmptyMetrics) AddHappyEyeballsIPsAttempted(int)          {}
+func (m *EmptyMetrics) AddHysteria2HappyEyeballsDialRequest()     {}
+func (m *EmptyMetrics) AddHysteria2HappyEyeballsIPsAttempted(int) {}
 func (m *EmptyMetrics) AddFakeIPCacheHit()                        {}
 func (m *EmptyMetrics) AddFakeIPCacheMiss()                       {}
 func (m *EmptyMetrics) AddTrieMatchDuration(time.Duration)        {}
@@ -166,6 +170,11 @@ type Prometheus struct {
 	TotalListenerTransportRequest   prometheus.Counter
 	TotalHappyEyeballsv2DialRequest prometheus.Counter
 	HappyEyeballsv2IPsAttempted     prometheus.Histogram
+
+	// QUIC attempts are counted apart from the TCP dialer's: each one is a full
+	// authenticated handshake and a race happens once per session, not per flow.
+	TotalHysteria2HappyEyeballsDialRequest prometheus.Counter
+	Hysteria2HappyEyeballsIPsAttempted     prometheus.Histogram
 
 	TotalConnection      prometheus.Counter
 	TotalGeoCountry      *prometheus.CounterVec
@@ -279,6 +288,17 @@ func newPrometheus(registerer prometheus.Registerer) *Prometheus {
 		HappyEyeballsv2IPsAttempted: factory.NewHistogram(prometheus.HistogramOpts{
 			Name:        "yuhaiin_happy_eyeballsv2_ip_attempts",
 			Help:        "The number of happy eyeballv2 ip attempts for each dial request",
+			ConstLabels: labels,
+			Buckets:     []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 18, 20},
+		}),
+		TotalHysteria2HappyEyeballsDialRequest: factory.NewCounter(prometheus.CounterOpts{
+			Name:        "yuhaiin_hysteria2_happy_eyeballs_dial_request_total",
+			Help:        "The total number of hysteria2 happy eyeballs connection attempts",
+			ConstLabels: labels,
+		}),
+		Hysteria2HappyEyeballsIPsAttempted: factory.NewHistogram(prometheus.HistogramOpts{
+			Name:        "yuhaiin_hysteria2_happy_eyeballs_ip_attempts",
+			Help:        "The number of endpoints attempted for each hysteria2 session setup",
 			ConstLabels: labels,
 			Buckets:     []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 18, 20},
 		}),
@@ -503,6 +523,14 @@ func (p *Prometheus) AddDnsQueryError(name string) {
 
 func (p *Prometheus) AddHappyEyeballsIPsAttempted(count int) {
 	p.HappyEyeballsv2IPsAttempted.Observe(float64(count))
+}
+
+func (p *Prometheus) AddHysteria2HappyEyeballsDialRequest() {
+	p.TotalHysteria2HappyEyeballsDialRequest.Inc()
+}
+
+func (p *Prometheus) AddHysteria2HappyEyeballsIPsAttempted(count int) {
+	p.Hysteria2HappyEyeballsIPsAttempted.Observe(float64(count))
 }
 
 func (p *Prometheus) AddFakeIPCacheHit() {

@@ -86,7 +86,10 @@ preference), connection attempts are staggered by 250 ms, and a failed attempt
 allows the next address to start immediately. No more than three QUIC
 handshakes run at once. The first authenticated connection wins. Failed or
 late successful attempts close their sockets, transports, and QUIC sessions.
-The last successful endpoint is preferred when a new session is necessary.
+The last successful endpoint is preferred when a new session is necessary; the
+client waits up to the same 50 ms for its DNS answer before trying another one.
+Concurrent requests share one session setup, and it continues when the request
+that started it is canceled.
 Existing streams are not replayed after a disconnected QUIC session.
 
 To use a **list of addresses as failover candidates rather than periodic
@@ -104,9 +107,10 @@ hopping**, enable `happy_eyeballs` explicitly:
 The `host` entry is included in the race and each hostname contributes all
 its resolved IP addresses. A failed DNS lookup for one candidate does not
 prevent other valid candidates from being used. When a port list/range is
-configured, one port per address entry is sampled for each race (the last
-successful port is reused while it remains in the set), to avoid launching
-thousands of simultaneous handshakes. To fail over
+configured, one port per resolved IP is sampled for each race, to avoid launching
+thousands of simultaneous handshakes. The last successful endpoint is tried
+first in addition to that sample, so a port that has since been blocked does not
+prevent others in the range from being used. To fail over
 between distinct port numbers on one IP, configure separate entries with
 single ports. Unlike periodic hopping, a winning path stays fixed until its
 QUIC session disconnects. All targets must speak compatible Hysteria 2 and
@@ -124,7 +128,8 @@ The client accepts the [official list/range syntax](https://v2.hysteria.network/
 `server.example.com:443,20000-20020` or `[2001:db8::1]:20000-20020`. It changes
 both the destination port and local UDP socket while retaining the same QUIC
 connection, TCP streams and UDP sessions. This is periodic hopping, not parallel
-transmission over multiple paths. Scoped IPv6 addresses are unsupported for hopping.
+transmission over multiple paths. Scoped IPv6 addresses are unsupported for hopping,
+but can be used as `happy_eyeballs` candidates.
 
 Client intervals are in seconds:
 

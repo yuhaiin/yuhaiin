@@ -8,11 +8,14 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	node "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
@@ -25,76 +28,104 @@ const (
 )
 
 type happyEyeballsBatch struct {
+	host  string // empty for literal addresses
 	addrs []*net.UDPAddr
 	err   error
+}
+
+// happyEyeballsPorts collects the distinct port sets configured for one host.
+// A single port is a one-element range.
+type happyEyeballsPorts []portRanges
+
+func (p *happyEyeballsPorts) add(ports portRanges) {
+	if !slices.ContainsFunc(*p, func(have portRanges) bool { return slices.Equal(have, ports) }) {
+		*p = append(*p, ports)
+	}
+}
+
+// candidates returns the endpoints to try on one IP: one randomly sampled port
+// per port set. If the previously successful endpoint is on this IP and still
+// configured it is included as well, so that a port which has since been
+// blocked cannot keep the rest of its range from being tried.
+func (p happyEyeballsPorts) candidates(ip net.IP, zone string, preferred *net.UDPAddr) []*net.UDPAddr {
+	var known uint16
+	if preferred != nil && preferred.Port > 0 && preferred.Port <= 65535 &&
+		happyEyeballsKey(&net.UDPAddr{IP: ip, Zone: zone, Port: preferred.Port}) == happyEyeballsKey(preferred) {
+		known = uint16(preferred.Port)
+	}
+	addrs := make([]*net.UDPAddr, 0, len(p)+1)
+	for _, ports := range p {
+		if known != 0 && ports.contains(known) {
+			addrs = append(addrs, &net.UDPAddr{IP: ip, Zone: zone, Port: int(known)})
+		}
+		if port, ok := ports.random(rand.IntN, known); ok {
+			addrs = append(addrs, &net.UDPAddr{IP: ip, Zone: zone, Port: int(port)})
+		}
+	}
+	return addrs
 }
 
 // happyEyeballsAnswers starts independent A and AAAA queries immediately.
 // Responses are streamed to the connection racer as they arrive. Unlike a
 // snapshot resolver, a slow or broken address family cannot hold up the other.
 //
-// For entries with a port list/range, one port is sampled per race. When the
-// previously successful endpoint's port belongs to that set it is reused, so
-// the racer can recognise and prioritise that endpoint again.
+// For entries with a port list/range, one port per IP is sampled per race, in
+// addition to the previously successful endpoint.
 func happyEyeballsAnswers(ctx context.Context, config node.Hysteria2, preferred *net.UDPAddr) (<-chan happyEyeballsBatch, error) {
-	type dnsEntry struct {
-		name  string
-		ports []uint16
+	type hostEntry struct {
+		name    string
+		literal *net.UDPAddr // nil for a hostname
+		ports   happyEyeballsPorts
 	}
-	hosts := make(map[string]*dnsEntry)
-	var hostOrder []string
-	var literals []*net.UDPAddr
+	hosts := make(map[string]*hostEntry)
+	var order []*hostEntry
 	for _, value := range append([]string{config.Host}, config.HopAddresses...) {
 		addr, ports, err := parseServerAddress(value)
 		if err != nil {
 			return nil, fmt.Errorf("hysteria2 address %q: %w", value, err)
 		}
-		port := addr.Port()
-		if port == 0 {
-			port = 443
-		}
-		// One port per entry per connection race; port-range hopping remains
-		// available through the separate periodic hopping mode.
-		if ports != nil {
-			if preferred != nil && preferred.Port > 0 && preferred.Port <= 65535 && ports.contains(uint16(preferred.Port)) {
-				port = uint16(preferred.Port)
-			} else {
-				port = ports.random(rand.IntN)
+		// Port-range hopping within a session remains available through the
+		// separate periodic hopping mode.
+		if ports == nil {
+			port := addr.Port()
+			if port == 0 {
+				port = 443
 			}
+			ports = portRanges{{Start: port, End: port}}
 		}
-		if _, ok := addr.(netapi.IPAddress); ok {
-			remote, err := resolveHopAddress(ctx, addr)
-			if err != nil {
-				return nil, err
-			}
-			remote.Port = int(port)
-			literals = append(literals, remote)
-			continue
-		}
+		var literal *net.UDPAddr
 		name := strings.ToLower(strings.TrimSuffix(addr.Hostname(), "."))
+		if ip, ok := addr.(netapi.IPAddress); ok {
+			literal = net.UDPAddrFromAddrPort(ip.AddrPort())
+			name = happyEyeballsKey(literal).Addr().String()
+		}
 		entry := hosts[name]
 		if entry == nil {
-			entry = &dnsEntry{name: addr.Hostname()}
+			entry = &hostEntry{name: addr.Hostname(), literal: literal}
 			hosts[name] = entry
-			hostOrder = append(hostOrder, name)
+			order = append(order, entry)
 		}
-		entry.ports = append(entry.ports, port)
+		entry.ports.add(ports)
 	}
 
 	resolver := netapi.GetContext(ctx).ConnOptions().Resolver().Resolver()
 	if resolver == nil {
 		resolver = netapi.Bootstrap()
 	}
-	batches := make(chan happyEyeballsBatch, len(hostOrder)*2+1)
+	batches := make(chan happyEyeballsBatch, len(order)*2+1)
 	var wg sync.WaitGroup
-	for _, hostname := range hostOrder {
-		entry := hosts[hostname]
+	var literals []*net.UDPAddr
+	for _, entry := range order {
+		if entry.literal != nil {
+			literals = append(literals, entry.ports.candidates(entry.literal.IP, entry.literal.Zone, preferred)...)
+			continue
+		}
 		for _, mode := range []netapi.ResolverMode{netapi.ResolverModePreferIPv6, netapi.ResolverModePreferIPv4} {
 			wg.Go(func() {
 				ips, err := resolver.LookupIP(ctx, entry.name, func(opt *netapi.LookupIPOption) {
 					opt.Mode = mode
 				})
-				batch := happyEyeballsBatch{err: err}
+				batch := happyEyeballsBatch{host: entry.name, err: err}
 				if err == nil && ips != nil {
 					var values []net.IP
 					if mode == netapi.ResolverModePreferIPv4 {
@@ -103,9 +134,7 @@ func happyEyeballsAnswers(ctx context.Context, config node.Hysteria2, preferred 
 						values = ips.AAAA
 					}
 					for _, ip := range values {
-						for _, port := range entry.ports {
-							batch.addrs = append(batch.addrs, &net.UDPAddr{IP: ip, Port: int(port)})
-						}
+						batch.addrs = append(batch.addrs, entry.ports.candidates(ip, "", preferred)...)
 					}
 				}
 				select {
@@ -130,6 +159,39 @@ func happyEyeballsAnswers(ctx context.Context, config node.Hysteria2, preferred 
 func happyEyeballsKey(addr *net.UDPAddr) netip.AddrPort {
 	ap := addr.AddrPort()
 	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+}
+
+// happyEyeballsErrors keeps DNS and connection failures apart. A single-stack
+// hostname always answers "no such host" for its missing address family, which
+// is only worth reporting when that hostname did not resolve at all.
+type happyEyeballsErrors struct {
+	dial     error
+	dns      []happyEyeballsBatch
+	resolved map[string]bool
+}
+
+func (e *happyEyeballsErrors) addBatch(batch happyEyeballsBatch) {
+	if len(batch.addrs) != 0 {
+		if e.resolved == nil {
+			e.resolved = make(map[string]bool)
+		}
+		e.resolved[batch.host] = true
+	}
+	if batch.err != nil {
+		e.dns = append(e.dns, batch)
+	}
+}
+
+func (e *happyEyeballsErrors) join() error {
+	err := e.dial
+	for _, batch := range e.dns {
+		dnsErr, ok := errors.AsType[*net.DNSError](batch.err)
+		if ok && dnsErr.IsNotFound && e.resolved[batch.host] {
+			continue
+		}
+		err = errors.Join(err, fmt.Errorf("resolve %s: %w", batch.host, batch.err))
+	}
+	return err
 }
 
 type happyEyeballsResult[T io.Closer] struct {
@@ -164,8 +226,9 @@ func raceHappyEyeballsv2[T io.Closer](
 	seen := make(map[netip.AddrPort]struct{})
 	results := make(chan happyEyeballsResult[T])
 	source := batches
-	var errAll error
-	var active int
+	var errs happyEyeballsErrors
+	var active, attempts int
+	defer func() { metrics.Counter.AddHysteria2HappyEyeballsIPsAttempted(attempts) }()
 	var lastFamily = -1
 	var launched bool
 	var lastStart time.Time
@@ -210,6 +273,8 @@ func raceHappyEyeballsv2[T io.Closer](
 	}
 	start := func(addr *net.UDPAddr) {
 		active++
+		attempts++
+		metrics.Counter.AddHysteria2HappyEyeballsDialRequest()
 		launched = true
 		lastStart = time.Now()
 		go func() {
@@ -232,7 +297,10 @@ func raceHappyEyeballsv2[T io.Closer](
 		if active < happyEyeballsMaxParallel && pending() != 0 {
 			now := time.Now()
 			wait := time.Duration(0)
-			if !launched && preferredReady == nil && len(first) == 0 && len(second) != 0 && source != nil {
+			// Before the first attempt, briefly wait for the answer that should
+			// lead: the previously successful endpoint if there is one,
+			// otherwise the preferred address family.
+			if !launched && preferredReady == nil && (preferred != nil || len(first) == 0) && source != nil {
 				if graceUntil.IsZero() {
 					graceUntil = now.Add(happyEyeballsResolutionDelay)
 				}
@@ -251,15 +319,16 @@ func raceHappyEyeballsv2[T io.Closer](
 			}
 		}
 		if source == nil && active == 0 && pending() == 0 {
-			if errAll == nil {
-				errAll = errors.New("no usable DNS addresses")
+			err := errs.join()
+			if err == nil {
+				err = errors.New("no usable DNS addresses")
 			}
-			return zero, nil, fmt.Errorf("hysteria2 happy eyeballs: all addresses failed: %w", errAll)
+			return zero, nil, fmt.Errorf("hysteria2 happy eyeballs: all addresses failed: %w", err)
 		}
 
 		select {
 		case <-ctx.Done():
-			return zero, nil, errors.Join(errAll, ctx.Err())
+			return zero, nil, errors.Join(errs.join(), ctx.Err())
 		case <-wake:
 			// Re-evaluate pending attempts and timers.
 		case batch, ok := <-source:
@@ -267,7 +336,7 @@ func raceHappyEyeballsv2[T io.Closer](
 				source = nil
 				continue
 			}
-			errAll = errors.Join(errAll, batch.err)
+			errs.addBatch(batch)
 			for _, addr := range batch.addrs {
 				key := happyEyeballsKey(addr)
 				if _, ok := seen[key]; ok {
@@ -292,7 +361,8 @@ func raceHappyEyeballsv2[T io.Closer](
 				}
 				return result.conn, result.remote, nil
 			}
-			errAll = errors.Join(errAll, fmt.Errorf("%s: %w", result.remote, result.err))
+			log.Debug("hysteria2 happy eyeballs attempt failed", "remote", result.remote, "err", result.err)
+			errs.dial = errors.Join(errs.dial, fmt.Errorf("%s: %w", result.remote, result.err))
 			accelerate = true
 		}
 	}
