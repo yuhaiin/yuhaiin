@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"codeberg.org/miekg/dns"
-	"codeberg.org/miekg/dns/rdata"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
@@ -18,7 +17,7 @@ func TestCacheTTL(t *testing.T) {
 		return &dns.A{Hdr: dns.Header{Name: "a.example.", Class: dns.ClassINET, TTL: ttl}, Addr: netip.MustParseAddr("192.0.2.1")}
 	}
 	soa := func(ttl, minimum uint32) []dns.RR {
-		return []dns.RR{&dns.SOA{Hdr: dns.Header{Name: "example.", Class: dns.ClassINET, TTL: ttl}, SOA: rdata.SOA{Minttl: minimum}}}
+		return []dns.RR{&dns.SOA{Hdr: dns.Header{Name: "example.", Class: dns.ClassINET, TTL: ttl}, Minttl: minimum}}
 	}
 	for name, tt := range map[string]struct {
 		msg  *dns.Msg
