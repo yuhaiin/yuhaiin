@@ -18,6 +18,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/management/mcpserver"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 )
 
 // Middleware installs local users, setup, password sessions and token RBAC.
@@ -79,6 +80,7 @@ func OpenRuntimeWithOptions(ctx context.Context, directory string, options Runti
 	if err != nil {
 		return nil, err
 	}
+	secret.SetReferenceKey(passwords.key)
 	code, err := store.startInitialization(ctx, options.InitializationCode)
 	if err != nil {
 		return nil, err

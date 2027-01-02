@@ -14,7 +14,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
-	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
@@ -86,9 +85,6 @@ func (s *Store) CreateLANLinkInvitation(ctx context.Context, request contract.LA
 	id := request.ID
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	if c, managed := secret.FromContext(ctx); managed && (!c.Reveal || !c.Manage) {
-		return contract.LANLinkInvitationResponse{}, secret.ErrManage
-	}
 	config, gateway, err := s.lanLinkConfig(ctx, id)
 	if err != nil {
 		return contract.LANLinkInvitationResponse{}, err
@@ -214,7 +210,8 @@ func (s *Store) LANLinkNetworks(context.Context) contract.LANLinkNetworks {
 }
 
 func (s *Store) saveLANLinkConfig(ctx context.Context, config contract.Inbound) error {
-	if err := s.store.Save(secret.WithResolvedConfiguration(ctx), config, time.Now().Unix()); err != nil {
+	// configMu is held since config was read, so nothing else changed it.
+	if _, err := s.store.Update(ctx, config.ID, 0, func(contract.Inbound) (contract.Inbound, error) { return config, nil }); err != nil {
 		return err
 	}
 	return s.runtime.Save(config)

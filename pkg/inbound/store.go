@@ -11,7 +11,6 @@ import (
 	"os"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
@@ -62,8 +61,10 @@ func (s *Store) migrateLegacyTun(ctx context.Context, items []contract.Inbound) 
 		if !slices.Contains(cleared, item.ID) {
 			continue
 		}
-		next := sysnet.ClearLegacyRouting(item)
-		if err := s.store.Save(secret.WithResolvedConfiguration(ctx), next, time.Now().Unix()); err != nil {
+		next, err := s.store.Update(ctx, item.ID, 0, func(previous contract.Inbound) (contract.Inbound, error) {
+			return sysnet.ClearLegacyRouting(previous), nil
+		})
+		if err != nil {
 			log.Error("clear migrated TUN routing failed", "inbound", item.ID, "err", err)
 			continue
 		}
@@ -137,35 +138,33 @@ func (s *Store) Get(ctx context.Context, id string) (contract.Inbound, error) {
 func (s *Store) Save(ctx context.Context, inbound contract.Inbound, updatedAt int64) error {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	previous, err := s.store.Get(ctx, inbound.ID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
-	if inbound.Protocol.LANLink != nil {
-		// Clients and generated values belong to the gateway. An editor opened
-		// earlier must not restore revoked clients or replace secrets.
-		next := *inbound.Protocol.LANLink
-		next.Clients, next.Subnet, next.PrivateKey = nil, "", ""
-		if existing := previous.Protocol.LANLink; existing != nil {
-			next.Clients, next.Subnet, next.PrivateKey = existing.Clients, existing.Subnet, existing.PrivateKey
-			ctx = secret.WithResolvedConfiguration(ctx)
+	saved, err := s.store.Update(ctx, inbound.ID, updatedAt, func(previous contract.Inbound) (contract.Inbound, error) {
+		next := inbound
+		if inbound.Protocol.LANLink != nil {
+			// Clients and generated values belong to the gateway. An editor opened
+			// earlier must not restore revoked clients or replace secrets.
+			link := *inbound.Protocol.LANLink
+			link.Clients, link.Subnet, link.PrivateKey = nil, "", ""
+			if previous.Protocol.LANLink != nil {
+				kept, err := secret.Retain(ctx, previous)
+				if err != nil {
+					return next, err
+				}
+				existing := kept.Protocol.LANLink
+				link.Clients, link.Subnet, link.PrivateKey = existing.Clients, existing.Subnet, existing.PrivateKey
+			}
+			next.Protocol.LANLink = &link
 		}
-		inbound.Protocol.LANLink = &next
-	}
-	inbound, err = secret.Merge(ctx, inbound, previous)
-	if err != nil {
-		return err
-	}
-	if err := fillGeneratedFields(&inbound); err != nil {
-		return err
-	}
-	if updatedAt == 0 {
-		updatedAt = time.Now().Unix()
-	}
-	if err := s.store.Save(secret.WithResolvedConfiguration(ctx), inbound, updatedAt); err != nil {
-		return err
-	}
-	saved, err := s.store.Get(ctx, inbound.ID)
+		next, err := secret.Merge(ctx, next, previous)
+		if err != nil {
+			return next, err
+		}
+		generated, err := fillGeneratedFields(&next)
+		if err != nil || !generated {
+			return next, err
+		}
+		return next, secret.AuthorizeChange(ctx, "inbound:"+next.ID)
+	})
 	if err != nil {
 		return err
 	}
@@ -207,35 +206,39 @@ func (s *Store) applySettings(settings store.InboundSettings) {
 	s.runtime.SetSniff(settings.Sniff)
 }
 
-func fillGeneratedFields(inbound *contract.Inbound) error {
-	if inbound.Protocol.LANLink != nil {
-		return inbound.Protocol.LANLink.FillDefaults()
+// fillGeneratedFields completes what the gateway derives or generates itself. It
+// reports whether it created a secret.
+func fillGeneratedFields(inbound *contract.Inbound) (generated bool, err error) {
+	if link := inbound.Protocol.LANLink; link != nil {
+		generated = link.PrivateKey == ""
+		return generated, link.FillDefaults()
 	}
 	if inbound.Protocol.Type == contract.ProtocolSSH && inbound.Protocol.SSH != nil {
+		generated = inbound.Protocol.SSH.HostKey == ""
 		if err := fillSSHHostKey(inbound.Protocol.SSH); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for i := range inbound.Transports {
 		transport := &inbound.Transports[i]
-		switch transport.Type {
-		case contract.TransportTLSAuto:
-			if transport.TLSAuto == nil {
-				continue
+		switch {
+		case transport.Type == contract.TransportTLSAuto && transport.TLSAuto != nil:
+			// The fields are read before the call that may fill them.
+			ech := transport.TLSAuto.ECH
+			if len(transport.TLSAuto.CAKeyBase64) == 0 || ech != nil && ech.Enabled && len(ech.PrivateKeyBase64) == 0 {
+				generated = true
 			}
 			if err := fillTLSAuto(transport.TLSAuto); err != nil {
-				return err
+				return false, err
 			}
-		case contract.TransportReality:
-			if transport.Reality == nil {
-				continue
-			}
+		case transport.Type == contract.TransportReality && transport.Reality != nil:
+			generated = generated || transport.Reality.PrivateKey == ""
 			if err := fillReality(transport.Reality); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
-	return nil
+	return generated, nil
 }
 
 // fillReality generates the keys of a new inbound. A saved inbound keeps its

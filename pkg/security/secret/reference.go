@@ -10,24 +10,48 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // References contain an opaque keyed revision and a signed source path.
 // The revision is not a public hash of a password or private configuration.
 // They bind opaque preservation to one resource and permit authorized reordering
 // without accidentally attaching another protocol layer's password/private key.
-// Restarting the process deliberately invalidates outstanding editor references.
-var referenceKey = func() [32]byte { var key [32]byte; _, _ = rand.Read(key[:]); return key }()
+var referenceKey atomic.Pointer[[32]byte]
+
+func init() {
+	var key [32]byte
+	_, _ = rand.Read(key[:])
+	referenceKey.Store(&key)
+}
+
+// SetReferenceKey installs a key derived from a persistent secret, so forms
+// loaded before a restart can still be saved. Without it references are valid
+// only within this process.
+func SetReferenceKey(secret []byte) {
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte("yuhaiin secret reference key v1"))
+	referenceKey.Store((*[32]byte)(mac.Sum(nil)))
+}
+
+func sign(domain string, data []byte) []byte {
+	mac := hmac.New(sha256.New, referenceKey.Load()[:])
+	_, _ = mac.Write([]byte(domain + "\x00"))
+	_, _ = mac.Write(data)
+	return mac.Sum(nil)
+}
 
 type reference struct {
 	Resource string   `json:"r"`
 	Snapshot string   `json:"s"`
 	Path     []string `json:"p"`
 }
+
+// resourceReference is the resource that references are bound to: the one being
+// redacted, or the stored one being merged.
 type resourceReference struct {
 	resource, snapshot string
-	previous           reflect.Value
-	source             reflect.Value
+	value              reflect.Value
 }
 type resourceIdentity interface{ SecretResourceID() string }
 
@@ -44,46 +68,46 @@ func stableResource(value reflect.Value) (string, bool) {
 	return "", false
 }
 
-func enterResource(next, old reflect.Value, c Capabilities) (Capabilities, error) {
-	if !c.bindReferences && !c.resolveReferences || next.Kind() != reflect.Struct {
-		return c, nil
-	}
-	id, boundary := stableResource(next)
-	if c.resource != nil && !boundary {
-		return c, nil
-	}
-	current := old
-	c.resource = &resourceReference{resource: next.Type().PkgPath() + "/" + next.Type().String() + ":" + id, previous: old, source: current}
-	c.path = nil
-	return c, nil
+// position is where a traversal stands within the innermost resource.
+type position struct {
+	resource *resourceReference
+	path     []string
 }
 
-func childPath(c Capabilities, part string) Capabilities {
-	if c.bindReferences || c.resolveReferences {
-		// The full slice expression makes append copy once into a fresh array, so
-		// sibling fields never share a backing array (Clone+append copied twice).
-		c.path = append(c.path[:len(c.path):len(c.path)], part)
+// enter starts a new resource at value, unless value belongs to the current one.
+// stored is the version of it that references are bound to.
+func (p position) enter(value, stored reflect.Value) position {
+	if value.Kind() != reflect.Struct {
+		return p
 	}
-	return c
+	id, boundary := stableResource(value)
+	if p.resource != nil && !boundary {
+		return p
+	}
+	return position{resource: &resourceReference{resource: value.Type().PkgPath() + "/" + value.Type().String() + ":" + id, value: stored}}
 }
 
-func signedMarker(c Capabilities) (string, error) {
-	if c.resource == nil {
+func (p position) child(part string) position {
+	// The full slice expression makes append copy once into a fresh array, so
+	// sibling fields never share a backing array (Clone+append copied twice).
+	p.path = append(p.path[:len(p.path):len(p.path)], part)
+	return p
+}
+
+func signedMarker(p position) (string, error) {
+	if p.resource == nil {
 		return "", ErrSchema
 	}
-	snapshot, err := referenceSnapshot(c.resource)
+	snapshot, err := p.resource.revision()
 	if err != nil {
 		return "", err
 	}
-	encoded, err := json.Marshal(reference{Resource: c.resource.resource, Snapshot: snapshot, Path: c.path})
+	encoded, err := json.Marshal(reference{Resource: p.resource.resource, Snapshot: snapshot, Path: p.path})
 	if err != nil {
 		return "", err
 	}
 	payload := base64.RawURLEncoding.EncodeToString(encoded)
-	mac := hmac.New(sha256.New, referenceKey[:])
-	_, _ = mac.Write([]byte("secret-reference\x00"))
-	_, _ = mac.Write([]byte(payload))
-	return Preserved + "." + payload + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+	return Preserved + "." + payload + "." + base64.RawURLEncoding.EncodeToString(sign("secret-reference", []byte(payload))), nil
 }
 
 func markerText(value reflect.Value) (string, bool) {
@@ -107,15 +131,17 @@ func markerText(value reflect.Value) (string, bool) {
 	return text, text == Preserved || strings.HasPrefix(text, Preserved+".")
 }
 
-func resolveMarker(next, old reflect.Value, c Capabilities) (reflect.Value, error) {
+func isMarker(value reflect.Value) bool { _, ok := markerText(value); return ok }
+
+func (m merger) resolve(next, old reflect.Value) (reflect.Value, error) {
 	text, _ := markerText(next)
 	if text == Preserved {
-		if old.IsZero() || (old.Kind() == reflect.Slice || old.Kind() == reflect.Map) && old.Len() == 0 {
+		if emptySecret(old) {
 			return reflect.Value{}, ErrPreserved
 		}
-		return walk(old, reflect.Value{}, false, Capabilities{Manage: true, Execute: true})
+		return clone(old), nil
 	}
-	if len(text) > 16384 || c.resource == nil {
+	if len(text) > 16384 || m.at.resource == nil {
 		return reflect.Value{}, ErrPreserved
 	}
 	payload, signature, ok := strings.CutLast(strings.TrimPrefix(text, Preserved+"."), ".")
@@ -126,10 +152,7 @@ func resolveMarker(next, old reflect.Value, c Capabilities) (reflect.Value, erro
 	if err != nil {
 		return reflect.Value{}, ErrPreserved
 	}
-	mac := hmac.New(sha256.New, referenceKey[:])
-	_, _ = mac.Write([]byte("secret-reference\x00"))
-	_, _ = mac.Write([]byte(payload))
-	if !hmac.Equal(provided, mac.Sum(nil)) {
+	if !hmac.Equal(provided, sign("secret-reference", []byte(payload))) {
 		return reflect.Value{}, ErrPreserved
 	}
 	encoded, err := base64.RawURLEncoding.DecodeString(payload)
@@ -137,14 +160,14 @@ func resolveMarker(next, old reflect.Value, c Capabilities) (reflect.Value, erro
 		return reflect.Value{}, ErrPreserved
 	}
 	var r reference
-	snapshot, snapshotErr := referenceSnapshot(c.resource)
-	if snapshotErr != nil || json.Unmarshal(encoded, &r, json.RejectUnknownMembers(true)) != nil || len(r.Path) > 256 || r.Resource != c.resource.resource || r.Snapshot != snapshot {
+	snapshot, snapshotErr := m.at.resource.revision()
+	if snapshotErr != nil || json.Unmarshal(encoded, &r, json.RejectUnknownMembers(true)) != nil || len(r.Path) > 256 || r.Resource != m.at.resource.resource || r.Snapshot != snapshot {
 		return reflect.Value{}, ErrPreserved
 	}
-	if !c.Manage && !slices.Equal(r.Path, c.path) {
+	if !m.manage && !slices.Equal(r.Path, m.at.path) {
 		return reflect.Value{}, ErrManage
 	}
-	value := c.resource.previous
+	value := m.at.resource.value
 	for _, part := range r.Path {
 		for value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
 			if value.IsNil() {
@@ -182,20 +205,17 @@ func resolveMarker(next, old reflect.Value, c Capabilities) (reflect.Value, erro
 	if value.Type() != next.Type() || value.IsZero() {
 		return reflect.Value{}, ErrPreserved
 	}
-	return walk(value, reflect.Value{}, false, Capabilities{Manage: true, Execute: true})
+	return clone(value), nil
 }
 
-func referenceSnapshot(r *resourceReference) (string, error) {
+func (r *resourceReference) revision() (string, error) {
 	if r.snapshot != "" {
 		return r.snapshot, nil
 	}
-	encoded, err := json.Marshal(r.source.Interface(), json.Deterministic(true))
+	encoded, err := json.Marshal(r.value.Interface(), json.Deterministic(true))
 	if err != nil {
 		return "", err
 	}
-	mac := hmac.New(sha256.New, referenceKey[:])
-	_, _ = mac.Write([]byte("secret-snapshot\x00"))
-	_, _ = mac.Write(encoded)
-	r.snapshot = base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
+	r.snapshot = base64.RawURLEncoding.EncodeToString(sign("secret-snapshot", encoded)[:16])
 	return r.snapshot, nil
 }

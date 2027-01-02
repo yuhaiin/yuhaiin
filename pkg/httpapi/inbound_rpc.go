@@ -8,6 +8,7 @@ import (
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
@@ -94,6 +95,10 @@ func (a rpcAPI) createLANLinkInvitation(ctx context.Context, request *contractin
 	controller, ok := a.services.Inbounds.(lanLinkController)
 	if !ok {
 		return nil, unavailable("LAN Link is unavailable")
+	}
+	// The invitation holds the credential of a client that it creates.
+	if c, managed := secret.FromContext(ctx); managed && (!c.Reveal || !c.Manage) {
+		return nil, badRequest(secret.ErrManage)
 	}
 	value, err := controller.CreateLANLinkInvitation(ctx, *request)
 	if errors.Is(err, store.ErrNotFound) {

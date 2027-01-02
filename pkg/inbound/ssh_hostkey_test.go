@@ -40,7 +40,7 @@ func TestSSHHostKeyGenerationAndStability(t *testing.T) {
 
 func TestFillGeneratedFieldsSSH(t *testing.T) {
 	inbound := contract.Inbound{Protocol: contract.Protocol{Type: contract.ProtocolSSH, SSH: &contract.SSHProtocol{}}}
-	if err := fillGeneratedFields(&inbound); err != nil {
+	if _, err := fillGeneratedFields(&inbound); err != nil {
 		t.Fatal(err)
 	}
 	if inbound.Protocol.SSH.HostKey == "" {

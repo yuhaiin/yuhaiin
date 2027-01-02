@@ -86,5 +86,6 @@ func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config
 	if len(parsed.reports) == 0 || parsed.reports[0].Accepted == 0 {
 		return config, errors.New("filter source contains no supported rules")
 	}
-	return m.Save(ctx, config)
+	// Only the list changed, in a configuration read from the manager itself.
+	return m.save(ctx, func(contract.Config) (contract.Config, error) { return config, nil })
 }

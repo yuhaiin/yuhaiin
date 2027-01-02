@@ -58,3 +58,33 @@ func TestUpstreamChangesWithoutExposureNeedNoManage(t *testing.T) {
 		t.Fatal("a rule without credentials was protected", err)
 	}
 }
+
+func TestWorkspaceSaveKeepsSecretsInOnePass(t *testing.T) {
+	current := contract.Config{Gateways: []contract.Gateway{{ID: "web", Name: "Web", Default: contract.Action{Type: "block", Rewrite: contract.Rewrite{Headers: map[string][]string{"Authorization": {"Bearer hunter2"}}}}}}}
+	store := &memoryStore{config: current}
+	manager, err := NewManager(t.Context(), store, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Close() })
+	workspace, err := contract.WorkspaceFromConfig(manager.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	masked, err := secret.Redact(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	masked.Gateways[0].Name = "Renamed"
+	writer := secret.WithCapabilities(t.Context(), secret.Capabilities{})
+	saved, err := manager.SaveWorkspace(writer, masked)
+	if err != nil {
+		t.Fatal("a rename needed secret authority", err)
+	}
+	if got := saved.Gateways[0]; got.Name != "Renamed" || got.Default.Rewrite.Headers["Authorization"][0] != "Bearer hunter2" {
+		t.Fatalf("rename lost the credential: %+v", got)
+	}
+	if _, err := manager.SaveWorkspace(writer, masked); err == nil {
+		t.Fatal("a stale workspace was saved")
+	}
+}

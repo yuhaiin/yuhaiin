@@ -143,27 +143,28 @@ func (r *NodeRuntime) Save(ctx context.Context, node contractnode.Node) (contrac
 	if err != nil {
 		return contractnode.Node{}, err
 	}
-	previous, previousErr := nodes.Get(ctx, node.ID)
 	node.Origin = "manual"
-	managedLink := len(node.Chain) > 0 && node.Chain[0].LANLink != nil
-	if managedLink && len(previous.Chain) > 0 && previous.Chain[0].LANLink != nil && node.Chain[0].LANLink.PrivateKey == "" {
-		link := *node.Chain[0].LANLink
-		link.PrivateKey = previous.Chain[0].LANLink.PrivateKey
-		node.Chain = slices.Clone(node.Chain)
-		node.Chain[0].LANLink = &link
-		ctx = secret.WithResolvedConfiguration(ctx)
-	}
-	if err := nodes.Save(ctx, node, 0); err != nil {
+	var previous contractnode.Node
+	node, err = nodes.Update(ctx, node.ID, 0, func(stored contractnode.Node) (contractnode.Node, error) {
+		previous = stored
+		next := node
+		if len(next.Chain) > 0 && next.Chain[0].LANLink != nil && next.Chain[0].LANLink.PrivateKey == "" && len(stored.Chain) > 0 && stored.Chain[0].LANLink != nil {
+			kept, err := secret.Retain(ctx, stored)
+			if err != nil {
+				return next, err
+			}
+			link := *next.Chain[0].LANLink
+			link.PrivateKey = kept.Chain[0].LANLink.PrivateKey
+			next.Chain = slices.Clone(next.Chain)
+			next.Chain[0].LANLink = &link
+		}
+		return secret.Merge(ctx, next, stored)
+	})
+	if err != nil {
 		return contractnode.Node{}, err
 	}
-	if managedLink {
-		node, err = nodes.Get(ctx, node.ID)
-		if err != nil {
-			return contractnode.Node{}, err
-		}
-	}
 	r.credentialMu.Lock()
-	transportChanged := previousErr != nil || !sameNodeTransport(previous, node)
+	transportChanged := previous.ID == "" || !sameNodeTransport(previous, node)
 	if transportChanged {
 		r.cancelMeasurements(node.ID)
 		r.observer.invalidateHealth(node.ID)

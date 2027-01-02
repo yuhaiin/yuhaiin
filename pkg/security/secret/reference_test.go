@@ -3,6 +3,7 @@ package secret
 import (
 	"encoding/base64"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -58,5 +59,60 @@ func TestPreservedReferencesRejectForgeryAndStalePrivateRevisions(t *testing.T) 
 	changed := layeredConfig{ID: "node", Layers: []repeatedLayer{{Type: "same", Password: "new-private-proof"}}}
 	if _, err := Merge(WithCapabilities(t.Context(), Capabilities{Manage: true}), next, changed); !errors.Is(err, ErrPreserved) {
 		t.Fatal("stale draft overwrote a newer credential", err)
+	}
+}
+
+func TestReferencesSurviveARestartWithThePersistedKey(t *testing.T) {
+	previous := referenceKey.Load()
+	t.Cleanup(func() { referenceKey.Store(previous) })
+	old := layeredConfig{ID: "node", Layers: []repeatedLayer{{Type: "same", Password: "private-proof"}}}
+	ctx := WithCapabilities(t.Context(), Capabilities{})
+	SetReferenceKey([]byte("persisted"))
+	masked, err := Redact(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetReferenceKey([]byte("another installation"))
+	if _, err := Merge(ctx, masked, old); !errors.Is(err, ErrPreserved) {
+		t.Fatal("a reference signed with another key was accepted", err)
+	}
+	SetReferenceKey([]byte("persisted"))
+	if merged, err := Merge(ctx, masked, old); err != nil || merged.Layers[0].Password != "private-proof" {
+		t.Fatal("a reference did not survive a restart", err)
+	}
+}
+
+func TestHoldsMatchesRedaction(t *testing.T) {
+	type document struct {
+		URL    string            `secret:"url"`
+		URLs   []string          `secret:"urls"`
+		Values map[string]string `secret:"values"`
+		Bytes  *[]byte           `secret:"true"`
+		Nested any
+		Plain  string
+	}
+	for name, tc := range map[string]struct {
+		value document
+		want  bool
+	}{
+		"empty":         {document{URLs: []string{}, Values: map[string]string{"a": ""}, Bytes: new([]byte), Plain: "x"}, false},
+		"public":        {document{URL: "https://example.test/a", URLs: []string{"https://example.test/b"}}, false},
+		"url":           {document{URL: "https://example.test/?key=a"}, true},
+		"second url":    {document{URLs: []string{"https://example.test", "https://u:p@example.test"}}, true},
+		"values":        {document{Values: map[string]string{"a": "", "b": "c"}}, true},
+		"bytes":         {document{Bytes: new([]byte("x"))}, true},
+		"interface":     {document{Nested: layeredConfig{Layers: []repeatedLayer{{}, {Password: "x"}}}}, true},
+		"interface nil": {document{Nested: layeredConfig{}}, false},
+	} {
+		if got := Holds(tc.value); got != tc.want {
+			t.Errorf("%s: Holds = %v, want %v", name, got, tc.want)
+		}
+		redacted, err := Redact(tc.value)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if changed := !reflect.DeepEqual(redacted, tc.value); changed != tc.want {
+			t.Errorf("%s: redaction changed the value = %v, want %v", name, changed, tc.want)
+		}
 	}
 }

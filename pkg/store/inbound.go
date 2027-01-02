@@ -28,6 +28,8 @@ func NewInboundStore(db *sqldb.DB) *InboundStore {
 	return &InboundStore{db: db}
 }
 
+const selectInbound = `SELECT data_json FROM inbounds_v2 WHERE id=?`
+
 func (s *InboundStore) Save(ctx context.Context, inbound contract.Inbound, updatedAt int64) error {
 	if s == nil || s.db == nil {
 		return errors.New("inbound store database is nil")
@@ -42,12 +44,31 @@ func SaveInbound(ctx context.Context, execer InboundExecer, inbound contract.Inb
 	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveInbound(ctx, tx.(InboundExecer), inbound, updatedAt) }); handled {
 		return err
 	}
-	merged, err := mergeProtected(ctx, execer, inbound, `SELECT data_json FROM inbounds_v2 WHERE id=?`, inbound.ID)
+	merged, err := mergeProtected(ctx, execer, inbound, selectInbound, inbound.ID)
 	if err != nil {
 		return err
 	}
-	inbound = merged
+	return writeInbound(ctx, execer, merged, updatedAt)
+}
 
+// Update replaces the inbound named id with the result of edit, which gets the
+// stored value or a zero one. It returns what was stored.
+func (s *InboundStore) Update(ctx context.Context, id string, updatedAt int64, edit func(previous contract.Inbound) (contract.Inbound, error)) (contract.Inbound, error) {
+	if s == nil || s.db == nil {
+		return contract.Inbound{}, errors.New("inbound store database is nil")
+	}
+	return updateProtected(ctx, s.db, selectInbound, id, edit, func(tx *sql.Tx, next contract.Inbound) (contract.Inbound, error) {
+		if err := writeInbound(ctx, tx, next, updatedAt); err != nil {
+			return next, err
+		}
+		return getInbound(ctx, tx, next.ID)
+	})
+}
+
+func writeInbound(ctx context.Context, execer InboundExecer, inbound contract.Inbound, updatedAt int64) error {
+	if updatedAt == 0 {
+		updatedAt = time.Now().Unix()
+	}
 	if err := inbound.Validate(); err != nil {
 		return err
 	}
@@ -94,9 +115,12 @@ func (s *InboundStore) Get(ctx context.Context, id string) (contract.Inbound, er
 	if s == nil || s.db == nil {
 		return contract.Inbound{}, errors.New("inbound store database is nil")
 	}
+	return getInbound(ctx, s.db.Read(), id)
+}
 
+func getInbound(ctx context.Context, reader secretRowReader, id string) (contract.Inbound, error) {
 	var dataJSON string
-	err := s.db.Read().QueryRowContext(ctx, `
+	err := reader.QueryRowContext(ctx, `
 		SELECT data_json
 		FROM inbounds_v2
 		WHERE id = ?

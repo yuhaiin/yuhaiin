@@ -2,14 +2,13 @@ package httpapi
 
 import (
 	"context"
-	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 )
 
 type GatewayController interface {
 	Config() contract.Config
-	Save(context.Context, contract.Config) (contract.Config, error)
+	SaveWorkspace(context.Context, contract.Workspace) (contract.Config, error)
 	Test(contract.TestRequest) (contract.TestResult, error)
 	Status() contract.RuntimeStatus
 	Statistics() contract.StatisticsReport
@@ -61,19 +60,7 @@ func addGatewayRPCRoutes(handlers *handlerSet, services Services) {
 		if err != nil {
 			return nil, err
 		}
-		previous, err := contract.WorkspaceFromConfig(s.Config())
-		if err != nil {
-			return nil, badRequest(err)
-		}
-		merged, err := secret.Merge(ctx, *r, previous)
-		if err != nil {
-			return nil, err
-		}
-		config, err := contract.ConfigFromWorkspace(merged)
-		if err != nil {
-			return nil, badRequest(err)
-		}
-		saved, err := s.Save(secret.WithResolvedConfiguration(ctx), config)
+		saved, err := s.SaveWorkspace(ctx, *r)
 		if err != nil {
 			return nil, badRequest(err)
 		}

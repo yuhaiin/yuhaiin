@@ -163,14 +163,36 @@ func (m *Manager) Config() contract.Config {
 	return config
 }
 
+// Save replaces the configuration. Secret references in config must come from
+// Config, as the ones in a workspace belong to SaveWorkspace.
 func (m *Manager) Save(ctx context.Context, config contract.Config) (contract.Config, error) {
+	return m.save(ctx, func(current contract.Config) (contract.Config, error) { return secret.Merge(ctx, config, current) })
+}
+
+// SaveWorkspace replaces the configuration with an edited workspace.
+func (m *Manager) SaveWorkspace(ctx context.Context, workspace contract.Workspace) (contract.Config, error) {
+	return m.save(ctx, func(current contract.Config) (contract.Config, error) {
+		previous, err := contract.WorkspaceFromConfig(current)
+		if err != nil {
+			return contract.Config{}, err
+		}
+		merged, err := secret.Merge(ctx, workspace, previous)
+		if err != nil {
+			return contract.Config{}, err
+		}
+		return contract.ConfigFromWorkspace(merged)
+	})
+}
+
+// save resolves the next configuration under the lock that serializes every
+// writer, so the secrets it keeps are the ones it replaces.
+func (m *Manager) save(ctx context.Context, edit func(current contract.Config) (contract.Config, error)) (contract.Config, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return config, net.ErrClosed
+		return contract.Config{}, net.ErrClosed
 	}
-	var err error
-	config, err = secret.Merge(ctx, config, m.current.Load().config)
+	config, err := edit(m.Config())
 	if err != nil {
 		return config, err
 	}
