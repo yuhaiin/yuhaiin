@@ -372,7 +372,7 @@ func PrepareWithSpaceCheck(ctx context.Context, src io.Reader, stagingParent str
 		return nil, recoveryReadError(ctx, err)
 	}
 	var manifest contractrecovery.Manifest
-	if err := json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, ErrInvalid
 	}
 	if err := ValidateManifest(manifest); err != nil {

@@ -13,16 +13,24 @@ import (
 // Gateway removes header and query values that may carry credentials. A
 // changed gateway and affected rules stay disabled until an administrator
 // restores their policy, avoiding activation with an altered access condition.
+// Members the current schema does not recognize are dropped, because they can
+// hold a credential or an access condition; every gateway is then disabled.
 func Gateway(data string) (string, bool, bool, error) {
 	value := jsontext.Value(data)
 	if value.Kind() != '{' || !value.IsValid() {
 		return "", false, false, errors.New("invalid gateway configuration in export")
 	}
 	var workspace contract.Workspace
-	if err := json.Unmarshal(value, &workspace, json.RejectUnknownMembers(true)); err != nil || workspace.Version != 2 {
+	err := json.Unmarshal(value, &workspace, json.RejectUnknownMembers(true))
+	pruned := errors.Is(err, json.ErrUnknownName)
+	if pruned {
+		workspace = contract.Workspace{}
+		err = json.Unmarshal(value, &workspace)
+	}
+	if err != nil || workspace.Version != 2 {
 		return "", false, false, errors.New("unsupported gateway configuration in export")
 	}
-	changed, guarded := false, false
+	changed, guarded := pruned, false
 	for i := range workspace.Gateways {
 		g := &workspace.Gateways[i]
 		modified, err := redactGatewayAction(&g.Fallback)
@@ -71,7 +79,7 @@ func Gateway(data string) (string, bool, bool, error) {
 				filter.Enabled, modified = false, true
 			}
 		}
-		if modified {
+		if modified || pruned {
 			g.Enabled = false
 			g.RejectWhenDisabled = true
 			changed = true

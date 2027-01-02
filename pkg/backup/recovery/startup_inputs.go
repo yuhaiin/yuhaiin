@@ -60,7 +60,7 @@ func LastResult(directory string) (*contractrecovery.RestoreResult, error) {
 		return nil, errors.New("cannot read bounded recovery result metadata")
 	}
 	var result contractrecovery.RestoreResult
-	if err := json.Unmarshal(data, &result, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &result); err != nil {
 		return nil, errors.New("invalid recovery result metadata")
 	}
 	if result.State != "committed" && result.State != "rolled_back" {

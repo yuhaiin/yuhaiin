@@ -77,7 +77,7 @@ func ReadAdoption(directory string) (*Adoption, error) {
 		return nil, errors.New("update adoption record exceeds its limit")
 	}
 	var a Adoption
-	if err := json.Unmarshal(data, &a, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &a); err != nil {
 		return nil, errors.New("invalid update adoption JSON")
 	}
 	if err := a.validate(); err != nil {

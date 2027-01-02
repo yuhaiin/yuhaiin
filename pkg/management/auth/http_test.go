@@ -144,7 +144,7 @@ func TestLoginRateLimitsAndRawPasswordRejection(t *testing.T) {
 		gate.ServeHTTP(w, r)
 		return w
 	}
-	if got := request(`{"login":"admin","password":"should-not-be-accepted"}`, "/api/v2/auth/login"); got.Code != 400 || strings.Contains(got.Body.String(), "should-not-be-accepted") {
+	if got := request(`{"login":"admin","password":"should-not-be-accepted"}`, "/api/v2/auth/login"); got.Code != 401 || strings.Contains(got.Body.String(), "should-not-be-accepted") {
 		t.Fatalf("raw password response=%d %s", got.Code, got.Body.String())
 	}
 	for range 19 {

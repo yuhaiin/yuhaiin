@@ -14,7 +14,7 @@ import (
 )
 
 func decodeChange(value jsontext.Value, out any) error {
-	if isNull(value) || len(value) > configchange.MaxPayload || json.Unmarshal(value, out, json.RejectUnknownMembers(true)) != nil {
+	if isNull(value) || len(value) > configchange.MaxPayload || json.Unmarshal(value, out) != nil {
 		return ErrInvalid
 	}
 	return nil

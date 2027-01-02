@@ -103,7 +103,7 @@ func Read(directory string) (*Record, error) {
 		return nil, errors.New("update journal exceeds its limit")
 	}
 	var record Record
-	if err := json.Unmarshal(data, &record, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, errors.New("invalid update journal JSON")
 	}
 	if err := record.validate(); err != nil {

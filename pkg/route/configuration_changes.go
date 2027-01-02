@@ -42,7 +42,7 @@ func (c *ConfigurationChanges) Enable(ctx context.Context) error {
 	return c.db.RequireFullSync(ctx)
 }
 func decodeConfiguration(value jsontext.Value, out any) error {
-	if len(value) == 0 || string(value) == "null" || len(value) > configchange.MaxPayload || json.Unmarshal(value, out, json.RejectUnknownMembers(true)) != nil {
+	if len(value) == 0 || string(value) == "null" || len(value) > configchange.MaxPayload || json.Unmarshal(value, out) != nil {
 		return configchange.ErrInvalid
 	}
 	return nil

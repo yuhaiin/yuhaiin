@@ -48,7 +48,7 @@ func LoadRecoveryRuntime(ctx context.Context, db *sqldb.DB) (*contractrecovery.R
 	if len(data) > 64<<10 {
 		return nil, errors.New("recovery startup metadata exceeds limit")
 	}
-	if err := json.Unmarshal([]byte(data), &inputs, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal([]byte(data), &inputs); err != nil {
 		return nil, err
 	}
 	return &inputs, nil

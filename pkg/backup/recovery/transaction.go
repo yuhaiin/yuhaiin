@@ -74,7 +74,7 @@ func readRecoveryTransaction(directory string) (*recoveryTransaction, error) {
 		return nil, errors.New("cannot read bounded recovery transaction journal")
 	}
 	var tx recoveryTransaction
-	if err := json.Unmarshal(data, &tx, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &tx); err != nil {
 		return nil, errors.New("invalid recovery transaction journal")
 	}
 	if err := tx.validate(); err != nil {

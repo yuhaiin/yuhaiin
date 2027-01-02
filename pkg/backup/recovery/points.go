@@ -233,7 +233,7 @@ func readPointRecord(root *os.Root, id string) (pointRecord, error) {
 		return pointRecord{}, errors.New("rollback-copy metadata exceeds its bound")
 	}
 	var tx recoveryTransaction
-	if err := json.Unmarshal(data, &tx, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &tx); err != nil {
 		return pointRecord{}, err
 	}
 	if tx.ID != id || !slices.Contains([]string{"committed", "rolled_back"}, tx.Phase) {
@@ -271,7 +271,7 @@ func readPointCleanup(root *os.Root) (*pointCleanupIntent, error) {
 		return nil, errors.New("local point cleanup journal exceeds its bound")
 	}
 	var intent pointCleanupIntent
-	if err := json.Unmarshal(data, &intent, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &intent); err != nil {
 		return nil, err
 	}
 	digest, err := hex.DecodeString(intent.SHA256)

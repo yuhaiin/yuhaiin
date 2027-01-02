@@ -52,12 +52,7 @@ func TestUploadThroughCandidateAndAcknowledgedBudget(t *testing.T) {
 		if err != nil || n != 8192 {
 			t.Errorf("upload bytes=%d error=%v", n, err)
 		}
-		data, err := json.Marshal(UploadAcknowledgement{Version: 1, ReceivedBytes: n})
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		_, _ = w.Write(data)
+		_, _ = fmt.Fprintf(w, `{"version":1,"receivedBytes":%d,"future":true}`, n)
 	})
 	proxy := new(measurementProxy)
 	m, err := measureUpload(t.Context(), proxy, uploadRequest(server.URL), config)
@@ -105,7 +100,7 @@ func TestUploadRequiresConsentAndAdvertisedEndpoint(t *testing.T) {
 	}
 }
 func TestUploadRejectsUnprovenAcknowledgementsAndNeverReplays(t *testing.T) {
-	for _, behavior := range []string{"wrong_bytes", "wrong_version", "duplicate", "unknown", "malformed", "oversize", "compressed", "non_json", "post_redirect", "post_error", "early_ack", "disconnect"} {
+	for _, behavior := range []string{"wrong_bytes", "wrong_version", "duplicate", "malformed", "oversize", "compressed", "non_json", "post_redirect", "post_error", "early_ack", "disconnect"} {
 		t.Run(behavior, func(t *testing.T) {
 			var posts atomic.Int32
 			server, config := uploadTLS(t, func(w http.ResponseWriter, r *http.Request) {
@@ -135,9 +130,6 @@ func TestUploadRejectsUnprovenAcknowledgementsAndNeverReplays(t *testing.T) {
 					return
 				case "duplicate":
 					_, _ = w.Write([]byte(`{"version":1,"version":1,"receivedBytes":8192}`))
-					return
-				case "unknown":
-					_, _ = w.Write([]byte(`{"version":1,"receivedBytes":8192,"extra":true}`))
 					return
 				case "malformed":
 					_, _ = w.Write([]byte(`{"version":`))

@@ -69,9 +69,10 @@ resource. Historical SQLite objects remain locally restorable with their source
 URLs. Opaque
 URL paths and custom data may still contain secrets. Opaque inactive endpoint
 records are no longer placed in new plaintext backups.
-Current-format Node and Inbound documents with unknown fields are rejected
-before JSON export and S3 upload, except recognized credential aliases already
-cleared by the sanitizer. The current storage owners and typed credentials are
+JSON export and S3 upload drop unknown fields of current-format Node, Inbound and
+Gateway documents and disable the affected entries, except recognized credential
+aliases already cleared by the sanitizer and retired settings. An unknown Gateway
+field disables every Gateway. The current storage owners and typed credentials are
 covered by the default projections; the [configuration material audit](backup-recovery.md)
 maps the excluded identities, keys, verifiers and history to their source tests.
 This is not a guarantee that arbitrary administrator-entered text or opaque URL

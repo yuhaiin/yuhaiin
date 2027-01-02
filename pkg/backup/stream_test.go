@@ -301,22 +301,41 @@ func TestConfigurationS3SnapshotRejectsUnknownTables(t *testing.T) {
 	}
 }
 
-func TestConfigurationS3SnapshotRejectsUnknownGatewayFields(t *testing.T) {
-	var calls atomic.Int32
-	b, _ := streamingBackup(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) })
+func TestConfigurationS3SnapshotDropsUnknownGatewayFields(t *testing.T) {
+	var object []byte
+	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			object, _ = io.ReadAll(r.Body)
+			return
+		}
+		_, _ = w.Write(object)
+	})
 	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[],"futureCredentials":"sensitive-value"}')`); err != nil {
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[{"id":"g","name":"Gateway","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[],"fallback":{"type":"forward"}}],"futureCredentials":"sensitive-marker"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Run(t.Context()); err == nil {
-		t.Fatal("snapshot accepted unknown gateway data that may contain credentials")
+	if err := b.Run(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if calls.Load() != 0 {
-		t.Fatal("unsafe gateway snapshot reached S3")
+	if len(object) == 0 || bytes.Contains(object, []byte("sensitive-marker")) || bytes.Contains(object, []byte("futureCredentials")) {
+		t.Fatal("S3 snapshot retained an unknown gateway member")
+	}
+	path := filepath.Join(t.TempDir(), "s3.db")
+	if err := os.WriteFile(path, object, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := testfixture.OpenState(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	var enabled int
+	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT json_extract(data_json,'$.gateways[0].enabled') FROM gateway_configuration WHERE id=1`).Scan(&enabled); err != nil || enabled != 0 {
+		t.Fatal("gateway with dropped members remained enabled", enabled, err)
 	}
 }
 

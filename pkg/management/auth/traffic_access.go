@@ -42,7 +42,7 @@ func NewAccessPolicies(ctx context.Context, store *Store) (*AccessPolicies, erro
 		return nil, err
 	}
 	var config contract.Config
-	if err := json.Unmarshal([]byte(data), &config, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal([]byte(data), &config); err != nil {
 		return nil, fmt.Errorf("load access policy: %w", err)
 	}
 	if config.Revision != revision {
