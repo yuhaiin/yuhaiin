@@ -11,7 +11,7 @@ func init() {
 }
 
 func NewDoT(config Config) (Transport, error) {
-	tlsConfig := &tls.Config{}
+	tlsConfig := &tls.Config{ClientSessionCache: tls.NewLRUClientSessionCache(tcpMaxIdleConns)}
 	ytls.LogPQFallback(tlsConfig)
 	d, err := newTCP(config, "853", tlsConfig)
 	if err != nil {
