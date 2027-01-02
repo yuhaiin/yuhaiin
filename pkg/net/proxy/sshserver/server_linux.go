@@ -37,6 +37,7 @@ type Server struct {
 	cgroups   *sessionnet.CgroupManager
 	config    Config
 	ssh       gossh.ServerConfig
+	fallback  ytls.PQFallbackLog
 	handler   netapi.Handler
 	slots     chan struct{}
 	clients   map[net.Conn]struct{}
@@ -191,9 +192,6 @@ func newServerWithManager(config Config, handler netapi.Handler, signer gossh.Si
 		return &gossh.Permissions{}, nil
 	}
 	server.ssh.MaxAuthTries = 3
-	if ytls.IsStrictPQ(config.PQMode) {
-		server.ssh.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
-	}
 	server.ssh.AddHostKey(signer)
 	server.wg.Add(1)
 	go server.acceptLoop()
@@ -237,6 +235,11 @@ func (s *Server) serveConn(raw net.Conn) {
 	}
 	_ = raw.SetDeadline(time.Time{})
 	defer sshConn.Close()
+	if m, ok := sshConn.Conn.(gossh.AlgorithmsConnMetadata); ok {
+		if kex := m.Algorithms().KeyExchange; kex != gossh.KeyExchangeMLKEM768X25519 {
+			s.fallback.Log("ssh inbound", kex, "client", raw.RemoteAddr().String())
+		}
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
 	network := &connectionNetwork{server: s, ctx: ctx}

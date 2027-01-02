@@ -447,7 +447,7 @@ func readLaunchdTask(directory, id string, settings launchdSettings) (launchdTas
 	if err != nil || len(data) > 4096 {
 		return task, errors.New("invalid launchd maintenance descriptor")
 	}
-	if err := json.Unmarshal(data, &task, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &task); err != nil {
 		return task, err
 	}
 	if _, err := hex.DecodeString(task.SHA256); err != nil {

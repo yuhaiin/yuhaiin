@@ -12,7 +12,7 @@ func init() {
 
 func NewDoT(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{}
-	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
+	ytls.LogPQFallback(tlsConfig)
 	d, err := newTCP(config, "853", tlsConfig)
 	if err != nil {
 		return nil, err

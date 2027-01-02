@@ -60,7 +60,7 @@ func NewResourcePolicies(ctx context.Context, store *Store, proxy *ProxyCredenti
 		return nil, err
 	}
 	if err == nil {
-		if err := json.Unmarshal([]byte(data), &config, json.RejectUnknownMembers(true)); err != nil {
+		if err := json.Unmarshal([]byte(data), &config); err != nil {
 			return nil, err
 		}
 		if config.Revision != revision {

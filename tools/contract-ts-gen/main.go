@@ -59,6 +59,10 @@ func render(root string) ([]byte, error) {
 					continue
 				}
 				for _, spec := range gen.Specs {
+					// Unexported types only help decoding; the contract never refers to them.
+					if !spec.(*ast.TypeSpec).Name.IsExported() {
+						continue
+					}
 					if err := writeType(&out, spec.(*ast.TypeSpec), "    "); err != nil {
 						return nil, err
 					}

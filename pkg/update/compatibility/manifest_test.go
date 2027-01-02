@@ -8,6 +8,7 @@ import (
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"uuid"
@@ -90,16 +91,19 @@ func TestManifestUsesObservedOwnersAndRejectsUnsafeSchemaTransitions(t *testing.
 		})
 	}
 }
-func TestManifestRejectsCorruptionUnknownFieldsAndOversize(t *testing.T) {
+func TestManifestParsing(t *testing.T) {
 	_, m := fixture(t)
 	data, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Parse(data); err != nil {
-		t.Fatal(err)
+	// A newer release can add fields; that must not stop this version from updating.
+	for _, good := range [][]byte{data, append([]byte(`{"unexpected":true,`), data[1:]...)} {
+		if got, err := Parse(good); err != nil || !reflect.DeepEqual(got, m) {
+			t.Fatal(got, err)
+		}
 	}
-	for _, bad := range [][]byte{data[:len(data)-1], append([]byte(`{"unexpected":true,`), data[1:]...), append([]byte(`{"version":1,`), data[1:]...), bytes.Repeat([]byte(" "), MaxManifestBytes+1)} {
+	for _, bad := range [][]byte{data[:len(data)-1], append([]byte(`{"version":1,`), data[1:]...), bytes.Repeat([]byte(" "), MaxManifestBytes+1)} {
 		if _, err := Parse(bad); err == nil {
 			t.Fatal("invalid manifest accepted")
 		}

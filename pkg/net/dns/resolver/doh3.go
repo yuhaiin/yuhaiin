@@ -30,7 +30,7 @@ func NewDoH3(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{
 		ServerName: config.serverName(u),
 	}
-	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
+	ytls.LogPQFallback(tlsConfig)
 
 	tr := &http3.Transport{
 		Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {

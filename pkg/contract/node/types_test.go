@@ -111,11 +111,11 @@ func TestNewTypedProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tls, err := NewTypedProtocol(&TLS{Enable: true, ServerNames: []string{"example.com"}})
+	tls, err := NewTypedProtocol(&TLS{ServerNames: []string{"example.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tls.Type != "tls" || tls.TLS == nil || !tls.TLS.Enable || tls.TLS.ServerNames[0] != "example.com" {
+	if tls.Type != "tls" || tls.TLS == nil || tls.TLS.ServerNames[0] != "example.com" {
 		t.Fatalf("unexpected tls protocol: %#v", tls)
 	}
 

@@ -474,22 +474,36 @@ func (c *Client) DataStream() *TCPStream { return c.tcp }
 
 // --- IKE_SA_INIT ---
 
+// initialProposals returns the IKE SA proposals for IKE_SA_INIT.
+//
+// RFC 9370 carries ML-KEM-768 as an additional key exchange next to the
+// classical group, so the result is a hybrid. The proposals that contain it
+// come first. The classical ones follow, because RFC 7296 section 3.3.6 makes a
+// responder reject any proposal with a transform type it does not know: a
+// server without RFC 9370 would otherwise find nothing to accept and answer
+// NO_PROPOSAL_CHOSEN.
+func (c *Client) initialProposals() []payload.Proposal {
+	classical := DefaultIKEProposals()
+	if !c.cfg.PostQuantum {
+		return classical
+	}
+	props := DefaultIKEProposals()
+	for i := range props {
+		props[i].Transforms = append(props[i].Transforms,
+			payload.Transform{Type: payload.TransformADDKE1, ID: payload.MLKEM768})
+	}
+	for _, p := range classical {
+		p.Num = uint8(len(props) + 1)
+		props = append(props, p)
+	}
+	return props
+}
+
 func (c *Client) saInit() error {
 	c.spiI = newIKESPI()
 	c.ni = mustNonce(32)
 
-	props := DefaultIKEProposals()
-	if c.cfg.PostQuantum {
-		// RFC 9370: ML-KEM-768 as the first (and only) additional key exchange,
-		// alongside the classical group above. Hybrid by construction — the
-		// classical DH still runs, so this cannot be worse than not offering it.
-		// Every proposal carries it: the responder may pick any of them, and one
-		// that omitted the transform would silently drop back to classical-only.
-		for i := range props {
-			props[i].Transforms = append(props[i].Transforms,
-				payload.Transform{Type: payload.TransformADDKE1, ID: payload.MLKEM768})
-		}
-	}
+	props := c.initialProposals()
 
 	dhGroup := uint16(payload.DH_CURVE25519)
 	var msg *payload.Message
@@ -619,7 +633,7 @@ func (c *Client) saInit() error {
 		}
 	}
 	if c.cfg.PostQuantum && c.addkeGroup == 0 {
-		c.log.Printf("ikev2 client: server declined the post-quantum key exchange; continuing with the classical group only")
+		c.log.Printf("ikev2 client: warning: server declined the post-quantum key exchange; continuing with the classical group only")
 	}
 
 	ke, _ := payload.ParseKE(kePay.Body)

@@ -24,7 +24,7 @@ func TestHysteria2UserIdentityAndActiveRevocation(t *testing.T) {
 	}
 	handler := &echoHandler{streams: make(chan *netapi.StreamMeta, 4), packets: make(chan packetMeta, 4)}
 	host, ca, _ := newTestServerWithHandler(t, "127.0.0.1:0", "", inbound.Hysteria2Protocol{}, handler, verify)
-	client, err := NewClient(node.Hysteria2{Host: host, Auth: "user-secret", TLS: node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}}}, nil)
+	client, err := NewClient(node.Hysteria2{Host: host, Auth: "user-secret", TLS: node.TLS{CACert: ca, ServerNames: []string{"test.example"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

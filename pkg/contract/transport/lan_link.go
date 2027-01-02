@@ -224,6 +224,8 @@ type LANLinkStatus struct {
 	// Peers are the other clients of the gateway, reported when it enables
 	// client-to-client traffic.
 	Peers []LANLinkPeer `json:"peers,omitempty"`
+	// PostQuantum is set when both sides agreed on an ML-KEM preshared key.
+	PostQuantum bool `json:"postQuantum,omitzero"`
 }
 
 // LANLinkPeer is another client of the same gateway as seen by a client.

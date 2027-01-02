@@ -36,3 +36,26 @@ func TestRealityIdentifierRedactionIsScoped(t *testing.T) {
 		}
 	}
 }
+
+// Retired settings must not disable an endpoint that carries them.
+func TestRetiredMembersKeepEndpointEnabled(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		validate func(string) (string, bool, error)
+		document string
+		changed  bool
+	}{
+		{"node", Node, `{"id":"n","enabled":true,"chain":[{"type":"tls","tls":{"enable":true,"pq_mode":"require"}}]}`, false},
+		{"inbound", Inbound, `{"id":"i","enabled":true,"transports":[{"type":"tls_auto","tls_auto":{"serverNames":["a.example"],"pqMode":"prefer"}}]}`, false},
+		{"tls members of earlier versions", Node, `{"id":"n","enabled":true,"chain":[{"type":"tls","tls":{"enable":true,"ca_cert":["AAE="]}},{"type":"tls","tls":{"enable":false}}]}`, false},
+		{"tls_auto", Inbound, `{"id":"i","enabled":true,"transports":[{"type":"tls_auto","tls_auto":{"serverNames":["a.example"],"caAlgorithm":"ecdsa","cas":[{"id":"c","algorithm":"ecdsa","caCertBase64":"AAE=","caKeyBase64":""}],"ech":{"enabled":true,"pq":true}}}]}`, false},
+		{"additional CA key", Inbound, `{"id":"i","enabled":true,"transports":[{"type":"tls_auto","tls_auto":{"serverNames":["a.example"],"cas":[{"caKeyBase64":"private-marker"}]}}]}`, true},
+		{"unknown additional CA member", Inbound, `{"id":"i","enabled":true,"transports":[{"type":"tls_auto","tls_auto":{"serverNames":["a.example"],"cas":[{"other":"private-marker"}]}}]}`, true},
+		{"unknown value", Node, `{"id":"n","enabled":true,"chain":[{"type":"tls","tls":{"enable":true,"pq_mode":"private-marker"}}]}`, true},
+	} {
+		got, changed, err := tt.validate(tt.document)
+		if err != nil || changed != tt.changed || strings.Contains(got, `"enabled":true`) == tt.changed || strings.Contains(got, "private-marker") {
+			t.Errorf("%s: %s, %t, %v", tt.name, got, changed, err)
+		}
+	}
+}

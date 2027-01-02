@@ -6,6 +6,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"net"
 	"net/http"
@@ -331,6 +332,7 @@ func (m *Manager) prepare(ctx context.Context, config contract.Config) (*snapsho
 				}
 				entry.tls = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}, NextProtos: []string{"h2", "http/1.1"}}
 			}
+			ytls.LogPQFallback(entry.tls)
 		}
 		if g.Listen != "" {
 			host, _, err := net.SplitHostPort(g.Listen)

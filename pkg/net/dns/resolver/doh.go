@@ -36,7 +36,7 @@ func NewDoH(config Config) (Transport, error) {
 	tlsConfig := &tls.Config{
 		ServerName: config.serverName(u),
 	}
-	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
+	ytls.LogPQFallback(tlsConfig)
 
 	tr := &http.Transport{
 		TLSClientConfig:   tlsConfig,

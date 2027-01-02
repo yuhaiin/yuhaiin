@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -541,17 +542,70 @@ func TestConfigurationExportRejectsAmbiguousCredentialFields(t *testing.T) {
 	}
 }
 
-func TestConfigurationExportRejectsUnknownGatewayFields(t *testing.T) {
-	source, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+// An unknown gateway member can hold a credential or an access condition, so the
+// export drops it and disables every gateway.
+func TestConfigurationExportDropsUnknownGatewayFields(t *testing.T) {
+	for name, doc := range map[string]string{
+		"workspace": `{"version":2,"revision":1,"futureCredentials":"sensitive-marker","gateways":[{"id":"g","name":"Gateway","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[],"fallback":{"type":"forward"}}]}`,
+		"fallback":  `{"version":2,"revision":1,"gateways":[{"id":"g","name":"Gateway","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[],"fallback":{"type":"forward","futureCredentials":"sensitive-marker"}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			source, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer source.Close()
+			if _, err := source.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,?)`, doc); err != nil {
+				t.Fatal(err)
+			}
+			data, err := ExportConfig(t.Context(), source.DB().Write())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte("sensitive-marker")) || bytes.Contains(data, []byte("futureCredentials")) {
+				t.Fatal("export retained an unknown gateway member")
+			}
+			target, err := Open(t.Context(), filepath.Join(t.TempDir(), "target.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer target.Close()
+			if err := RestoreConfig(t.Context(), target.DB().Write(), data); err != nil {
+				t.Fatal(err)
+			}
+			var enabled, rejects int
+			if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT json_extract(data_json,'$.gateways[0].enabled'),json_extract(data_json,'$.gateways[0].rejectWhenDisabled') FROM gateway_configuration WHERE id=1`).Scan(&enabled, &rejects); err != nil || enabled != 0 || rejects != 1 {
+				t.Fatal("gateway with dropped members remained enabled", enabled, rejects, err)
+			}
+		})
+	}
+}
+
+// A backup of a newer version can carry extra members. What it cannot do is
+// pass off another kind of cell as an empty value.
+func TestConfigurationBackupToleratesUnknownMembers(t *testing.T) {
+	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer source.Close()
-	if _, err := source.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[],"futureCredentials":"sensitive-value"}')`); err != nil {
+	defer db.Close()
+	data, err := ExportConfig(t.Context(), db.DB().Write())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if data, err := ExportConfig(t.Context(), source.DB().Write()); err == nil || len(data) != 0 {
-		t.Fatal("export accepted unknown gateway data that may contain credentials")
+	if err := RestoreConfig(t.Context(), db.DB().Write(), slices.Concat([]byte(`{"future":{"a":1},`), data[1:])); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := configCell(jsontext.Value(`{"base64":"AAE=","future":1}`)); err != nil || !bytes.Equal(value.([]byte), []byte{0, 1}) {
+		t.Fatal(value, err)
+	}
+	for _, cell := range []string{`{}`, `{"future":1}`, `{"base64":null}`} {
+		if value, err := configCell(jsontext.Value(cell)); err == nil {
+			t.Errorf("%s restored as %v", cell, value)
+		}
+	}
+	if _, err := decodeConfigBackup([]byte(`{"format":"yuhaiin-config","version":2}`)); err == nil {
+		t.Error("backup without tables accepted")
 	}
 }
 

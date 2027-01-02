@@ -104,6 +104,9 @@ func serverIPC(c ServerConfig) (*bytes.Buffer, []netip.Prefix, error) {
 			return nil, nil, fmt.Errorf("wireguard: duplicate peer %d", i)
 		}
 		seenKeys[public] = true
+		if err := CheckPreSharedKey("wireguard inbound", i, peer.PreSharedKey); err != nil {
+			return nil, nil, err
+		}
 		if len(peer.AllowedIPs) == 0 {
 			return nil, nil, fmt.Errorf("wireguard: peer %d requires allowedIps", i)
 		}

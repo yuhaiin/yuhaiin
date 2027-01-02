@@ -93,7 +93,7 @@ func Parse(data []byte) (Manifest, error) {
 	if len(data) > MaxManifestBytes {
 		return m, errors.New("update compatibility manifest exceeds limit")
 	}
-	if err := json.Unmarshal(data, &m, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &m); err != nil {
 		return m, errors.New("invalid update compatibility manifest")
 	}
 	return m, m.Validate()

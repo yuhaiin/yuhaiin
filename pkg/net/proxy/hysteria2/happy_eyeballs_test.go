@@ -96,7 +96,7 @@ func TestHysteria2HappyEyeballsChoosesReachableRelay(t *testing.T) {
 		HopAddresses:  []string{relay.front.LocalAddr().String()},
 		HappyEyeballs: true,
 		Auth:          "secret",
-		TLS:           node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}},
+		TLS:           node.TLS{CACert: ca, ServerNames: []string{"test.example"}},
 	}
 	proxy, err := NewClient(config, tracker)
 	if err != nil {
@@ -153,7 +153,7 @@ func TestHysteria2HappyEyeballsDefaultDualStack(t *testing.T) {
 	proxy, err := NewClient(node.Hysteria2{
 		Host: net.JoinHostPort("dual.example", port),
 		Auth: "secret",
-		TLS:  node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}},
+		TLS:  node.TLS{CACert: ca, ServerNames: []string{"test.example"}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestHysteria2HappyEyeballsv2DoesNotWaitForAAAA(t *testing.T) {
 	proxy, err := NewClient(node.Hysteria2{
 		Host: net.JoinHostPort("dual.example", port),
 		Auth: "secret",
-		TLS:  node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}},
+		TLS:  node.TLS{CACert: ca, ServerNames: []string{"test.example"}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +522,7 @@ func TestHysteria2SessionSetupSurvivesCallerCancellation(t *testing.T) {
 	proxy, err := NewClient(node.Hysteria2{
 		Host: host,
 		Auth: "secret",
-		TLS:  node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}},
+		TLS:  node.TLS{CACert: ca, ServerNames: []string{"test.example"}},
 	}, &hysteria2TestParent{packetConn: func(ctx context.Context, _ netapi.Address) (net.PacketConn, error) {
 		if dials.Add(1) == 1 {
 			close(dialing)

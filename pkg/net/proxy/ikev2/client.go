@@ -329,6 +329,7 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 		TCP:         cfg.TCP,
 		DialContext: cfg.DialContext,
 		Logger:      logger,
+		PostQuantum: true,
 	}
 	if cfg.ServerID != "" {
 		id := parseIdentity(cfg.ServerID)

@@ -13,6 +13,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
@@ -81,6 +82,7 @@ func (p *TransportPool) borrow(s Selection, origin string, u contract.Upstream) 
 			}
 			config.RootCAs = roots
 		}
+		ytls.LogPQFallback(config)
 		tr := &http.Transport{
 			Proxy: nil, ForceAttemptHTTP2: true, TLSClientConfig: config,
 			MaxIdleConns: 64, MaxIdleConnsPerHost: 16, MaxConnsPerHost: u.MaxConnections,

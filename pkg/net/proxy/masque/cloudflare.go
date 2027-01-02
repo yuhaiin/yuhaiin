@@ -16,6 +16,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/apernet/quic-go/http3"
@@ -176,6 +177,7 @@ func NewCloudflareWarpMasque(o Config, p netapi.Proxy) (netapi.Proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare tls config: %v", err)
 	}
+	ytls.LogPQFallback(tlsConfig)
 
 	if o.MTU == 0 {
 		o.MTU = 1280

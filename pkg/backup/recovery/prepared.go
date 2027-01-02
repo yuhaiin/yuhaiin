@@ -90,7 +90,7 @@ func importDatabaseKind(path string) string {
 
 func readImportPlan(item backupstore.RecoveryImportRecord) (*preparedImportPlan, error) {
 	var plan preparedImportPlan
-	if len(item.Plan) == 0 || len(item.Plan) > maxPreparedImportBytes || json.Unmarshal([]byte(item.Plan), &plan, json.RejectUnknownMembers(true)) != nil || plan.Version != 1 {
+	if len(item.Plan) == 0 || len(item.Plan) > maxPreparedImportBytes || json.Unmarshal([]byte(item.Plan), &plan) != nil || plan.Version != 1 {
 		return nil, errors.New("unsupported prepared recovery plan; preview the archive again")
 	}
 	tx := &plan.Transaction

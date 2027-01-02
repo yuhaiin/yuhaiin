@@ -178,7 +178,7 @@ func (s *Server) registerConfigurationChanges(register func(string, Permission, 
 			Payload    jsontext.Value `json:"payload"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2*configchange.MaxPayload+4096)
-		if json.UnmarshalRead(r.Body, &in, json.RejectUnknownMembers(true)) != nil {
+		if json.UnmarshalRead(r.Body, &in) != nil {
 			authError(w, http.StatusBadRequest)
 			return
 		}

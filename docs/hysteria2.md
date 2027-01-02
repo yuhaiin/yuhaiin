@@ -36,7 +36,7 @@ Save this inbound through the existing `inbound.put` RPC. Hysteria owns QUIC and
 }
 ```
 
-`tls_auto` creates and persists a private CA in the existing inbound store. Obtain its public `caCertBase64` through `inbound.get` and decode it to a CA PEM file for clients. Treat `caKeyBase64` as private key material. Restarting the server keeps its CA; leaf certificates are regenerated as needed. Configure a matching, nonempty SNI. TLS-auto provides a compatible ECDSA leaf certificate for QUIC and HTTP/3.
+`tls_auto` creates and persists one ECDSA CA in the existing inbound store when `caCertBase64` and `caKeyBase64` are empty; a CA that you provide or saved before is kept. Obtain its public `caCertBase64` through `inbound.get` and decode it to a CA PEM file for clients. Treat `caKeyBase64` as private key material. Restarting the server keeps its CA; leaf certificates are regenerated as needed. Configure a matching, nonempty SNI. TLS-auto provides a compatible ECDSA leaf certificate for QUIC and HTTP/3.
 
 A static `tls` transport with the existing `certificates` / `serverNameCertificate` fields is also supported. Other TCP transports and the existing custom `quic` network cannot wrap Hysteria.
 
@@ -59,7 +59,7 @@ Save a node through `node.put` (or `nodes.post`), using the usual tagged chain r
         "auth": "replace-with-your-password",
         "tls": {
           "servernames": ["hy2.example.com"],
-          "ca_cert": ["BASE64_OF_CA_PEM"],
+          "ca_cert": "BASE64_OF_CA_PEM",
           "insecure_skip_verify": false
         },
         "upload_bps": 0,
@@ -70,7 +70,7 @@ Save a node through `node.put` (or `nodes.post`), using the usual tagged chain r
 }
 ```
 
-`ca_cert` is a list of base64-encoded PEM blobs, following the existing Go TLS contract. With a publicly trusted server certificate, omit it. Certificate verification is enabled by default. `insecure_skip_verify` remains an explicit option. TLS is mandatory regardless of the optional `tls.enable` value; ALPN is managed by Hysteria. The endpoint defaults to port 443; absent explicit SNI, its hostname is used.
+`ca_cert` is one base64-encoded PEM bundle. It can hold several certificates, for example the old and the new CA during a rotation. A list of PEM blobs, as earlier versions saved it, is still read and joined into one bundle. With a publicly trusted server certificate, omit it. Certificate verification is enabled by default. `insecure_skip_verify` remains an explicit option. TLS is mandatory; ALPN is managed by Hysteria. The endpoint defaults to port 443; absent explicit SNI, its hostname is used.
 
 The client obtains its UDP transport from the preceding chain proxy. It opens one shared QUIC connection lazily, respects caller cancellation during setup, and reconnects for new requests after disconnection. Existing streams/UDP sessions fail on disconnection and are not replayed. Closing a client permanently closes it.
 

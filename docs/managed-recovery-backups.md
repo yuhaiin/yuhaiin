@@ -9,7 +9,7 @@ introduce another scheduling service or copy the entire data directory.
 
 1. Generate a backup identity with `yuhaiin recovery keygen -identity-file
    /private/recovery.key`. Keep that private file away from the server/archive
-   destination. Paste only the returned public `age1...` recipient into the page.
+   destination. Paste only the returned public `age1pq1...` recipient into the page.
 2. Choose local storage or S3. S3 reuses the existing endpoint/bucket/credential
    settings; HTTPS certificate verification remains enabled. Explicit HTTP
    endpoints remain available for existing private S3-compatible installations.

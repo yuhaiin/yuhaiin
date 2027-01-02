@@ -97,7 +97,6 @@ type Config struct {
 	PublicHost string
 	Host       string
 	Servername string
-	PQMode     string
 	Type       string
 }
 

@@ -60,6 +60,7 @@ func (b *Backup) CreateRecoveryBackup(ctx context.Context, request contractrecov
 	if policy.Target == "s3" && !options.S3.Enabled {
 		return contractrecovery.Backup{}, errors.New("full S3 backup requires enabled S3 settings")
 	}
+	warnClassicalRecipient(policy)
 	digest, err := recoveryS3Digest(options.S3)
 	if err != nil {
 		return contractrecovery.Backup{}, err

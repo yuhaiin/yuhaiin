@@ -82,7 +82,6 @@ func init() {
 		return NewClient(Config{
 			Host: config.Host,
 			TLS: ytls.TLSConfig{
-				Enable:             config.TLS.Enable,
 				ServerNames:        config.TLS.ServerNames,
 				CACert:             config.TLS.CACert,
 				InsecureSkipVerify: config.TLS.InsecureSkipVerify,
@@ -122,12 +121,7 @@ func NewClient(config Config, dd netapi.Proxy) (netapi.Proxy, error) {
 
 next:
 
-	config.TLS.Enable = true
-
 	tlsConfig := ytls.ParseTLSConfig(config.TLS)
-	if tlsConfig == nil {
-		tlsConfig = &tls.Config{}
-	}
 
 	if register.IsZero(dd) {
 		if host.IP.IsUnspecified() && host.Port == 0 {

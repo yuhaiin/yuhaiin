@@ -284,7 +284,7 @@ func respond(w http.ResponseWriter, value any, err error) {
 
 func decode(r *http.Request, w http.ResponseWriter, out any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
-	if json.UnmarshalRead(r.Body, out, json.RejectUnknownMembers(true)) != nil {
+	if json.UnmarshalRead(r.Body, out) != nil {
 		authError(w, http.StatusBadRequest)
 		return false
 	}

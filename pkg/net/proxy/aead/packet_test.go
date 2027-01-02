@@ -108,11 +108,11 @@ func TestPacket(t *testing.T) {
 	assert.NoError(t, err)
 	defer ac.Close()
 
-	pc, err = ac.PacketConn(t.Context(), netapi.EmptyAddr)
+	client, err := ac.PacketConn(t.Context(), netapi.EmptyAddr)
 	assert.NoError(t, err)
-	defer pc.Close()
+	defer client.Close()
 
-	_, err = pc.WriteTo([]byte("hello"), netapi.EmptyAddr)
+	_, err = client.WriteTo([]byte("hello"), netapi.EmptyAddr)
 	assert.NoError(t, err)
 
 	time.Sleep(time.Second)

@@ -157,6 +157,10 @@ to a new address. A peer also drops the direct path after the discovery server
 reports its partner offline three times in a row, about 6 seconds. New
 connections then fail at the outbound's 8-second wait for a direct path.
 
+Peers that both support it agree on a WireGuard preshared key with ML-KEM-768,
+so recorded traffic stays protected against a future quantum computer. Older
+peers connect without it.
+
 ## View and manage peers
 
 Open **Peer tunnels** on the calling-side Outbounds page. It lists publishers

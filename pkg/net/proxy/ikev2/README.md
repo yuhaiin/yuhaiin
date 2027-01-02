@@ -25,6 +25,9 @@ server. `server_id` optionally pins the expected server identity. UDP/NAT-T is
 the default. Set `tcp` only when the gateway supports RFC 8229 TCP
 encapsulation. `mtu` optionally lowers the server's recommended tunnel MTU.
 
+The client offers the hybrid ML-KEM-768 key exchange (RFC 9370) first. When the
+gateway declines it, the client logs a warning and uses the classical group.
+
 EAP-MSCHAPv2 is a legacy method whose required DES/SHA-1 challenge algorithms
 are weak and allow offline password guessing. Enable it only when the gateway
 requires it, and use a strong, unique password. The PSK does not remove this

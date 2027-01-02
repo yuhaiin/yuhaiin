@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -129,7 +130,7 @@ func parseSSLink(u *url.URL, group string) (contractnode.Node, error) {
 		chain = append(chain, obfs)
 	case opts["v2ray"] == "true" && opts["mode"] == "websocket":
 		if opts["tls"] == "true" {
-			tls, err := linkProtocol(contractnode.TLS{Enable: true, ServerNames: []string{opts["host"]}})
+			tls, err := linkProtocol(contractnode.TLS{ServerNames: []string{opts["host"]}})
 			if err != nil {
 				return contractnode.Node{}, err
 			}
@@ -154,7 +155,7 @@ func parseTrojanLink(u *url.URL, group string) (contractnode.Node, error) {
 		return contractnode.Node{}, errors.New("missing trojan password")
 	}
 	sni := u.Query().Get("sni")
-	tls, err := linkProtocol(contractnode.TLS{Enable: true, ServerNames: nonEmptyStrings(sni)})
+	tls, err := linkProtocol(contractnode.TLS{ServerNames: nonEmptyStrings(sni)})
 	if err != nil {
 		return contractnode.Node{}, err
 	}
@@ -262,7 +263,7 @@ func parseVMessLink(raw, group string) (contractnode.Node, error) {
 		if sni == "" {
 			sni = params.Host
 		}
-		tls, err := linkProtocol(contractnode.TLS{Enable: true, ServerNames: nonEmptyStrings(sni), InsecureSkipVerify: !params.VerifyCert})
+		tls, err := linkProtocol(contractnode.TLS{ServerNames: nonEmptyStrings(sni), InsecureSkipVerify: !params.VerifyCert})
 		if err != nil {
 			return contractnode.Node{}, err
 		}
@@ -398,7 +399,12 @@ func decodeSharedProtocol(name string, data json.RawMessage) (contractnode.Proto
 	case "simple":
 		return decodeSharedPayload[contractnode.Simple](data)
 	case "tls":
-		return decodeSharedPayload[contractnode.TLS](data)
+		// The whole protocol is needed to read a disabled layer of an earlier version.
+		var protocol contractnode.Protocol
+		if err := json.Unmarshal(slices.Concat([]byte(`{"type":"tls","tls":`), data, []byte(`}`)), &protocol); err != nil {
+			return contractnode.Protocol{}, errors.New("invalid shared protocol payload")
+		}
+		return protocol, nil
 	case "shadowsocks":
 		return decodeSharedPayload[contractnode.Shadowsocks](data)
 	case "shadowsocksr":

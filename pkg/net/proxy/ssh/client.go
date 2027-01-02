@@ -36,6 +36,7 @@ type Client struct {
 	upstream  netapi.Proxy
 	config    gossh.ClientConfig
 	keepAlive time.Duration
+	fallback  ytls.PQFallbackLog
 
 	mu           sync.Mutex
 	client       *gossh.Client
@@ -78,15 +79,9 @@ func NewClient(config contractnode.SSH, upstream netapi.Proxy) (netapi.Proxy, er
 	if len(methods) == 0 {
 		return nil, errors.New("SSH password or private key is required")
 	}
-	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
-		return nil, fmt.Errorf("SSH pq_mode: %w", err)
-	}
 	clientCfg := gossh.ClientConfig{
 		User: strings.TrimSpace(config.User), Auth: methods, HostKeyCallback: callback,
 		HostKeyAlgorithms: algorithms,
-	}
-	if ytls.IsStrictPQ(config.PQMode) {
-		clientCfg.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
 	}
 	return &Client{
 		upstream:  upstream,
@@ -218,6 +213,11 @@ func (c *Client) establish(ctx context.Context, target netapi.Address) (*gossh.C
 	if err != nil {
 		_ = raw.Close()
 		return nil, fmt.Errorf("SSH handshake: %w", err)
+	}
+	if m, ok := connection.(gossh.AlgorithmsConnMetadata); ok {
+		if kex := m.Algorithms().KeyExchange; kex != gossh.KeyExchangeMLKEM768X25519 {
+			c.fallback.Log("ssh", kex, "server", target.String())
+		}
 	}
 	return gossh.NewClient(connection, channels, requests), nil
 }

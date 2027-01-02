@@ -219,6 +219,11 @@ func (e *Client) ClientHandshake(ctx context.Context, conn net.Conn) (net.Conn, 
 		return nil, errRealityVerificationFailed
 	}
 
+	// The server picks the group from the decoy's answer.
+	if group := uConn.HandshakeState.ServerHello.ServerShare.Group; group != utls.X25519MLKEM768 {
+		log.Debug("REALITY negotiated a classical key exchange", "server", e.utls.ServerName, "group", group)
+	}
+
 	return uConn, nil
 }
 

@@ -99,7 +99,7 @@ func TestTLSProtocolCompatibility(t *testing.T) {
 
 					var client netapi.Proxy = tlsCompatDialer{addr: base.Addr().String()}
 					client, err = register.Wrap(contractnode.Protocol{Type: "tls", TLS: &contractnode.TLS{
-						Enable: true, CACert: [][]byte{caCert},
+						CACert:      caCert,
 						ServerNames: []string{"*.example.com"}, NextProtos: alpn.protos,
 					}}, client)
 					assert.NoError(t, err)

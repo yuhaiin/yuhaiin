@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,6 +101,11 @@ type PeerConfig struct {
 }
 
 func NewClient(conf Config, _ netapi.Proxy) (netapi.Proxy, error) {
+	for i, peer := range conf.Peers {
+		if err := CheckPreSharedKey("wireguard", i, peer.PreSharedKey); err != nil {
+			return nil, err
+		}
+	}
 	return newClient(conf, newNetBindClient(conf.Reserved), false)
 }
 
@@ -194,6 +200,18 @@ func (w *Wireguard) AutoConnect(context.Context) error {
 		}
 	}
 	return nil
+}
+
+// setPreSharedKey changes the preshared key of a peer on the running device. It
+// takes effect with the next handshake; a zero key removes it.
+func (w *Wireguard) setPreSharedKey(peer, key [32]byte) error {
+	w.lifecycleMu.Lock()
+	defer w.lifecycleMu.Unlock()
+	if w.closed || w.device == nil {
+		return net.ErrClosed
+	}
+	return w.device.IpcSetOperation(strings.NewReader(
+		fmt.Sprintf("public_key=%x\nupdate_only=true\npreshared_key=%x\n", peer, key)))
 }
 
 // StackDiagnostic reads an existing userspace TCP stack without a peer probe.

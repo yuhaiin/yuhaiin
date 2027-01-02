@@ -36,6 +36,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/localwrap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	updatemaintenance "github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
@@ -367,6 +368,7 @@ func run(args []string) (resultErr error) {
 		if server.TLSConfig == nil {
 			server.TLSConfig = managementtls.ServerConfig(tlsCertificate)
 		}
+		ytls.LogPQFallback(server.TLSConfig)
 		serverListener = managementtls.NewProtocolListener(lis, server.TLSConfig)
 		if generatedTLSCertificate {
 			fmt.Fprintf(os.Stderr, "Management HTTPS generated a self-signed certificate; its private key is stored in %s/management-tls.pem.\n", *path)

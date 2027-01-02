@@ -48,8 +48,8 @@ yuhaiin recovery keygen -identity-file /private/offline/recovery.key
 ```
 
 The command refuses to overwrite an existing identity file. It writes the
-private X25519 identity with owner-only permissions and returns only its public
-`age1...` recipient as JSON. A scheduled encryptor needs that public recipient;
+private hybrid (ML-KEM-768 + X25519) identity with owner-only permissions and
+returns only its public `age1pq1...` recipient as JSON. A scheduled encryptor needs that public recipient;
 it does not need the private identity beside its archives.
 
 Stop the service and all external certificate/identity writers, then create an
@@ -57,7 +57,7 @@ encrypted snapshot set using the public recipient returned by keygen:
 
 ```sh
 yuhaiin recovery create -path /var/lib/yuhaiin \
-  -archive /backups/instance.yhb -maintenance -recipient age1...
+  -archive /backups/instance.yhb -maintenance -recipient age1pq1...
 ```
 
 `-maintenance` acknowledges that all writers are stopped, including older
@@ -326,7 +326,8 @@ is recorded in the manifest, ordinary configuration or logs.
 
 Two mutually exclusive key modes are supported:
 
-- External X25519 public recipient / private identity. No password KDF is needed.
+- External age public recipient / private identity, either hybrid
+  (`age1pq1...`) or classical X25519 (`age1...`). No password KDF is needed.
 - Passphrase encryption using age's default scrypt work factor `logN=18`.
   Decryption rejects larger work factors before deriving a key. The fixed scrypt
   working memory is approximately 256 MiB, independent of backup size; KDF work

@@ -532,11 +532,14 @@ func decodeConfigBackup(data []byte) (ConfigBackup, error) {
 	if len(data) == 0 || len(data) > MaxConfigBackupBytes {
 		return backup, errors.New("configuration backup must be between 1 byte and 32 MiB")
 	}
-	if err := json.Unmarshal(data, &backup, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &backup); err != nil {
 		return backup, fmt.Errorf("invalid backup: %w", err)
 	}
 	if backup.Format != "yuhaiin-config" || (backup.Version != 1 && backup.Version != 2) {
 		return backup, errors.New("unsupported configuration backup format or version")
+	}
+	if backup.Tables == nil {
+		return backup, errors.New("incomplete configuration backup")
 	}
 	backup.missingLegacyTables = make(map[string]bool)
 	for name, columns := range map[string][]string{
@@ -680,12 +683,13 @@ func configCell(cell jsontext.Value) (any, error) {
 	}
 	if len(cell) > 0 && cell[0] == '{' {
 		var blob struct {
-			Base64 string `json:"base64"`
+			Base64 *string `json:"base64"`
 		}
-		if err := json.Unmarshal(cell, &blob, json.RejectUnknownMembers(true)); err != nil {
+		// Another kind of cell must not restore as an empty value.
+		if err := json.Unmarshal(cell, &blob); err != nil || blob.Base64 == nil {
 			return nil, errors.New("invalid binary backup cell")
 		}
-		return base64.StdEncoding.DecodeString(blob.Base64)
+		return base64.StdEncoding.DecodeString(*blob.Base64)
 	}
 	if len(cell) > 0 && cell[0] == '"' {
 		var value string

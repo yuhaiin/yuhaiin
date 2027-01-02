@@ -77,7 +77,7 @@ func TestContractSchemasAreUsable(t *testing.T) {
 			t.Errorf("%s schema has no definitions", name)
 		}
 	}
-	node := `{"id":"n","name":"n","group":"g","origin":"manual","enabled":true,"chain":[{"type":"simple","simple":{"host":"192.0.2.1","port":443}},{"type":"tls","tls":{"enable":true}}]}`
+	node := `{"id":"n","name":"n","group":"g","origin":"manual","enabled":true,"chain":[{"type":"simple","simple":{"host":"192.0.2.1","port":443}},{"type":"tls","tls":{"servernames":["a.example"]}}]}`
 	if err := validate(t, schemaFor[contractnode.Node](), node); err != nil {
 		t.Fatal(err)
 	}

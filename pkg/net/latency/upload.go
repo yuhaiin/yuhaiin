@@ -99,7 +99,7 @@ func measureUpload(ctx context.Context, p netapi.Proxy, request contract.SpeedTe
 		return result, errors.New("upload acknowledgement exceeds its limit")
 	}
 	var ack UploadAcknowledgement
-	if err := json.Unmarshal(raw, &ack, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(raw, &ack); err != nil {
 		return result, errors.New("invalid upload acknowledgement")
 	}
 	start, n, finished := body.snapshot()

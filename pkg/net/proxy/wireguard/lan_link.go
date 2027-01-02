@@ -18,6 +18,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
@@ -83,6 +84,8 @@ type managedLink struct {
 	lastError error
 	// localIPs and peerIPs are the tunnel addresses of the active session.
 	localIPs, peerIPs []netip.Addr
+	// postQuantum is set while the active session has a negotiated preshared key.
+	postQuantum bool
 	// exchange is the active session's provisioning exchange.
 	exchange *peerrendezvous.LinkExchange
 	// peerList is what a gateway link serves to its client; peers is what a
@@ -156,6 +159,7 @@ func (m *managedLink) status() transport.LANLinkStatus {
 	}
 	m.mu.Lock()
 	peer, lastError, local, remote, peers := m.active, m.lastError, m.localIPs, m.peerIPs, m.peers
+	status.PostQuantum = m.postQuantum
 	m.mu.Unlock()
 	status.State = "connecting"
 	if lastError != nil {
@@ -238,6 +242,7 @@ func (m *managedLink) peer(ctx context.Context) (*peerDialer, error) {
 func (m *managedLink) update(session *lanLinkSession, err error) {
 	m.mu.Lock()
 	m.active, m.lastError, m.localIPs, m.peerIPs, m.exchange, m.peers = nil, err, nil, nil, nil, nil
+	m.postQuantum = session != nil && session.offer.PreSharedKey != [32]byte{}
 	if session != nil {
 		m.active, m.localIPs, m.peerIPs, m.exchange = session.peer, session.localIPs, session.peerIPs, session.exchange
 		if m.early.exchange == session.exchange {
@@ -256,7 +261,7 @@ func (m *managedLink) run() {
 		session, err := m.connect()
 		if err == nil {
 			m.update(session, nil)
-			m.waitForAssignmentChange(session.exchange, session.offer)
+			m.waitForAssignmentChange(session)
 			m.update(nil, nil)
 			if session.flows != nil {
 				_ = session.flows.Close()
@@ -275,15 +280,30 @@ func (m *managedLink) run() {
 	}
 }
 
-func (m *managedLink) waitForAssignmentChange(exchange *peerrendezvous.LinkExchange, offer peerrendezvous.LinkOffer) {
+// waitForAssignmentChange returns when the session needs a new tunnel. A new
+// preshared key is applied to the running one.
+func (m *managedLink) waitForAssignmentChange(session *lanLinkSession) {
+	current := session.offer
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
-		case next := <-exchange.Results():
-			if !offer.SameAssignment(next) {
+		case next := <-session.exchange.Results():
+			if !current.SameAssignment(next) {
 				return
 			}
+			if next.PreSharedKey == current.PreSharedKey {
+				continue
+			}
+			if err := session.peer.setPreSharedKey(current.PublicKey, next.PreSharedKey); err != nil {
+				log.Warn("LAN Link preshared key update failed", "err", err)
+				return
+			}
+			current.PreSharedKey = next.PreSharedKey
+			m.mu.Lock()
+			m.postQuantum = next.PreSharedKey != [32]byte{}
+			m.mu.Unlock()
+			session.exchange.PreSharedKeyInstalled(next.PreSharedKey)
 		}
 	}
 }
@@ -414,6 +434,9 @@ func (m *managedLink) connect() (*lanLinkSession, error) {
 		PrivateKey: m.privateKey, PeerPublicKey: base64.StdEncoding.EncodeToString(offer.PublicKey[:]),
 		LocalIPs: local, PeerIPs: remote, Routes: routes,
 	}
+	if offer.PreSharedKey != [32]byte{} {
+		cfg.PreSharedKey = base64.StdEncoding.EncodeToString(offer.PreSharedKey[:])
+	}
 	socket := boot.Load()
 	var first atomic.Pointer[peerrendezvous.Socket]
 	first.Store(socket)
@@ -447,7 +470,7 @@ func (m *managedLink) connect() (*lanLinkSession, error) {
 	incoming := role == peerrendezvous.Publisher || (len(subnets) != 0 && m.allowIncoming)
 	w, err := newClient(Config{
 		TCPSettings: m.tcp, SecretKey: cfg.PrivateKey, Endpoint: addrStrings(local), MTU: 1280,
-		Peers: []PeerConfig{{PublicKey: cfg.PeerPublicKey, Endpoint: bind.openAddr.Load().String(), AllowedIPs: allowed}},
+		Peers: []PeerConfig{{PublicKey: cfg.PeerPublicKey, PreSharedKey: cfg.PreSharedKey, Endpoint: bind.openAddr.Load().String(), AllowedIPs: allowed}},
 	}, bind, incoming)
 	if err != nil {
 		_ = socket.Close()
@@ -487,6 +510,7 @@ func (m *managedLink) connect() (*lanLinkSession, error) {
 		_ = w.Close()
 		return nil, err
 	}
+	exchange.PreSharedKeyInstalled(offer.PreSharedKey)
 	if role == peerrendezvous.Dialer {
 		prefixes, _ := transport.ParseLANLinkRoutes(routes)
 		prefixes = append(prefixes, subnets...)
@@ -496,7 +520,8 @@ func (m *managedLink) connect() (*lanLinkSession, error) {
 }
 
 func awaitLinkOffer(ctx context.Context, socket *peerrendezvous.Socket, exchange *peerrendezvous.LinkExchange) (peerrendezvous.LinkOffer, error) {
-	var buf [1200]byte
+	// Large enough for the ML-KEM messages of the preshared key exchange.
+	var buf [2048]byte
 	for {
 		select {
 		case <-ctx.Done():
