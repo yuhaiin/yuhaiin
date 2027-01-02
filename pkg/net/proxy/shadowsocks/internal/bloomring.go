@@ -80,13 +80,3 @@ func (r *BloomRing) test(b []byte) bool {
 	}
 	return false
 }
-
-func (r *BloomRing) Check(b []byte) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.Test(b) {
-		return true
-	}
-	r.Add(b)
-	return false
-}
