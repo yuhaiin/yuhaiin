@@ -66,3 +66,55 @@ func BenchmarkProcSearch(b *testing.B) {
 		}
 	}
 }
+
+// A lookup for a process that owned a recent socket must not scan the others,
+// and a recent PID must never be trusted without checking its sockets.
+func TestProcSearchTriesRecentOwnersFirst(t *testing.T) {
+	recentProcs = recentPIDs{}
+	t.Cleanup(func() { recentProcs = recentPIDs{} })
+	root, inode, uid := procSearchFixture(t)
+	opens := 0
+	calls := defaultProcSearchCalls
+	calls.openat = func(fd int, name []byte) (int, error) {
+		opens++
+		return defaultProcSearchCalls.openat(fd, name)
+	}
+	find := func(inode uint32) (uint, error) {
+		opens = 0
+		_, pid, err := resolveProcessNameByProcSearchAt(root, inode, uid, calls)
+		return pid, err
+	}
+	if pid, err := find(inode); err != nil || pid != 1031 {
+		t.Fatalf("pid=%d err=%v", pid, err)
+	}
+	if pid, err := find(inode); err != nil || pid != 1031 || opens != 2 {
+		t.Fatalf("recent owner: pid=%d err=%v opens=%d, want 2", pid, err, opens)
+	}
+	// The socket moves to another process: the recent one no longer has it.
+	if err := os.Remove(filepath.Join(root, "1031", "fd", "63")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("socket:[4321]", filepath.Join(root, "1005", "fd", "64")); err != nil {
+		t.Fatal(err)
+	}
+	if pid, err := find(inode); err != nil || pid != 1005 {
+		t.Fatalf("moved socket: pid=%d err=%v", pid, err)
+	}
+	if pid, err := find(9999); err == nil {
+		t.Fatalf("unknown socket found in %d", pid)
+	}
+	if opens != 64 {
+		t.Fatalf("a miss opened %d directories, want each of 32 processes once", opens)
+	}
+}
+
+func TestRecentPIDsKeepsDistinctLatest(t *testing.T) {
+	var r recentPIDs
+	for pid := uint32(1); pid <= 10; pid++ {
+		r.add(pid)
+	}
+	r.add(5)
+	if got, want := r.load(), [8]uint32{5, 10, 9, 8, 7, 6, 4, 3}; got != want {
+		t.Fatalf("recent = %v, want %v", got, want)
+	}
+}

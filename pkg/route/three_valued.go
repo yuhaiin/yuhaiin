@@ -52,7 +52,10 @@ type evaluation struct {
 	// unresolved is set while the addresses of a domain are not looked up. Its
 	// lists with IP rules are unknown instead of false.
 	unresolved *hostMatcher
-	// needIPs reports that such a list was reached.
+	// geoUnknown is set while the country of a domain is not looked up, for the
+	// same reason.
+	geoUnknown bool
+	// needIPs reports that such a list or a country condition was reached.
 	needIPs bool
 }
 
@@ -77,6 +80,15 @@ func (e *evaluation) evaluate(ctx context.Context, m Matcher, addr netapi.Addres
 			return matchTrue
 		}
 		return e.listMiss(string(matcher))
+	case *Geoip:
+		if e.geoUnknown {
+			e.needIPs = true
+			return matchUnknown
+		}
+		if matcher.Match(ctx, addr) {
+			return matchTrue
+		}
+		return matchFalse
 	case unavailableListMatcher:
 		matcher.Match(ctx, addr)
 		return matchUnknown

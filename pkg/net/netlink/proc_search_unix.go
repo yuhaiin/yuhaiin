@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"unsafe"
@@ -27,6 +28,32 @@ type procSearchBuffers struct {
 	link [32]byte
 	exe  [4096]byte
 }
+
+// recentPIDs holds the last distinct socket owners, most recent first. Most
+// connections of a host come from a few processes.
+type recentPIDs struct {
+	mu   sync.Mutex
+	pids [8]uint32 // zero-terminated unless full
+}
+
+func (r *recentPIDs) load() [8]uint32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pids
+}
+
+func (r *recentPIDs) add(pid uint32) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := slices.Index(r.pids[:], pid)
+	if i < 0 {
+		i = len(r.pids) - 1
+	}
+	copy(r.pids[1:i+1], r.pids[:i])
+	r.pids[0] = pid
+}
+
+var recentProcs recentPIDs
 
 var procSearchPool = sync.Pool{New: func() any { return new(procSearchBuffers) }}
 var procFDName = [...]byte{'f', 'd', 0}
@@ -63,11 +90,11 @@ func findProcessInProc(root string, inode, uid uint32, netns uint64, calls procS
 	var path string
 	var pid uint
 	var matchErr error
-	_, err = scanProcDirectory(procFD, scratch.pids[:], func(name []byte) bool {
-		id, ok := procNumber(name)
-		if !ok {
-			return false
-		}
+	// Without a recent owner the whole of /proc is scanned, so try the processes
+	// that owned the last sockets first. Everything about them is checked again:
+	// a recycled PID is only a wasted attempt.
+	tried := recentProcs.load()
+	search := func(id uint32, name []byte) bool {
 		pidFD, err := calls.openat(procFD, name)
 		if err != nil {
 			return false
@@ -104,7 +131,21 @@ func findProcessInProc(root string, inode, uid uint32, netns uint64, calls procS
 		// a /proc/PID path that could now refer to a recycled PID.
 		pid = uint(id)
 		path, matchErr = readProcExecutable(pidFD, scratch.exe[:], calls)
+		recentProcs.add(id)
 		return true
+	}
+	for _, id := range tried {
+		if id == 0 {
+			break
+		}
+		var name [11]byte
+		if search(id, append(strconv.AppendUint(name[:0], uint64(id), 10), 0)) {
+			return path, pid, matchErr
+		}
+	}
+	_, err = scanProcDirectory(procFD, scratch.pids[:], func(name []byte) bool {
+		id, ok := procNumber(name)
+		return ok && !slices.Contains(tried[:], id) && search(id, name)
 	})
 	if pid != 0 {
 		return path, pid, matchErr
