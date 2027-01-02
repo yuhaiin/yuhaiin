@@ -38,7 +38,6 @@ import (
 	routepkg "github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
-	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
 	"github.com/Asutorufa/yuhaiin/pkg/sysproxy"
@@ -76,6 +75,7 @@ type AppInstance struct {
 	ConfigurationChanges configchange.Backend
 	*StartOptions
 	closers  *closers
+	stores   stores
 	profiler *profilerService
 	// shareFeeds serves share feeds outside the management guard.
 	shareFeeds http.Handler
@@ -139,6 +139,8 @@ func (m *moduleCloser) Close() error {
 }
 
 func (app *AppInstance) RegisterServer(ctx context.Context) error {
+	// The v2 API and MCP take the profiler from app, so it must exist first.
+	registerProfilerHTTP(app)
 	if err := registerV2HTTP(ctx, app); err != nil {
 		return err
 	}
@@ -146,7 +148,6 @@ func (app *AppInstance) RegisterServer(ctx context.Context) error {
 		return err
 	}
 	RegisterHTTP(app.Mux, app.Frontend)
-	registerProfilerHTTP(app)
 	return app.protectManagement(ctx)
 }
 
@@ -155,70 +156,38 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		app.Frontend = frontend.New(app.ConfigPath, yf.Content)
 	}
 	var inboundStore httpapi.InboundStore
-	var nodeStore *store.NodeStore
-	var subscriptionStore *store.SubscriptionStore
-	var resolverStore *store.ResolverStore
-	resolverConfig := app.ResolverCfg
-	var routeSettingsStore *store.RouteSettingsStore
-	var routeListStore *store.RouteListStore
-	var routeRegistryStore *store.RouteRegistryStore
 	var registryCatalogs httpapi.RegistryCatalogController
-	var routeRuleStore *store.RouteRuleStore
-	var routeEditor *store.RouteEditorStore
 	var selectors httpapi.SelectorController
 	subscribeController := app.Subscribe
-	if sqlStore := app.StateStore; sqlStore != nil {
-		db, err := sqlStore.SQLDB(ctx)
-		if err != nil {
+	if stores := app.stores; stores.db != nil {
+		if app.SystemNetwork != nil {
+			// Load before inbounds start so their TUNs attach to saved rules.
+			if err := app.SystemNetwork.SetStore(ctx, stores.systemNetwork); err != nil {
+				log.Error("load System Network configuration failed", "err", err)
+			}
+			app.SystemNetwork.SetInbounds(systemNetworkInbounds{stores.inbounds})
+		}
+		inboundRuntimeStore := inbound.NewStore(stores.inbounds, app.Inbound)
+		if app.SystemNetwork != nil {
+			inboundRuntimeStore.SetLegacyTunMigration(app.SystemNetwork)
+		}
+		if err := inboundRuntimeStore.Sync(ctx); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			log.Error("init v2 sqlite store failed", "err", err)
-		} else {
-			plainInboundStore := store.NewInboundStore(db)
-			if app.SystemNetwork != nil {
-				// Load before inbounds start so their TUNs attach to saved rules.
-				if err := app.SystemNetwork.SetStore(ctx, store.NewSystemNetworkStore(db)); err != nil {
-					log.Error("load System Network configuration failed", "err", err)
-				}
-				app.SystemNetwork.SetInbounds(systemNetworkInbounds{plainInboundStore})
-			}
-			inboundRuntimeStore := inbound.NewStore(plainInboundStore, app.Inbound)
-			if app.SystemNetwork != nil {
-				inboundRuntimeStore.SetLegacyTunMigration(app.SystemNetwork)
-			}
-			if err := inboundRuntimeStore.Sync(ctx); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				log.Error("sync v2 inbound runtime failed", "err", err)
-			}
-			inboundStore = inboundRuntimeStore
-			nodeStore = store.NewNodeStore(db)
-			subscriptionStore = store.NewSubscriptionStore(db)
-			resolverStore = store.NewResolverStore(db)
-			resolverConfig = store.NewResolverConfigRuntimeStore(store.NewResolverConfigStore(db), app.ResolverCfg)
-			routeSettingsStore = store.NewRouteSettingsStore(db)
-			routeListStore = store.NewRouteListStore(db)
-			routeRegistryStore = store.NewRouteRegistryStore(db)
-			registryCatalogs = routepkg.NewRegistryCatalogService(routeRegistryStore)
-			routeRuleStore = store.NewRouteRuleStore(db)
-			routeEditor = store.NewRouteEditorStore(db)
-			if runtime, ok := app.Rules.(routepkg.ConfigurationRuntime); ok {
-				app.ConfigurationChanges = routepkg.NewConfigurationChanges(db, runtime)
-			}
-			selectors = store.NewSelectorStore(db)
-			if app.NodeRuntime != nil {
-				selectors = node.NewSelectorService(app.NodeRuntime)
-			}
-			if app.NodeRuntime != nil {
-				subscribeController = node.NewSubscribe(app.NodeRuntime, subscriptionStore)
-			}
+			log.Error("sync v2 inbound runtime failed", "err", err)
 		}
-	}
-
-	if subscriptionStore != nil {
-		app.shareFeeds = httpapi.NewShareFeedHandler(subscriptionStore)
+		inboundStore = inboundRuntimeStore
+		registryCatalogs = routepkg.NewRegistryCatalogService(stores.routeRegistries)
+		if runtime, ok := app.Rules.(routepkg.ConfigurationRuntime); ok {
+			app.ConfigurationChanges = routepkg.NewConfigurationChanges(stores.db, runtime)
+		}
+		selectors = stores.selectors
+		if app.NodeRuntime != nil {
+			selectors = node.NewSelectorService(app.NodeRuntime)
+			subscribeController = node.NewSubscribe(app.NodeRuntime, stores.subscriptions)
+		}
+		app.shareFeeds = httpapi.NewShareFeedHandler(stores.subscriptions)
 	}
 	recoveryPoints, _ := app.Backup.(updatepkg.RecoveryPoints)
 	app.Operations = httpapi.NewOperations(httpapi.Services{
@@ -226,15 +195,15 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		Gateway:           app.Gateway,
 		Settings:          app.Setting,
 		Inbounds:          inboundStore,
-		Nodes:             nodeStore,
+		Nodes:             app.stores.nodes,
 		Node:              app.Node,
-		Subscriptions:     subscriptionStore,
-		Resolvers:         resolverStore,
+		Subscriptions:     app.stores.subscriptions,
+		Resolvers:         app.stores.resolvers,
 		Resolver:          app.Resolver,
 		FakeIP:            app.FakeIP,
 		DNSHistory:        app.DNSHistory,
 		ResolverCache:     app.ResolverCache,
-		ResolverConfig:    resolverConfig,
+		ResolverConfig:    app.ResolverCfg,
 		Connections:       app.Connections,
 		Tools:             app.Tools,
 		Diagnostics:       app.Diagnostics,
@@ -242,13 +211,13 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		Frontend:          app.Frontend,
 		Backup:            app.Backup,
 		Lists:             app.Lists,
-		RouteSettings:     routeSettingsStore,
-		RouteLists:        routeListStore,
-		RouteRegistries:   routeRegistryStore,
+		RouteSettings:     app.stores.routeSettings,
+		RouteLists:        app.stores.routeLists,
+		RouteRegistries:   app.stores.routeRegistries,
 		RegistryCatalogs:  registryCatalogs,
 		Rules:             app.Rules,
-		RouteRules:        routeRuleStore,
-		RouteEditor:       routeEditor,
+		RouteRules:        app.stores.routeRules,
+		RouteEditor:       app.stores.routeEditor,
 		Selectors:         selectors,
 		Subscribe:         subscribeController,
 		SystemNetwork:     systemNetworkController(app.SystemNetwork),
@@ -258,7 +227,7 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 	httpapi.RegisterOperations(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		// The outer management gate covers all routes, including auxiliary
 		// registrations, and establishes a Principal before this handler runs.
-		handleRPCFunc(app.Mux, nil, nil, pattern, handler)
+		HandleFunc(app.Mux, pattern, handler)
 	}, app.Operations)
 	return ctx.Err()
 }
@@ -314,8 +283,6 @@ type StartOptions struct {
 
 	ProcessDumper netapi.ProcessDumper
 
-	Auth *Auth
-
 	// Optional management HTTP middleware. Without it, only local peers can
 	// access management routes; no identity database or auth routes are loaded.
 	HTTPMiddleware httpapi.Middleware
@@ -348,35 +315,14 @@ type MigrationStore interface {
 	Migrate(context.Context) error
 }
 
-func HandleFunc(mux *http.ServeMux, auth *Auth, path string, b func(http.ResponseWriter, *http.Request) error) {
-	handleFunc(mux, auth, nil, path, b)
-}
-
-func handleFunc(mux *http.ServeMux, auth *Auth, policy *managementOriginPolicy, path string, b func(http.ResponseWriter, *http.Request) error) {
+// HandleFunc adapts an error-returning handler. The management gate around the
+// whole mux authenticates requests and checks their Origin.
+func HandleFunc(mux *http.ServeMux, path string, b func(http.ResponseWriter, *http.Request) error) {
 	mux.Handle(path, http.HandlerFunc(func(ow http.ResponseWriter, r *http.Request) {
 		w := &wrapResponseWriter{ow, false}
-
-		if policy != nil {
-			if !policy.authorize(auth, r) {
-				http.Error(w, "Management API requires a trusted Origin and authentication for remote clients", http.StatusForbidden)
-				return
-			}
-			cross(r, w)
-		}
-		// Browser CORS preflights never include Basic credentials. Handle them
-		// before authentication; the actual RPC request is still authenticated.
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
-		}
-
-		if auth != nil {
-			username, password, ok := r.BasicAuth()
-			if !ok || !auth.authenticate(r.Context(), password, username) {
-				// ow.Header().Set("WWW-Authenticate", `Basic realm="restricted", charset="UTF-8"`)
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
 		}
 
 		err := b(w, r)
@@ -394,19 +340,6 @@ func handleFunc(mux *http.ServeMux, auth *Auth, policy *managementOriginPolicy, 
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
-}
-
-func cross(r *http.Request, w http.ResponseWriter) {
-	// Only validated browser origins reach this point. Echo the exact origin
-	// instead of mixing an unrestricted wildcard with credentialed requests.
-	if origin := r.Header.Get("Origin"); origin != "" {
-		w.Header().Add("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-	}
-	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-	w.Header().Set("Access-Control-Expose-Headers", "Authorization")
 }
 
 type wrapResponseWriter struct {
@@ -518,7 +451,7 @@ func RegisterHTTP(mux *http.ServeMux, sources ...fs.FS) {
 	mux.HandleFunc("GET /debug/pprof/symbol", pprofHandler(pprof.Symbol))
 	mux.HandleFunc("GET /debug/pprof/trace", pprofHandler(pprof.Trace))
 
-	HandleFunc(mux, nil, "OPTIONS /", func(w http.ResponseWriter, r *http.Request) error { return nil })
+	HandleFunc(mux, "OPTIONS /", func(w http.ResponseWriter, r *http.Request) error { return nil })
 
 	handleFront(mux, sources...)
 	registerFrontendRecovery(mux)

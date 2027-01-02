@@ -16,7 +16,9 @@ func TestProtocolCredentialsAndKeysNeverAppearInMaskedJSON(t *testing.T) {
 	value := struct {
 		Node    node.Node
 		Inbound inbound.Inbound
+		Peers   inbound.WireguardProtocol
 	}{
+		Peers: inbound.WireguardProtocol{Peers: []inbound.WireguardPeer{{PublicKey: "public-peer", PreSharedKey: "reusable-proof-inbound-psk"}}},
 		Node: node.Node{Chain: []node.Protocol{
 			{Type: "vmess", Vmess: &node.Vmess{UUID: "reusable-proof-vmess"}},
 			{Type: "hysteria2", Hysteria2: &node.Hysteria2{Auth: "reusable-proof-auth", SalamanderPassword: "reusable-proof-obfs"}},

@@ -223,9 +223,7 @@ func run(args []string) (resultErr error) {
 
 	setting := migrate.NewStateDB(paths.PathGenerator.State(*path))
 
-	var auth *app.Auth
 	if *username != "" || *password != "" {
-		auth = app.NewAuth(*username, *password)
 		log.Warn("legacy -u/-p management credentials are no longer accepted; use the web setup/login and remove these flags")
 	}
 
@@ -240,7 +238,6 @@ func run(args []string) (resultErr error) {
 	app, err := app.Start(&app.StartOptions{
 		ConfigPath:            *path,
 		DelayCertificateStart: true,
-		Auth:                  auth,
 		HTTPMiddleware:        identities.Middleware,
 		ProxyAuthentication:   identities.Proxy,
 		TrafficAccess:         identities.Access.Controller,

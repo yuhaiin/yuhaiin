@@ -37,26 +37,3 @@ func (s *ResolverConfigStore) SaveResponseRules(ctx context.Context, config cont
 	}
 	return config, tx.Commit()
 }
-
-func (s *ResolverConfigRuntimeStore) ResponseRules(ctx context.Context) (contract.ResponseRules, error) {
-	if s.Store != nil {
-		return s.Store.ResponseRules(ctx)
-	}
-	if runtime, ok := s.Runtime.(contract.ResponseRulesController); ok {
-		return runtime.ResponseRules(ctx)
-	}
-	return contract.ResponseRules{}, errors.New("DNS response rules are unavailable")
-}
-
-func (s *ResolverConfigRuntimeStore) SaveResponseRules(ctx context.Context, config contract.ResponseRules) (contract.ResponseRules, error) {
-	if s.Runtime != nil {
-		if runtime, ok := s.Runtime.(contract.ResponseRulesController); ok {
-			return runtime.SaveResponseRules(ctx, config)
-		}
-		return config, errors.New("DNS response rules runtime is unavailable")
-	}
-	if s.Store != nil {
-		return s.Store.SaveResponseRules(ctx, config)
-	}
-	return config, errors.New("DNS response rules store is unavailable")
-}

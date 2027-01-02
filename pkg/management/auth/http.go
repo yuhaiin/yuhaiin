@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
@@ -215,30 +216,49 @@ func (s *Server) Wrap(mux *http.ServeMux) http.Handler {
 		}
 		ctx, cancel := context.WithCancel(WithPrincipal(protected, p))
 		defer cancel()
-		// Streams and long-running diagnostics cannot retain permissions after
-		// revocation. Every ordinary request also re-reads owner status/role.
-		done := make(chan struct{})
-		defer close(done)
-		go func() {
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-done:
-					return
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					current, err := s.authenticate(ctx, r.URL.Path, secret, kind)
-					if err != nil || !current.Allows(permission) || (r.Header.Get(secretAccessHeader) == "reveal" || rawSecretAccess(r, pattern)) && !current.Allows(SecretsRead) {
-						cancel()
-						return
-					}
-				}
+		// Streams and slow requests cannot retain permissions after revocation.
+		// Requests finishing within one interval never start a goroutine.
+		needsSecrets := r.Header.Get(secretAccessHeader) == "reveal" || rawSecretAccess(r, pattern)
+		path := r.URL.Path
+		stop := recheckEvery(ctx, revocationInterval, func() bool {
+			current, err := s.authenticate(ctx, path, secret, kind)
+			if err != nil || !current.Allows(permission) || needsSecrets && !current.Allows(SecretsRead) {
+				cancel()
+				return false
 			}
-		}()
+			return true
+		})
+		defer stop()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+const revocationInterval = time.Second
+
+// recheckEvery calls check after each interval until it returns false, ctx ends
+// or the returned function is called. Checks never overlap.
+func recheckEvery(ctx context.Context, interval time.Duration, check func() bool) func() {
+	var mu sync.Mutex
+	var timer *time.Timer
+	stopped := false
+	mu.Lock()
+	timer = time.AfterFunc(interval, func() {
+		if ctx.Err() != nil || !check() {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !stopped {
+			timer.Reset(interval)
+		}
+	})
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		stopped = true
+		timer.Stop()
+	}
 }
 
 // reservedOAuthPath keeps OAuth and resource paths out of the static UI

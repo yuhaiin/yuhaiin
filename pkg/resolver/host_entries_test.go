@@ -20,16 +20,15 @@ func TestHostEntryChangesPersistAndActivateTogether(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	raw := store.NewResolverConfigStore(db.DB())
 	hosts := NewHosts(nil, nil)
-	controller := NewConfigController(&ResolverCtr{config: raw, hosts: hosts})
-	facade := store.NewResolverConfigRuntimeStore(raw, controller)
-	if _, err := facade.SaveHosts(t.Context(), contractresolver.Hosts{Hosts: map[string]string{"existing.example": "192.0.2.1"}}); err != nil {
+	controller := &ResolverCtr{config: raw, hosts: hosts}
+	if _, err := controller.SaveHosts(t.Context(), contractresolver.Hosts{Hosts: map[string]string{"existing.example": "192.0.2.1"}}); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
 	for i := range 12 {
 		wg.Go(func() {
 			entry := contractresolver.HostEntry{Host: fmt.Sprintf("new-%02d.example", i), Target: "192.0.2.2"}
-			if _, err := facade.SaveHostEntry(t.Context(), entry, true); err != nil {
+			if _, err := controller.SaveHostEntry(t.Context(), entry, true); err != nil {
 				t.Error(err)
 			}
 		})
@@ -54,16 +53,16 @@ func TestHostEntryChangesPersistAndActivateTogether(t *testing.T) {
 	for i := range 12 {
 		check(fmt.Sprintf("new-%02d.example", i), "192.0.2.2")
 	}
-	if _, err := facade.SaveHostEntry(t.Context(), contractresolver.HostEntry{Host: "new-00.example", Target: "alias.example"}, false); err != nil {
+	if _, err := controller.SaveHostEntry(t.Context(), contractresolver.HostEntry{Host: "new-00.example", Target: "alias.example"}, false); err != nil {
 		t.Fatal(err)
 	}
 	check("new-00.example", "alias.example")
-	if err := facade.DeleteHostEntry(t.Context(), "new-00.example"); err != nil {
+	if err := controller.DeleteHostEntry(t.Context(), "new-00.example"); err != nil {
 		t.Fatal(err)
 	}
 	check("new-00.example", "new-00.example")
 	portEntry := contractresolver.HostEntry{Host: "ports.example:443", Target: "192.0.2.3:8443"}
-	if _, err := facade.SaveHostEntry(t.Context(), portEntry, true); err != nil {
+	if _, err := controller.SaveHostEntry(t.Context(), portEntry, true); err != nil {
 		t.Fatal(err)
 	}
 	address, err := netapi.ParseAddress("tcp", portEntry.Host)
@@ -74,7 +73,7 @@ func TestHostEntryChangesPersistAndActivateTogether(t *testing.T) {
 	if redirected.Hostname() != "192.0.2.3" || redirected.Port() != 8443 {
 		t.Fatalf("port mapping = %s", redirected)
 	}
-	if err := facade.DeleteHostEntry(t.Context(), portEntry.Host); err != nil {
+	if err := controller.DeleteHostEntry(t.Context(), portEntry.Host); err != nil {
 		t.Fatal(err)
 	}
 	if got := hosts.dispatchAddr(t.Context(), address); got.Hostname() != "ports.example" || got.Port() != 443 {

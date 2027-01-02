@@ -471,7 +471,7 @@ type WireguardProtocol struct {
 
 type WireguardPeer struct {
 	PublicKey    string   `json:"publicKey"`
-	PreSharedKey string   `json:"preSharedKey,omitzero"`
+	PreSharedKey string   `json:"preSharedKey,omitzero" secret:"true"`
 	AllowedIPs   []string `json:"allowedIps"`
 }
 

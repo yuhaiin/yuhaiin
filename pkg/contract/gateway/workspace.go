@@ -35,8 +35,8 @@ type ListenerSource struct {
 	Listen                string   `json:"listen"`
 	AllowedSources        []string `json:"allowedSources"`
 	TLSMode               string   `json:"tlsMode"`
-	CertificateFile       string   `json:"certificateFile,omitempty"`
-	KeyFile               string   `json:"keyFile,omitempty"`
+	CertificateFile       string   `json:"certificateFile,omitempty" privilege:"secrets:manage"`
+	KeyFile               string   `json:"keyFile,omitempty" privilege:"secrets:manage"`
 	ManagedCertificateIDs []string `json:"managedCertificateIds,omitempty"`
 	ACMEHTTP01            bool     `json:"acmeHttp01,omitzero"`
 }

@@ -28,11 +28,9 @@ func TestResponseRulesPersistActivateAndReload(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	raw := store.NewResolverConfigStore(db.DB())
 	rules := response.New(netapi.ErrorResolver(func(string) error { return fmt.Errorf("unexpected upstream query") }))
-	c := &ResolverCtr{config: raw, responses: rules}
-	controller := NewConfigController(c)
-	facade := store.NewResolverConfigRuntimeStore(raw, controller)
+	controller := &ResolverCtr{config: raw, responses: rules}
 	config := contract.ResponseRules{Rules: []contract.ResponseRule{{Domain: "*.example.com", QueryType: "AAAA", Rcode: "NOERROR", TTL: 120, Answers: []string{"::1"}}}}
-	if _, err := facade.SaveResponseRules(t.Context(), config); err != nil {
+	if _, err := controller.SaveResponseRules(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
 	check := func(resolver netapi.Resolver) {
@@ -48,7 +46,7 @@ func TestResponseRulesPersistActivateAndReload(t *testing.T) {
 		t.Fatalf("saved rules = %+v, %v", loaded, err)
 	}
 	invalid := contract.ResponseRules{Rules: []contract.ResponseRule{{Domain: "*", QueryType: "AAAA", Rcode: "NOERROR", Answers: []string{"invalid"}}}}
-	if _, err := facade.SaveResponseRules(t.Context(), invalid); err == nil {
+	if _, err := controller.SaveResponseRules(t.Context(), invalid); err == nil {
 		t.Fatal("invalid update succeeded")
 	}
 	check(rules)
@@ -73,7 +71,7 @@ func TestResponseRulesPersistActivateAndReload(t *testing.T) {
 	for i := range 10 {
 		wg.Go(func() {
 			next := contract.ResponseRules{Rules: []contract.ResponseRule{{Domain: "*.example.com", QueryType: "AAAA", Rcode: "NOERROR", Answers: []string{fmt.Sprintf("2001:db8::%x", i+1)}}}}
-			if _, err := facade.SaveResponseRules(t.Context(), next); err != nil {
+			if _, err := controller.SaveResponseRules(t.Context(), next); err != nil {
 				t.Error(err)
 			}
 		})

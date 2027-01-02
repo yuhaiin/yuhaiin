@@ -26,7 +26,6 @@ func main() {
 	db := migrate.NewStateDB(paths.PathGenerator.State(dir))
 	instance, err := app.Start(&app.StartOptions{
 		ConfigPath:    dir,
-		Auth:          nil,
 		ProcessDumper: nil,
 		StateStore:    db,
 	})

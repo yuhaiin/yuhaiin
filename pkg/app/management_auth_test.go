@@ -23,7 +23,7 @@ func TestApplicationManagementGateCoversActualRoutes(t *testing.T) {
 	dir := t.TempDir()
 	inner := http.NewServeMux()
 	httpapi.Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
-		handleFunc(inner, nil, nil, pattern, handler)
+		HandleFunc(inner, pattern, handler)
 	}, httpapi.Services{Frontend: frontend.New(dir, fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("embedded recovery test")},
 	})})
@@ -32,7 +32,7 @@ func TestApplicationManagementGateCoversActualRoutes(t *testing.T) {
 	for _, pattern := range []string{"GET /metrics", "GET /debug/profiler/", "GET /api/v2/profiler/sessions", "POST /api/v2/profiler/sessions", "DELETE /api/v2/profiler/sessions/{id}"} {
 		inner.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	}
-	app := &AppInstance{StartOptions: &StartOptions{ConfigPath: dir, Auth: NewAuth("legacy", "password"), HTTPMiddleware: managementauth.Middleware}, Mux: inner, Setting: NewSettingsController(nil, dir, nil), closers: &closers{}}
+	app := &AppInstance{StartOptions: &StartOptions{ConfigPath: dir, HTTPMiddleware: managementauth.Middleware}, Mux: inner, Setting: NewSettingsController(nil, dir, nil), closers: &closers{}}
 	if err := app.protectManagement(t.Context()); err != nil {
 		t.Fatal(err)
 	}

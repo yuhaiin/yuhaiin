@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,6 +126,23 @@ func TestStreamStopsAfterRevocation(t *testing.T) {
 		t.Fatal("revoked stream kept running")
 	}
 	<-done
+}
+
+func TestRecheckStopsWithRequest(t *testing.T) {
+	var checks atomic.Int32
+	stop := recheckEvery(t.Context(), time.Millisecond, func() bool { checks.Add(1); return true })
+	for deadline := time.Now().Add(5 * time.Second); checks.Load() < 3; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("checks were not repeated")
+		}
+	}
+	stop()
+	time.Sleep(10 * time.Millisecond) // let a check that already started finish
+	before := checks.Load()
+	time.Sleep(20 * time.Millisecond)
+	if checks.Load() != before {
+		t.Fatal("checks continued after the request ended")
+	}
 }
 
 func TestLoginRateLimitsAndRawPasswordRejection(t *testing.T) {

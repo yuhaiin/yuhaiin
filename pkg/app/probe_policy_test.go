@@ -75,6 +75,10 @@ func TestApplicationProbePolicyStartupAndRecovery(t *testing.T) {
 			}
 		}
 	}()
+	// The v2 API and MCP must see the profiler created during startup.
+	if _, err := runtime.Operations.Invoke(t.Context(), "profiler.sessions", nil); err != nil {
+		t.Fatal("profiler is unavailable through the management API:", err)
+	}
 	if _, err := runtime.NodeRuntime.Save(t.Context(), contractnode.Node{ID: "a", Name: "Fixed candidate", Enabled: true, Chain: []contractnode.Protocol{{Type: "direct", Direct: &contractnode.Direct{}}}}); err != nil {
 		t.Fatal(err)
 	}
