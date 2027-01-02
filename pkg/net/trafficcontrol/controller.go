@@ -3,6 +3,7 @@ package trafficcontrol
 import (
 	"sync"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
@@ -52,16 +53,16 @@ type BufferedResources interface {
 }
 type Budget interface {
 	BufferedResources
-	AcquireSession() (*Session, bool)
-	Snapshot() Counters
+	AcquireSession() (*admission.Session, bool)
+	Snapshot() admission.Counters
 }
 
 // UnlimitedBudget preserves the unmanaged adapter behavior without nil
 // interface checks on packet accounting calls.
-func UnlimitedBudget() Budget { return (*Governor)(nil) }
+func UnlimitedBudget() Budget { return (*admission.Governor)(nil) }
 
-func NewDatagramBudget(parent *Governor) *Governor {
-	return NewGovernor(Limits{MaxSessions: 16384, MaxQueueBytes: 64 << 20, MaxPendingTasks: 4096, SessionsPerSec: 1000, SessionBurst: 2048}, parent)
+func NewDatagramBudget(parent *admission.Governor) *admission.Governor {
+	return admission.NewGovernor(admission.Limits{MaxSessions: 16384, MaxQueueBytes: 64 << 20, MaxPendingTasks: 4096, SessionsPerSec: 1000, SessionBurst: 2048}, parent)
 }
 
 // Controller owns the engine's aggregate budgets and inbound scope lifetimes.
@@ -69,27 +70,27 @@ func NewDatagramBudget(parent *Governor) *Governor {
 type Controller struct {
 	closed bool
 	*Manager
-	root   *Governor
-	nat    *Governor
+	root   *admission.Governor
+	nat    *admission.Governor
 	mu     sync.Mutex
 	scopes map[string]*streamScope
 }
 type streamScope struct {
-	governor *Governor
+	governor *admission.Governor
 	retired  bool
 }
 type StreamLease struct {
 	owner   *Controller
 	id      string
 	scope   *streamScope
-	session *Session
+	session *admission.Session
 	once    sync.Once
 }
 
 func NewController() *Controller {
-	return newController(NewGovernor(Limits{MaxSessions: 65536, SessionsPerSec: 4000, SessionBurst: 8192}, nil))
+	return newController(admission.NewGovernor(admission.Limits{MaxSessions: 65536, SessionsPerSec: 4000, SessionBurst: 8192}, nil))
 }
-func newController(root *Governor) *Controller {
+func newController(root *admission.Governor) *Controller {
 	return &Controller{Manager: NewManager(), root: root, nat: NewDatagramBudget(root), scopes: make(map[string]*streamScope)}
 }
 func (c *Controller) DatagramBudget() Budget { return c.nat }
@@ -104,7 +105,9 @@ func (c *Controller) AdmitIdentityStream(id, userID, credentialID string) (*Stre
 		resources.Release()
 		return nil, false
 	}
-	lease.session = BindSessionResources(lease.session, resources)
+	if resources != nil {
+		lease.session = admission.Attach(lease.session, resources)
+	}
 	return lease, true
 }
 
@@ -119,7 +122,7 @@ func AcquireIdentityResources(resolver PolicyResolver, userID, credentialID stri
 
 // AdmitDatagram shares the existing NAT/root budget while honoring controller
 // shutdown. Probe adapters do not own a NAT table to enforce that lifetime.
-func (c *Controller) AdmitDatagram() (*Session, bool) {
+func (c *Controller) AdmitDatagram() (*admission.Session, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -136,7 +139,7 @@ func (c *Controller) AdmitStream(id string) (*StreamLease, bool) {
 	}
 	scope := c.scopes[id]
 	if scope == nil {
-		scope = &streamScope{governor: NewGovernor(Limits{MaxSessions: 8192, SessionsPerSec: 1000, SessionBurst: 2048}, c.root)}
+		scope = &streamScope{governor: admission.NewGovernor(admission.Limits{MaxSessions: 8192, SessionsPerSec: 1000, SessionBurst: 2048}, c.root)}
 		c.scopes[id] = scope
 	}
 	lease, ok := scope.governor.AcquireSession()

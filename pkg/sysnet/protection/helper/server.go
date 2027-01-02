@@ -59,7 +59,7 @@ type Server struct {
 	cfg Config
 
 	mu          sync.Mutex
-	state       State
+	state       protection.State
 	stateExists bool
 	stateErr    error
 	runtime     *runtimePolicy
@@ -269,7 +269,7 @@ func (s *Server) handle(ctx context.Context, conn uint64, uid int, req Request) 
 	status := s.statusLocked(ctx)
 	resp := Response{ID: req.ID, Status: &status}
 	if err != nil {
-		p := problemOf(err, sysnet.ProblemPolicySync)
+		p := protection.ProblemOf(err, sysnet.ProblemPolicySync)
 		resp.Error = &p
 	}
 	return resp
@@ -280,13 +280,6 @@ func (s *Server) handle(ctx context.Context, conn uint64, uid int, req Request) 
 func (s *Server) check(p protection.Policy) error {
 	_, err := pf.Compile(p, pf.Env{OwnGroup: max(s.gid, 0)})
 	return err
-}
-
-func problemOf(err error, code string) sysnet.ProtectionProblem {
-	if problem, ok := errors.AsType[*protection.ProblemError](err); ok {
-		return problem.Problem
-	}
-	return sysnet.ProtectionProblem{Code: code, Message: err.Error()}
 }
 
 func (s *Server) updateLocked(ctx context.Context, conn uint64, p protection.Policy, enable bool, by string) error {
@@ -311,7 +304,7 @@ func (s *Server) updateLocked(ctx context.Context, conn uint64, p protection.Pol
 	if !s.stateExists || next.Policy.Fingerprint() != s.state.Policy.Fingerprint() || next.Enabled != s.state.Enabled ||
 		next.StartAtBoot != s.state.StartAtBoot {
 		next.UpdatedAt = s.cfg.Now().Unix()
-		if err := SaveState(s.cfg.StateFile, next); err != nil {
+		if err := protection.SaveState(s.cfg.StateFile, next); err != nil {
 			return protection.Problem(sysnet.ProblemState, "Cannot save the protection state: "+err.Error(), "Nothing was changed")
 		}
 		s.state, s.stateExists, s.stateErr = next, true, nil
@@ -333,10 +326,10 @@ func (s *Server) disableLocked(ctx context.Context, by string) error {
 	s.loadStateLocked()
 	next := s.state
 	if s.stateErr != nil {
-		next = State{}
+		next = protection.State{}
 	}
 	next.Enabled, next.ChangedBy, next.UpdatedAt = false, by, s.cfg.Now().Unix()
-	if err := SaveState(s.cfg.StateFile, next); err != nil {
+	if err := protection.SaveState(s.cfg.StateFile, next); err != nil {
 		return protection.Problem(sysnet.ProblemState, "Cannot save the disabled state, so protection was left on: "+err.Error(),
 			"Try: sudo yuhaiin protection disable --recovery")
 	}
@@ -350,16 +343,16 @@ func (s *Server) disableLocked(ctx context.Context, by string) error {
 }
 
 func (s *Server) loadStateLocked() {
-	st, exists, err := LoadState(s.cfg.StateFile)
-	if errors.Is(err, ErrCorrupt) {
+	st, exists, err := protection.LoadState(s.cfg.StateFile)
+	if errors.Is(err, protection.ErrCorrupt) {
 		// A damaged state fails closed: it is moved aside and replaced by
 		// protection with only private networks allowed, until the user
 		// enables or disables protection again.
 		log.Error("network protection: saved state is damaged; blocking with only private networks allowed", "err", err)
-		quarantine(s.cfg.StateFile)
-		st = State{Enabled: true, StartAtBoot: true, ChangedBy: "damaged-state", UpdatedAt: s.cfg.Now().Unix(),
+		protection.Quarantine(s.cfg.StateFile)
+		st = protection.State{Enabled: true, StartAtBoot: true, ChangedBy: "damaged-state", UpdatedAt: s.cfg.Now().Unix(),
 			Policy: protection.Policy{Mode: sysnet.ProtectionModeStandard, PrivateNetworks: policy.PrivateNetworks(), BypassNetworks: []netip.Prefix{}}}
-		if serr := SaveState(s.cfg.StateFile, st); serr != nil {
+		if serr := protection.SaveState(s.cfg.StateFile, st); serr != nil {
 			s.stateErr = errors.Join(err, serr)
 			return
 		}
@@ -462,7 +455,7 @@ func (s *Server) reconcileLocked(ctx context.Context, reason string) {
 	}
 	desired.AppliedBoot = boot
 	if desired.Token != s.state.Token || desired.TokenBoot != s.state.TokenBoot || desired.AppliedBoot != s.state.AppliedBoot {
-		if err := SaveState(s.cfg.StateFile, desired); err != nil {
+		if err := protection.SaveState(s.cfg.StateFile, desired); err != nil {
 			s.applyErr = errors.Join(s.applyErr, protection.Problem(sysnet.ProblemState, "Cannot save the protection state: "+err.Error(), ""))
 		} else {
 			s.state = desired
@@ -554,7 +547,7 @@ func (s *Server) removeLocked(ctx context.Context) error {
 		}
 		next := s.state
 		next.Token, next.TokenBoot = "", ""
-		if serr := SaveState(s.cfg.StateFile, next); serr == nil {
+		if serr := protection.SaveState(s.cfg.StateFile, next); serr == nil {
 			s.state = next
 		} else {
 			err = errors.Join(err, serr)
@@ -641,7 +634,7 @@ func (s *Server) statusLocked(ctx context.Context) sysnet.ProtectionStatus {
 		st.State = sysnet.ProtectionProtected
 	}
 	if s.applyErr != nil && s.state.Enabled {
-		p := problemOf(s.applyErr, sysnet.ProblemPolicySync)
+		p := protection.ProblemOf(s.applyErr, sysnet.ProblemPolicySync)
 		st.Problems = append(st.Problems, p)
 		st.Error = p.Message
 		if st.State == sysnet.ProtectionProtected {
@@ -668,7 +661,7 @@ func (s *Server) statusLocked(ctx context.Context) sysnet.ProtectionStatus {
 // Describe turns an inspection and saved state into a status without the
 // service's runtime knowledge. The command line uses it when the service is
 // not running.
-func Describe(in pf.Inspection, state State, stateErr error) sysnet.ProtectionStatus {
+func Describe(in pf.Inspection, state protection.State, stateErr error) sysnet.ProtectionStatus {
 	st := protection.UnsupportedStatus()
 	st.Supported, st.Backend, st.BackendName, st.Mode = true, "pf", "macOS Packet Filter", sysnet.ProtectionModeStandard
 	st.Desired = sysnet.ProtectionSettings{Enabled: state.Enabled, StartAtBoot: state.StartAtBoot}

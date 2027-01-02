@@ -14,7 +14,7 @@ import (
 	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2/internal/congestion"
+	"github.com/Asutorufa/yuhaiin/pkg/net/congestion"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2/internal/wire"
 )
 

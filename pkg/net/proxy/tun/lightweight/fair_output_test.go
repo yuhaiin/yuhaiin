@@ -4,14 +4,14 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 )
 
 func TestFairOutputInterleavesFlowsAndReleasesBuffers(t *testing.T) {
 	s := &Stack{
 		config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{}),
 	}
-	s.initOutput(trafficcontrol.SchedulerFair, 64, 64<<10)
+	s.initOutput(fq.SchedulerFair, 64, 64<<10)
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)
 	a, b := netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.2")
@@ -74,7 +74,7 @@ func uint16ToInt(n int) int { return n }
 
 func TestFairOutputNoOverAdmission(t *testing.T) {
 	s := &Stack{config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{})}
-	s.initOutput(trafficcontrol.SchedulerFair, 1, 128)
+	s.initOutput(fq.SchedulerFair, 1, 128)
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)
 	for i := range 2 {
@@ -108,7 +108,7 @@ func TestFairOutputNoOverAdmission(t *testing.T) {
 func TestFairOutputPreservesBatchOrder(t *testing.T) {
 	s, _ := batchTestStack(t, 32)
 	packets := s.output.Drain()
-	s.initOutput(trafficcontrol.SchedulerFair, 33, 64<<10)
+	s.initOutput(fq.SchedulerFair, 33, 64<<10)
 	for _, p := range packets {
 		if !s.output.Enqueue(p) {
 			t.Fatal("queue full")
@@ -146,6 +146,6 @@ func BenchmarkOutputFlowHashIPv4(b *testing.B) {
 	}
 }
 
-func outputHostHash(p *ownedBuffer) uint64  { return trafficcontrol.HostHash(outputBytes(p)) }
-func outputFlowHash(p *ownedBuffer) uint64  { return trafficcontrol.FlowHash(outputBytes(p)) }
-func outputPacketWeight(p *ownedBuffer) int { return trafficcontrol.PacketWeight(outputBytes(p)) }
+func outputHostHash(p *ownedBuffer) uint64  { return fq.HostHash(outputBytes(p)) }
+func outputFlowHash(p *ownedBuffer) uint64  { return fq.FlowHash(outputBytes(p)) }
+func outputPacketWeight(p *ownedBuffer) int { return fq.PacketWeight(outputBytes(p)) }

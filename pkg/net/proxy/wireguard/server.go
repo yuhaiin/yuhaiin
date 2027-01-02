@@ -35,7 +35,7 @@ type ServerConfig struct {
 
 type inboundServer struct {
 	device *device.Device
-	tunnel *LightweightNetTun
+	tunnel *lightweight.NetTun
 	flows  netapi.Accepter
 	once   sync.Once
 	err    error
@@ -165,7 +165,7 @@ func newServer(config ServerConfig, handler netapi.Handler, logger *device.Logge
 	if mtu == 0 {
 		mtu = 1420
 	}
-	tunnel, err := CreateLightweightInboundTUN(addresses, mtu)
+	tunnel, err := lightweight.NewInboundNetTun(addresses, mtu, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/accesscontrol"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/access"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/resource"
-	"github.com/Asutorufa/yuhaiin/pkg/net/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"

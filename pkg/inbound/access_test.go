@@ -5,8 +5,8 @@ import (
 	"net"
 	"testing"
 
+	"github.com/Asutorufa/yuhaiin/pkg/accesscontrol"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/access"
-	"github.com/Asutorufa/yuhaiin/pkg/net/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"

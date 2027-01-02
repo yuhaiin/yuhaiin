@@ -21,6 +21,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	wgdevice "github.com/tailscale/wireguard-go/device"
 )
 
@@ -41,7 +42,7 @@ func TestLightweightWireGuardInterop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peerNet, err := CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix("192.0.2.2/32"), netip.MustParsePrefix("2001:db8::2/128")}, 1400)
+	peerNet, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix("192.0.2.2/32"), netip.MustParsePrefix("2001:db8::2/128")}, 1400)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestLightweightWireGuardInterop(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	// Use an unmarked loopback socket so host routing/firewall policies do not
 	// redirect the test's encrypted transport to the default external interface.
-	client.bind.listenPacket = func(context.Context, string, string, ...func(*dialer.Options)) (net.PacketConn, error) {
+	client.bind.Listen = func(context.Context, string, string, ...func(*dialer.Options)) (net.PacketConn, error) {
 		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		if err != nil {
 			return nil, err
@@ -107,7 +108,7 @@ func TestLightweightWireGuardInterop(t *testing.T) {
 			defer listener.Close()
 			local, err := client.Conn(ctx, netapi.ParseNetipAddrPort("tcp", remote))
 			if err != nil {
-				t.Logf("client stack: %+v", client.net.stack.Stats())
+				t.Logf("client stack: %+v", client.net.Stack().Stats())
 				for _, engine := range []*wgdevice.Device{client.device, peer} {
 					state, _ := engine.IpcGet()
 					for line := range strings.SplitSeq(state, "\n") {
@@ -231,7 +232,7 @@ func TestLightweightWireGuardInterop(t *testing.T) {
 		for _, host := range []string{"192.0.2.1", "2001:db8::1"} {
 			local, err := peerNet.DialContextTCP(ctx, net.TCPAddrFromAddrPort(netip.AddrPortFrom(netip.MustParseAddr(host), uint16(port))))
 			if err != nil {
-				t.Logf("client stack: %+v", client.net.stack.Stats())
+				t.Logf("client stack: %+v", client.net.Stack().Stats())
 				for _, engine := range []*wgdevice.Device{client.device, peer} {
 					state, _ := engine.IpcGet()
 					for line := range strings.SplitSeq(state, "\n") {

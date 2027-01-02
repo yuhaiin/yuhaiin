@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
@@ -33,7 +34,7 @@ func TestNATQueueBytesStayChargedDuringDial(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}}
-	budget := trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxQueueBytes: 4096}, nil)
+	budget := admission.NewGovernor(admission.Limits{MaxQueueBytes: 4096}, nil)
 	source := NewSourceChan(nil, dialer)
 	source.queueBudget = budget
 	t.Cleanup(func() { _ = source.Close() })
@@ -72,7 +73,7 @@ func TestNATQueueBytesStayChargedDuringResolution(t *testing.T) {
 	source, sent := resolutionTestSource(t, resolver)
 	releaseOnce := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseOnce)
-	budget := trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxQueueBytes: 4}, nil)
+	budget := admission.NewGovernor(admission.Limits{MaxQueueBytes: 4}, nil)
 	source.queueBudget = budget
 	dst, err := netapi.ParseAddressPort("udp", "charged.test", 443)
 	if err != nil {
@@ -201,7 +202,7 @@ func TestNATRouteProfileUsesSelectedRouteForBothDirections(t *testing.T) {
 
 func TestNATSessionLimitAndShutdownRelease(t *testing.T) {
 	table := NewTable(nil, &testProxy{t: t})
-	table.budget = trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxSessions: 1, MaxQueueBytes: 4096}, nil)
+	table.budget = admission.NewGovernor(admission.Limits{MaxSessions: 1, MaxQueueBytes: 4096}, nil)
 	p1 := resourcePacket(t, 30001)
 	p2 := resourcePacket(t, 30002)
 	ctx := netapi.WithContext(t.Context())
@@ -228,7 +229,7 @@ func TestNATSessionLimitAndShutdownRelease(t *testing.T) {
 
 func TestNATQueueByteBudgetAndShutdownRelease(t *testing.T) {
 	table := NewTable(nil, &testProxy{t: t})
-	table.budget = trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxSessions: 2, MaxQueueBytes: 1}, nil)
+	table.budget = admission.NewGovernor(admission.Limits{MaxSessions: 2, MaxQueueBytes: 1}, nil)
 	p := resourcePacket(t, 30003)
 	err := table.Write(netapi.WithContext(t.Context()), p)
 	p.DecRef()
@@ -247,7 +248,7 @@ func TestNATQueueByteBudgetAndShutdownRelease(t *testing.T) {
 }
 
 func BenchmarkNATSessionReservation(b *testing.B) {
-	g := trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxSessions: 16384}, nil)
+	g := admission.NewGovernor(admission.Limits{MaxSessions: 16384}, nil)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		lease, ok := g.AcquireSession()
@@ -259,7 +260,7 @@ func BenchmarkNATSessionReservation(b *testing.B) {
 }
 
 func TestPendingResolutionBytesAreChargedUntilDrain(t *testing.T) {
-	g := trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxQueueBytes: 4}, nil)
+	g := admission.NewGovernor(admission.Limits{MaxQueueBytes: 4}, nil)
 	u := &SourceControl{queueBudget: g, resolutions: make(map[uint64]*pendingResolution)}
 	packet := netapi.NewPacket(nil, nil, []byte("test"), nil)
 	p := &pendingResolution{key: 1}

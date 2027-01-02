@@ -134,7 +134,7 @@ func (c *Config) validate() (gossh.Signer, gossh.PublicKey, error) {
 		return nil, nil, errors.New("ssh inbound: non-root UID and GID are required")
 	}
 	if c.Shell == "" {
-		c.Shell = loginShell(c.UID)
+		c.Shell = LoginShell(c.UID)
 	}
 	if !strings.HasPrefix(c.Shell, "/") {
 		return nil, nil, errors.New("ssh inbound: shell must be an absolute path")

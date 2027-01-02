@@ -7,7 +7,7 @@ import (
 	"io"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
+	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
 )
 
 const protectionSupported = false
@@ -16,8 +16,8 @@ const protectionPlatformHelp = ""
 
 func protectionAdmin() bool                { return false }
 func protectionAdminCmd(cmd string) string { return "yuhaiin protection " + cmd }
-func protectionPlatformRecover(context.Context) helper.RecoveryReport {
-	return helper.RecoveryReport{Success: true}
+func protectionPlatformRecover(context.Context) protection.RecoveryReport {
+	return protection.RecoveryReport{Success: true}
 }
 func protectionPlatformCommand(string, []string, io.Writer, io.Writer) (int, bool) { return 0, false }
 func protectionPlatformStatus(context.Context) (sysnet.ProtectionStatus, string, string) {

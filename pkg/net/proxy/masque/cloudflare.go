@@ -8,16 +8,17 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"math/big"
 	"net"
 	"net/netip"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/apernet/quic-go/http3"
 )
@@ -128,7 +129,7 @@ type Config struct {
 }
 
 func NewCloudflareWarpMasque(o Config, p netapi.Proxy) (netapi.Proxy, error) {
-	localAddresses, err := wireguard.ParseEndpoints(o.LocalAddresses)
+	localAddresses, err := lightweight.ParseLocalAddresses(o.LocalAddresses)
 	if err != nil {
 		return nil, err
 	}

@@ -2,12 +2,13 @@ package lightweight
 
 import (
 	"context"
-	"go.uber.org/goleak"
 	"net"
 	"net/netip"
 	"sync"
 	"testing"
 	"time"
+
+	"go.uber.org/goleak"
 )
 
 func TestThousandConnectionsReclaimed(t *testing.T) {

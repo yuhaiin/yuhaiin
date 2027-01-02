@@ -9,11 +9,11 @@ import (
 	"sync"
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
 type server struct {
@@ -41,14 +41,14 @@ func validate(o device.TunConfig) error {
 			addresses = append(addresses, prefix.Addr())
 		}
 	}
-	return lightweight.ValidateConfig(lightweight.Config{Addresses: addresses, OutputScheduler: trafficcontrol.SchedulerMode(o.OutputScheduler), MTU: int(o.MTU), LossRecovery: o.LossRecovery, CongestionControl: o.CongestionControl})
+	return lightweight.ValidateConfig(lightweight.Config{Addresses: addresses, OutputScheduler: fq.SchedulerMode(o.OutputScheduler), MTU: int(o.MTU), LossRecovery: o.LossRecovery, CongestionControl: o.CongestionControl})
 }
 func stackConfig(o *device.Opt) lightweight.Config {
 	var addresses []netip.Addr
 	for _, a := range append(append([]netip.Prefix(nil), o.Inet4Address...), o.Inet6Address...) {
 		addresses = append(addresses, a.Addr())
 	}
-	return lightweight.Config{OutputScheduler: trafficcontrol.SchedulerMode(o.Tun.OutputScheduler), Addresses: addresses, MTU: o.MTU, LossRecovery: o.Tun.LossRecovery, CongestionControl: o.Tun.CongestionControl, Promiscuous: true, ForwardUDP: true, ForwardPing: forwardPing}
+	return lightweight.Config{OutputScheduler: fq.SchedulerMode(o.Tun.OutputScheduler), Addresses: addresses, MTU: o.MTU, LossRecovery: o.Tun.LossRecovery, CongestionControl: o.Tun.CongestionControl, Promiscuous: true, ForwardUDP: true, ForwardPing: forwardPing}
 }
 func newServer(o *device.Opt) (netapi.Accepter, error) {
 	if err := validate(o.Tun); err != nil {
@@ -125,7 +125,7 @@ func (s *server) StackDiagnostic(limit int) lightweight.StackDiagnostics {
 	return s.stack.DiagnosticSnapshot(limit)
 }
 
-func (s *server) TrafficControlQueue() (trafficcontrol.FairStats, bool) {
+func (s *server) TrafficControlQueue() (fq.FairStats, bool) {
 	return s.stack.TrafficControlQueue()
 }
 

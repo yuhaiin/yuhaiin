@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 )
 
 func TestRetiredSourceReleasesSessionWithoutExternalClose(t *testing.T) {
-	budget := trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxSessions: 1}, nil)
+	budget := admission.NewGovernor(admission.Limits{MaxSessions: 1}, nil)
 	lease, ok := budget.AcquireSession()
 	if !ok {
 		t.Fatal("acquire session")
@@ -34,7 +34,7 @@ func TestRetiredSourceRetryReusesSessionCapacity(t *testing.T) {
 		return nil, ctx.Err()
 	}}
 	table := NewTable(nil, dialer)
-	table.budget = trafficcontrol.NewGovernor(trafficcontrol.Limits{MaxSessions: 1}, nil)
+	table.budget = admission.NewGovernor(admission.Limits{MaxSessions: 1}, nil)
 	t.Cleanup(func() { _ = table.Close() })
 	lease, ok := table.budget.AcquireSession()
 	if !ok {

@@ -32,7 +32,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/policy"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
 	"golang.org/x/sys/windows"
 )
 
@@ -325,7 +324,7 @@ func TestWFPRecovery(t *testing.T) {
 	if left, _ := e.Ours(); len(left) != 0 {
 		t.Fatalf("%d filters left after recovery", len(left))
 	}
-	if s, _, _ := helper.LoadState(stateFile()); s.Enabled {
+	if s, _, _ := store().Load(); s.Enabled {
 		t.Fatal("state still enabled")
 	}
 	if _, code := run("protection", "disable", "--recovery", "--yes"); code != 0 {

@@ -86,7 +86,7 @@ GOMAXPROCS=4 go test ./pkg/net/proxy/wireguard -run '^$' \
   -bench 'Benchmark(ServerBindFromPeer|WireGuardInbound)' \
   -benchtime=1s -count=6 -cpu=4
 
-go test -race ./pkg/net/proxy/wireguard/... \
+go test -race ./pkg/net/proxy/wireguard/... ./pkg/net/proxy/lanlink/... \
   ./pkg/net/proxy/tun ./pkg/inbound/... \
   ./pkg/contract/inbound/... -count=1 -timeout=2m
 ```

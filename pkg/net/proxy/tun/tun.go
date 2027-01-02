@@ -11,11 +11,11 @@ import (
 	"strings"
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
 func NewTun(o device.TunConfig, l netapi.Listener, handler netapi.Handler) (s netapi.Accepter, err error) {
@@ -115,11 +115,11 @@ func (t *tunAccepter) StackDiagnostic(limit int) lightweight.StackDiagnostics {
 	return lightweight.StackDiagnostics{}
 }
 
-func (t *tunAccepter) TrafficControlQueue() (trafficcontrol.FairStats, bool) {
-	if reporter, ok := t.Accepter.(trafficcontrol.QueueReporter); ok {
+func (t *tunAccepter) TrafficControlQueue() (fq.FairStats, bool) {
+	if reporter, ok := t.Accepter.(fq.QueueReporter); ok {
 		return reporter.TrafficControlQueue()
 	}
-	return trafficcontrol.FairStats{}, false
+	return fq.FairStats{}, false
 }
 
 func toPrefix(str string, gateway bool) (netip.Prefix, error) {

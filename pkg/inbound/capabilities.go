@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sshserver"
 	"github.com/yuhaiin/sessionnet"
 )
 
@@ -26,7 +25,7 @@ func Capabilities() contract.Capabilities {
 func CapabilitiesWithEnvironment(ctx context.Context) contract.Capabilities {
 	c := Capabilities()
 	if c.SSH != nil {
-		c.SSH.Environment = new(sshserver.DetectEnvironment(ctx))
+		c.SSH.Environment = new(detectSSHEnvironment(ctx))
 	}
 	return c
 }

@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
+	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/nft"
 )
 
@@ -20,9 +20,11 @@ const protectionPlatformHelp = `
       Load the saved protection rules before the network comes up.
 `
 
-func protectionAdmin() bool                                               { return os.Geteuid() == 0 }
-func protectionAdminCmd(cmd string) string                                { return "sudo yuhaiin protection " + cmd }
-func protectionPlatformRecover(ctx context.Context) helper.RecoveryReport { return nft.Recover(ctx) }
+func protectionAdmin() bool                { return os.Geteuid() == 0 }
+func protectionAdminCmd(cmd string) string { return "sudo yuhaiin protection " + cmd }
+func protectionPlatformRecover(ctx context.Context) protection.RecoveryReport {
+	return nft.Recover(ctx)
+}
 
 func protectionPlatformCommand(name string, _ []string, _, stderr io.Writer) (int, bool) {
 	if name != "restore" {

@@ -1,13 +1,14 @@
 package lightweight
 
 import (
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"testing"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 )
 
 func TestOutputWakesAfterDescriptorBecomesEvictable(t *testing.T) {
 	s := &Stack{config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{})}
-	s.initOutput(trafficcontrol.SchedulerFIFO, 1, 1<<20)
+	s.initOutput(fq.SchedulerFIFO, 1, 1<<20)
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)
 	owner, err := s.buffers.get(1024)
@@ -40,7 +41,7 @@ func TestOutputWakesAfterDescriptorBecomesEvictable(t *testing.T) {
 
 func TestOutputCapacityAndFIFO(t *testing.T) {
 	s := &Stack{config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{})}
-	s.initOutput(trafficcontrol.SchedulerFIFO, 1, 1<<20)
+	s.initOutput(fq.SchedulerFIFO, 1, 1<<20)
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)
 	first := &TCPConn{stack: s, job: timerJob{index: -1}}
@@ -74,7 +75,7 @@ func TestOutputCapacityAndFIFO(t *testing.T) {
 
 func TestOutputCancellationKeepsFIFO(t *testing.T) {
 	s := &Stack{config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{})}
-	s.initOutput(trafficcontrol.SchedulerFIFO, 1, 1<<20)
+	s.initOutput(fq.SchedulerFIFO, 1, 1<<20)
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)
 	s.output.Enqueue(nil)

@@ -4,18 +4,19 @@ package openvpn
 import (
 	"context"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
 )
@@ -29,7 +30,7 @@ type Config struct {
 type Client struct {
 	netapi.EmptyDispatch
 	session *native.Session
-	network *wireguard.LightweightNetTun
+	network *lightweight.NetTun
 	tcp     *dialer.HappyEyeballsv2Dialer[net.Conn]
 	once    sync.Once
 	ctx     context.Context
@@ -61,7 +62,7 @@ func NewClient(cfg Config, upstream netapi.Proxy) (*Client, error) {
 }
 
 func connectClient(parent context.Context, cfg Config, upstream netapi.Proxy) (*Client, error) {
-	if err := wireguard.ValidateTCPSettings(cfg.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(cfg.TCPSettings); err != nil {
 		return nil, err
 	}
 	if err := cfg.Validate(); err != nil {
@@ -82,7 +83,7 @@ func connectClient(parent context.Context, cfg Config, upstream netapi.Proxy) (*
 		return nil, err
 	}
 	info := session.Info()
-	network, err := wireguard.CreateLightweightNetTUNWithOptions(info.Prefixes, info.MTU, cfg.TCPSettings)
+	network, err := lightweight.NewNetTunWithTCP(info.Prefixes, info.MTU, cfg.TCPSettings)
 	if err != nil {
 		_ = session.Close()
 		return nil, err
@@ -156,7 +157,7 @@ func (c *Client) PacketConn(ctx context.Context, addr netapi.Address) (net.Packe
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
 	return 0, errors.ErrUnsupported

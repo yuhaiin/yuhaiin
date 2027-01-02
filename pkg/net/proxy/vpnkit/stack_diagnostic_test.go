@@ -5,11 +5,10 @@ import (
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 )
 
 func TestStackDiagnosticUsesExistingStack(t *testing.T) {
-	network, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}, 1300)
+	network, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}, 1300)
 	if err != nil {
 		t.Fatal(err)
 	}

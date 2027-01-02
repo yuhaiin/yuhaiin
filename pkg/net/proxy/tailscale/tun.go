@@ -2,13 +2,14 @@ package tailscale
 
 import (
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
 	"net/netip"
 	"os"
 	"sync"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/tailscale/wireguard-go/tun"
 )
 
@@ -20,7 +21,7 @@ type tailnetTun struct {
 	mu      sync.Mutex
 	ready   chan struct{}
 	events  chan tun.Event
-	network *wireguard.LightweightNetTun
+	network *lightweight.NetTun
 	closed  bool
 	metrics sync.Once
 	v4, v6  netip.Addr
@@ -54,7 +55,7 @@ func (n *tailnetTun) configure(v4, v6 netip.Addr) error {
 	if len(addresses) == 0 {
 		return errors.New("tailscale: no assigned tunnel addresses")
 	}
-	network, err := wireguard.CreateLightweightNetTUNWithOptions(addresses, 1280, n.tcp)
+	network, err := lightweight.NewNetTunWithTCP(addresses, 1280, n.tcp)
 	if err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func (n *tailnetTun) configure(v4, v6 netip.Addr) error {
 	close(n.ready)
 	return nil
 }
-func (n *tailnetTun) await() (*wireguard.LightweightNetTun, error) {
+func (n *tailnetTun) await() (*lightweight.NetTun, error) {
 	<-n.ready
 	n.mu.Lock()
 	defer n.mu.Unlock()

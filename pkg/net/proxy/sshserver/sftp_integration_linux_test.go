@@ -196,11 +196,11 @@ func TestSessionUserMatchesSystemAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	home, name := sessionUser(uint32(uid), "arbitrary-ssh-login")
+	home, name := SessionUser(uint32(uid), "arbitrary-ssh-login")
 	if home != account.HomeDir || name != account.Username {
 		t.Fatalf("got home=%q user=%q, want %q %q", home, name, account.HomeDir, account.Username)
 	}
-	if home, name := sessionUser(^uint32(0), "numeric-user"); home != "/" || name != "numeric-user" {
+	if home, name := SessionUser(^uint32(0), "numeric-user"); home != "/" || name != "numeric-user" {
 		t.Fatalf("unknown UID fallback: %q %q", home, name)
 	}
 }

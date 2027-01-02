@@ -1,10 +1,11 @@
 package lightweight
 
 import (
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 )
@@ -36,7 +37,7 @@ func TestTCPGSOAdmissionLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Stack{config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{}), headroom: 10, gsoMax: tc.maxSize}
-			s.initOutput(trafficcontrol.SchedulerFIFO, 1, 1<<20)
+			s.initOutput(fq.SchedulerFIFO, 1, 1<<20)
 			s.buffers.init(s)
 			s.buffers.cacheLimit = 0
 			owner, err := s.buffers.get(6000)

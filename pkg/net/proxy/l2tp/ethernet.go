@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/tailscale/wireguard-go/tun"
 )
 
 // ethernetNetwork adds Ethernet framing and bounded ARP/NDP resolution to the
 // shared IP stack. TCP, UDP, fragmentation and congestion control stay in it.
 type ethernetNetwork struct {
-	*wireguard.LightweightNetTun
+	*lightweight.NetTun
 	ctx       context.Context
 	cancel    context.CancelFunc
 	mac       [6]byte
@@ -73,7 +73,7 @@ func newEthernetNetwork(cfg Config) (*ethernetNetwork, error) {
 		}
 	}
 	var err error
-	n.LightweightNetTun, err = wireguard.CreateLightweightNetTUNWithOptions(prefixes, cfg.MTU, cfg.tcpSettings())
+	n.NetTun, err = lightweight.NewNetTunWithTCP(prefixes, cfg.MTU, cfg.tcpSettings())
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (n *ethernetNetwork) Write(buffers [][]byte, offset int) (int, error) {
 			}
 			fallthrough
 		case 0x0800:
-			if _, err := n.LightweightNetTun.Write([][]byte{f[14:]}, 0); err != nil {
+			if _, err := n.NetTun.Write([][]byte{f[14:]}, 0); err != nil {
 				return i, err
 			}
 		}
@@ -132,7 +132,7 @@ func (n *ethernetNetwork) Write(buffers [][]byte, offset int) (int, error) {
 func (n *ethernetNetwork) Close() error {
 	n.once.Do(func() {
 		n.cancel()
-		_ = n.LightweightNetTun.Close()
+		_ = n.NetTun.Close()
 		n.wg.Wait()
 		n.mu.Lock()
 		clear(n.neighbors)

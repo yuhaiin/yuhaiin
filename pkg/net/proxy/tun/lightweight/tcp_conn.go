@@ -2,14 +2,15 @@ package lightweight
 
 import (
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 	"io"
 	"net"
 	"os"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 )
 
 const segmentCharge = 256

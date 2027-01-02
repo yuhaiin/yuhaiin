@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 )
 
 func TestLightweightTunAdapterDatagrams(t *testing.T) {
 	create := func(ipv4, ipv6 string) *tunAdapter {
 		t.Helper()
-		n, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix(ipv4), netip.MustParsePrefix(ipv6)}, 1400)
+		n, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix(ipv4), netip.MustParsePrefix(ipv6)}, 1400)
 		if err != nil {
 			t.Fatal(err)
 		}

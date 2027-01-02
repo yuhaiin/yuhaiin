@@ -11,13 +11,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
@@ -27,15 +27,14 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/semaphore"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 	"github.com/tailscale/wireguard-go/device"
 )
 
 type Wireguard struct {
 	netapi.EmptyDispatch
-	net             *LightweightNetTun
+	net             *lightweight.NetTun
 	diagnosticStack *lightweight.Stack
-	bind            *netBindClient
+	bind            *ClientBind
 	conf            Config
 	device          *device.Device
 
@@ -106,16 +105,22 @@ func NewClient(conf Config, _ netapi.Proxy) (netapi.Proxy, error) {
 			return nil, err
 		}
 	}
-	return newClient(conf, newNetBindClient(conf.Reserved), false)
+	return NewClientWithBind(conf, NewClientBind(conf.Reserved), false)
 }
 
-func newClient(conf Config, bind *netBindClient, inbound bool) (*Wireguard, error) {
-	endpoints, err := ParseEndpoints(conf.Endpoint)
+// NewClientWithBind is NewClient with the caller's UDP socket. An inbound client
+// also accepts flows to arbitrary addresses from its peers.
+func NewClientWithBind(conf Config, bind *ClientBind, inbound bool) (*Wireguard, error) {
+	endpoints, err := lightweight.ParseLocalAddresses(conf.Endpoint)
 	if err != nil {
 		return nil, err
 	}
 
-	tun, err := createLightweightNetTUN(endpoints, int(conf.MTU), inbound, conf.TCPSettings)
+	open := lightweight.NewNetTunWithTCP
+	if inbound {
+		open = lightweight.NewInboundNetTun
+	}
+	tun, err := open(endpoints, int(conf.MTU), conf.TCPSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +146,8 @@ func newClient(conf Config, bind *netBindClient, inbound bool) (*Wireguard, erro
 	return w, nil
 }
 
-func (w *Wireguard) init() error {
+// Start brings the device up. Dialing starts it too.
+func (w *Wireguard) Start() error {
 	w.once.Do(func() {
 		w.lifecycleMu.Lock()
 		defer w.lifecycleMu.Unlock()
@@ -170,7 +176,7 @@ const autoConnectKeepAlive = 25
 // so the tunnel is reachable before this side sends traffic. Peers without a
 // keepalive get one.
 func (w *Wireguard) AutoConnect(context.Context) error {
-	if err := w.init(); err != nil {
+	if err := w.Start(); err != nil {
 		return err
 	}
 	w.lifecycleMu.Lock()
@@ -202,9 +208,9 @@ func (w *Wireguard) AutoConnect(context.Context) error {
 	return nil
 }
 
-// setPreSharedKey changes the preshared key of a peer on the running device. It
+// SetPreSharedKey changes the preshared key of a peer on the running device. It
 // takes effect with the next handshake; a zero key removes it.
-func (w *Wireguard) setPreSharedKey(peer, key [32]byte) error {
+func (w *Wireguard) SetPreSharedKey(peer, key [32]byte) error {
 	w.lifecycleMu.Lock()
 	defer w.lifecycleMu.Unlock()
 	if w.closed || w.device == nil {
@@ -222,6 +228,12 @@ func (w *Wireguard) StackDiagnostic(limit int) lightweight.StackDiagnostics {
 	}
 	return w.diagnosticStack.DiagnosticSnapshot(limit)
 }
+
+// Stack is the packet stack inside the tunnel.
+func (w *Wireguard) Stack() *lightweight.Stack { return w.net.Stack() }
+
+// Socket returns the UDP socket in use, or nil.
+func (w *Wireguard) Socket() net.PacketConn { return w.bind.Socket() }
 
 func (w *Wireguard) Close() error {
 	w.closeOnce.Do(func() {
@@ -245,9 +257,9 @@ func (w *Wireguard) Close() error {
 	return nil
 }
 
-// rebind replaces the UDP socket for a reason the network monitor cannot see,
+// Rebind replaces the UDP socket for a reason the network monitor cannot see,
 // such as a discovery server that moved to another address.
-func (w *Wireguard) rebind() {
+func (w *Wireguard) Rebind() {
 	w.lifecycleMu.Lock()
 	defer w.lifecycleMu.Unlock()
 	if w.closed || w.device == nil {
@@ -308,7 +320,7 @@ func (w *Wireguard) recoverNetwork(dev *device.Device) {
 }
 
 func (w *Wireguard) Conn(ctx context.Context, addr netapi.Address) (net.Conn, error) {
-	if err := w.init(); err != nil {
+	if err := w.Start(); err != nil {
 		return nil, err
 	}
 
@@ -320,20 +332,8 @@ func (w *Wireguard) Conn(ctx context.Context, addr netapi.Address) (net.Conn, er
 	return conn, nil
 }
 
-func processErr(err error) {
-	if err == nil {
-		return
-	}
-	nerr, ok := err.(*net.OpError)
-	if ok {
-		if nerr.Timeout() {
-			nerr.Err = os.ErrDeadlineExceeded
-		}
-	}
-}
-
 func (w *Wireguard) PacketConn(ctx context.Context, addr netapi.Address) (net.PacketConn, error) {
-	if err := w.init(); err != nil {
+	if err := w.Start(); err != nil {
 		return nil, err
 	}
 
@@ -342,68 +342,15 @@ func (w *Wireguard) PacketConn(ctx context.Context, addr netapi.Address) (net.Pa
 		return nil, err
 	}
 
-	return NewWrapGoNetUdpConn(context.WithoutCancel(ctx), goUC), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), goUC), nil
 }
 
 func (w *Wireguard) Ping(ctx context.Context, addr netapi.Address) (uint64, error) {
 	return 0, nil
 }
 
-type udpConn interface {
-	net.Conn
-	net.PacketConn
-}
-
-type wrapGoNetUdpConn struct {
-	udpConn
-	ctx        context.Context
-	udpAddrMap syncmap.SyncMap[string, *net.UDPAddr]
-}
-
-func NewWrapGoNetUdpConn(ctx context.Context, conn udpConn) *wrapGoNetUdpConn {
-	return &wrapGoNetUdpConn{udpConn: conn, ctx: ctx}
-}
-
-func (w *wrapGoNetUdpConn) WriteTo(buf []byte, addr net.Addr) (int, error) {
-	a, err := netapi.ParseSysAddr(addr)
-	if err != nil {
-		processErr(err)
-		return 0, err
-	}
-
-	var udpAddr *net.UDPAddr
-	if !a.IsFqdn() {
-		udpAddr = net.UDPAddrFromAddrPort(a.(netapi.IPAddress).AddrPort())
-	} else {
-		udpAddr, _, err = w.udpAddrMap.LoadOrCreate(addr.String(), func() (*net.UDPAddr, error) {
-			ur, err := netapi.ResolverIP(w.ctx, a.Hostname())
-			if err != nil {
-				return nil, err
-			}
-
-			return ur.RandUDPAddr(a.Port()), nil
-		})
-		if err != nil {
-			return 0, err
-		}
-	}
-
-	n, err := w.udpConn.WriteTo(buf, udpAddr)
-	if err != nil {
-		return n, err
-	}
-
-	return n, nil
-}
-
-func (w *wrapGoNetUdpConn) ReadFrom(buf []byte) (int, net.Addr, error) {
-	n, addr, err := w.udpConn.ReadFrom(buf)
-	processErr(err)
-	return n, addr, err
-}
-
 // creates a tun interface on netstack given a configuration
-func makeVirtualTun(h Config, bind *netBindClient, tun *LightweightNetTun) (*device.Device, error) {
+func makeVirtualTun(h Config, bind *ClientBind, tun *lightweight.NetTun) (*device.Device, error) {
 	// dev := device.NewDevice(tun, conn.NewDefaultBind(), nil /* device.NewLogger(device.LogLevelVerbose, "") */)
 	dev := device.NewDevice(
 		tun,

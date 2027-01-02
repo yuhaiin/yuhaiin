@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
@@ -20,10 +22,10 @@ type trafficControlStatusStub struct {
 func (s trafficControlStatusStub) TrafficControlStatus() trafficcontrol.Status {
 	return trafficcontrol.Status{
 		Queues: s.queues,
-		Global: trafficcontrol.Counters{Sessions: 10, QueueBytes: 1024, DeniedSessions: 3},
-		NAT:    trafficcontrol.Counters{Sessions: 4, DeniedPackets: 7},
+		Global: admission.Counters{Sessions: 10, QueueBytes: 1024, DeniedSessions: 3},
+		NAT:    admission.Counters{Sessions: 4, DeniedPackets: 7},
 		InboundScopes: []trafficcontrol.ScopeStatus{
-			{ID: "mixed", Counters: trafficcontrol.Counters{Sessions: 2}},
+			{ID: "mixed", Counters: admission.Counters{Sessions: 2}},
 		},
 	}
 }
@@ -39,7 +41,7 @@ func TestTrafficControlStatusRPCEncodesQueueSojourn(t *testing.T) {
 					}
 				})
 			}, Services{TrafficControl: trafficControlStatusStub{queues: []trafficcontrol.QueueStatus{
-				{ID: "test", Counters: trafficcontrol.FairStats{MaxSojourn: int64(sojourn)}},
+				{ID: "test", Counters: fq.FairStats{MaxSojourn: int64(sojourn)}},
 			}}})
 			response := httptest.NewRecorder()
 			mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/traffic_control.status", strings.NewReader("{}")))

@@ -2,11 +2,12 @@ package lightweight
 
 import (
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"net"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 )
 
 type batchTestWriter struct {
@@ -21,7 +22,7 @@ func (w *batchTestWriter) WritePacketBatch(b []PacketBuffer) (int, error) { retu
 func batchTestStack(t *testing.T, n int) (*Stack, []*ownedBuffer) {
 	t.Helper()
 	s := &Stack{config: Config{MemoryLimit: 1 << 20}, done: make(chan struct{})}
-	s.initOutput(trafficcontrol.SchedulerFIFO, n, 1<<20)
+	s.initOutput(fq.SchedulerFIFO, n, 1<<20)
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)
 	all := make([]*ownedBuffer, n)
@@ -176,7 +177,7 @@ func (failedSinglePacketIO) WritePacket([]byte) error { return net.ErrClosed }
 func (failedSinglePacketIO) Close() error             { return nil }
 
 func TestSinglePacketWriterFailureReleasesPrefetchedBuffers(t *testing.T) {
-	for _, mode := range []trafficcontrol.SchedulerMode{trafficcontrol.SchedulerFIFO, trafficcontrol.SchedulerFair} {
+	for _, mode := range []fq.SchedulerMode{fq.SchedulerFIFO, fq.SchedulerFair} {
 		t.Run(string(mode), func(t *testing.T) {
 			s, all := batchTestStack(t, 48)
 			pending := s.output.Drain()

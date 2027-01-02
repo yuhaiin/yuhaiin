@@ -13,14 +13,14 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/lanlink"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 // lanLinkAccepter is a LAN Link gateway as an inbound: one UDP socket serves
 // the coordinator and every client's tunnel.
 type lanLinkAccepter struct {
-	*wireguard.LANLinkGateway
+	*lanlink.Gateway
 	config contract.Inbound
 }
 
@@ -30,11 +30,11 @@ func listenLANLink(config contract.Inbound, handler netapi.Handler) (netapi.Acce
 	if err != nil {
 		return nil, err
 	}
-	g, err := wireguard.NewLANLinkGateway(*gateway, socket, handler)
+	g, err := lanlink.NewGateway(*gateway, socket, handler)
 	if err != nil {
 		return nil, err
 	}
-	return &lanLinkAccepter{LANLinkGateway: g, config: config}, nil
+	return &lanLinkAccepter{Gateway: g, config: config}, nil
 }
 
 func (s *lanLinkAccepter) listenerBindings() []contract.RuntimeListener {

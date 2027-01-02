@@ -15,8 +15,8 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	vpnclient "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 )
 
@@ -26,7 +26,7 @@ type Client struct {
 	netapi.EmptyDispatch
 	session vpnclient.Session
 	bridge  *packetBridge
-	network *wireguard.LightweightNetTun
+	network *lightweight.NetTun
 	tcp     *dialer.HappyEyeballsv2Dialer[net.Conn]
 	once    sync.Once
 }
@@ -45,7 +45,7 @@ func NewOutbound(name string, mtu int, dial DialSession, tcp ...*transport.TCPSe
 	if len(tcp) > 0 {
 		bridge.tcp = tcp[0]
 	}
-	if err := wireguard.ValidateTCPSettings(bridge.tcp); err != nil {
+	if err := lightweight.ValidateTCPSettings(bridge.tcp); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -141,7 +141,7 @@ func (c *Client) PacketConn(ctx context.Context, _ netapi.Address) (net.PacketCo
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), udp), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), udp), nil
 }
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
 	return 0, errors.ErrUnsupported

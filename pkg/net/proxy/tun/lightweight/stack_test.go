@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"go.uber.org/goleak"
 	"io"
 	"net"
 	"net/netip"
 	"sync"
 	"testing"
 	"time"
+
+	"go.uber.org/goleak"
 )
 
 type memoryIO struct {

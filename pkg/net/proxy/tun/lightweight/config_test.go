@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 )
 
 func TestOutputSchedulerDefaultAndOptIn(t *testing.T) {
-	for _, mode := range []trafficcontrol.SchedulerMode{"", trafficcontrol.SchedulerFIFO, trafficcontrol.SchedulerFair} {
+	for _, mode := range []fq.SchedulerMode{"", fq.SchedulerFIFO, fq.SchedulerFair} {
 		for _, profile := range []NetworkProfile{LocalTun, RemoteTunnel} {
 			cfg, err := (Config{OutputScheduler: mode, Profile: profile}).normalize()
 			if err != nil {
@@ -19,7 +19,7 @@ func TestOutputSchedulerDefaultAndOptIn(t *testing.T) {
 			}
 			want := mode
 			if want == "" {
-				want = trafficcontrol.SchedulerFIFO
+				want = fq.SchedulerFIFO
 			}
 			if cfg.OutputScheduler != want {
 				t.Fatalf("profile=%v scheduler=%q, want %q", profile, cfg.OutputScheduler, want)

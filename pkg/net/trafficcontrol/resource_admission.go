@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/resource"
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"
 )
 
@@ -116,7 +117,7 @@ func stageResourceGovernors(r *resourceSnapshot, generation uint64) {
 }
 
 type ResourceSession struct {
-	user, credential *Session
+	user, credential *admission.Session
 	once             sync.Once
 }
 
@@ -158,7 +159,7 @@ func (m *Manager) AcquireResourceSession(userID, credentialID string, udp bool) 
 			runtime.Gosched()
 			continue
 		}
-		acquire := func(g *IdentityGovernor) (*Session, bool) {
+		acquire := func(g *IdentityGovernor) (*admission.Session, bool) {
 			if udp {
 				return g.AcquireUDP()
 			}

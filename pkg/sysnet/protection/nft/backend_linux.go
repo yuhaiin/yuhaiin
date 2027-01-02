@@ -18,7 +18,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/iface"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
 )
 
 // Fixed locations.
@@ -28,6 +27,8 @@ const (
 	UnitName  = "yuhaiin-protection.service"
 	UnitPath  = "/etc/systemd/system/" + UnitName
 )
+
+var store = protection.Store{Path: StateFile, RecoveryHint: "Try: sudo yuhaiin protection disable --recovery"}
 
 // The boot unit restores protection before the network comes up
 // (network-pre.target), so nothing leaks before Yuhaiin starts.
@@ -121,11 +122,8 @@ func (b *Backend) Enable(ctx context.Context, p protection.Policy) error {
 	if err := p.Validate(); err != nil {
 		return protection.Problem(sysnet.ProblemRulesRejected, "The policy was rejected: "+err.Error(), "")
 	}
-	state, _, _ := helper.LoadState(StateFile)
-	state.Enabled, state.StartAtBoot, state.ChangedBy, state.UpdatedAt = true, p.StartAtBoot, "api", time.Now().Unix()
-	state.Policy = p.Persistent().Normalize()
-	if err := helper.SaveState(StateFile, state); err != nil {
-		return protection.Problem(sysnet.ProblemState, "Cannot save the protection state: "+err.Error(), "Nothing was changed")
+	if err := store.Enable(p); err != nil {
+		return err
 	}
 	if err := b.apply(p); err != nil {
 		b.lastErr = err
@@ -138,18 +136,10 @@ func (b *Backend) Enable(ctx context.Context, p protection.Policy) error {
 func (b *Backend) Update(ctx context.Context, p protection.Policy) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, _, err := helper.LoadState(StateFile)
-	if err != nil || !state.Enabled {
+	p, enabled, err := store.Update(p)
+	if err != nil || !enabled {
 		return err
 	}
-	persistent := p.Persistent().Normalize()
-	if persistent.Fingerprint() != state.Policy.Fingerprint() {
-		state.Policy, state.UpdatedAt = persistent, time.Now().Unix()
-		if err := helper.SaveState(StateFile, state); err != nil {
-			return protection.Problem(sysnet.ProblemState, "Cannot save the protection state: "+err.Error(), "")
-		}
-	}
-	p.StartAtBoot = state.StartAtBoot
 	b.lastErr = b.apply(p)
 	return b.lastErr
 }
@@ -158,11 +148,8 @@ func (b *Backend) Update(ctx context.Context, p protection.Policy) error {
 func (b *Backend) Disable(ctx context.Context) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, _, _ := helper.LoadState(StateFile)
-	state.Enabled, state.ChangedBy, state.UpdatedAt = false, "api", time.Now().Unix()
-	if err := helper.SaveState(StateFile, state); err != nil {
-		return protection.Problem(sysnet.ProblemState, "Cannot save the disabled state, so protection was left on: "+err.Error(),
-			"Try: sudo yuhaiin protection disable --recovery")
+	if err := store.Disable(); err != nil {
+		return err
 	}
 	err := Remove()
 	b.applied, b.tunnels, b.own = "", nil, false
@@ -172,7 +159,7 @@ func (b *Backend) Disable(ctx context.Context) error {
 func (b *Backend) Status(ctx context.Context) (sysnet.ProtectionStatus, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, _, stateErr := helper.LoadState(StateFile)
+	state, _, stateErr := store.Load()
 	in := Inspect()
 	st := Describe(in, state, stateErr)
 	st.Service = ""
@@ -210,7 +197,7 @@ func (b *Backend) Status(ctx context.Context) (sysnet.ProtectionStatus, error) {
 		}
 	}
 	if b.lastErr != nil && state.Enabled {
-		p := problemOf(b.lastErr)
+		p := protection.ProblemOf(b.lastErr, sysnet.ProblemPolicySync)
 		st.Problems = append(st.Problems, p)
 		st.Error = p.Message
 		if st.State == sysnet.ProtectionProtected {
@@ -239,13 +226,6 @@ func containsTunnel(list []Tunnel, name string) bool {
 	return false
 }
 
-func problemOf(err error) sysnet.ProtectionProblem {
-	if p, ok := errors.AsType[*protection.ProblemError](err); ok {
-		return p.Problem
-	}
-	return sysnet.ProtectionProblem{Code: sysnet.ProblemPolicySync, Message: err.Error()}
-}
-
 func labels(in State) []string {
 	out := make([]string, len(in.Rules))
 	for i, r := range in.Rules {
@@ -255,7 +235,7 @@ func labels(in State) []string {
 }
 
 // Describe turns the kernel state and the saved state into a status.
-func Describe(in State, state helper.State, stateErr error) sysnet.ProtectionStatus {
+func Describe(in State, state protection.State, stateErr error) sysnet.ProtectionStatus {
 	st := protection.UnsupportedStatus()
 	st.Supported, st.Backend, st.BackendName, st.Mode = true, "nftables", "Linux nftables", sysnet.ProtectionModeStandard
 	st.Desired = sysnet.ProtectionSettings{Enabled: state.Enabled, StartAtBoot: state.StartAtBoot}
@@ -370,11 +350,11 @@ func setBootUnit(ctx context.Context, on bool) error {
 // RestoreAtBoot loads the saved persistent policy (no TUNs, no Yuhaiin
 // traffic: Yuhaiin is not running yet). It runs from the boot unit.
 func RestoreAtBoot() error {
-	state, _, err := helper.LoadState(StateFile)
+	state, _, err := store.Load()
 	if err != nil {
 		// Damaged state fails closed: private networks only.
 		log.Error("network protection: saved state is damaged; blocking with only private networks allowed", "err", err)
-		state = helper.State{Enabled: true, StartAtBoot: true, Policy: protection.Policy{Mode: sysnet.ProtectionModeStandard}}
+		state = protection.State{Enabled: true, StartAtBoot: true, Policy: protection.Policy{Mode: sysnet.ProtectionModeStandard}}
 		state.Policy.PrivateNetworks = defaultPrivate()
 	}
 	if !state.Enabled || !state.StartAtBoot {
@@ -392,7 +372,7 @@ func RestoreAtBoot() error {
 // Rules reads the rules view (read-only).
 func (b *Backend) Rules(ctx context.Context) sysnet.ProtectionRules {
 	b.mu.Lock()
-	state, _, _ := helper.LoadState(StateFile)
+	state, _, _ := store.Load()
 	p := state.Policy
 	p.Mode = sysnet.ProtectionModeStandard
 	tunnels, own := b.tunnels, b.own

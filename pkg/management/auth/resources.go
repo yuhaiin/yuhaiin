@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/resource"
-	"github.com/Asutorufa/yuhaiin/pkg/net/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol/quota"

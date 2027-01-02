@@ -4,7 +4,6 @@ on:
     paths:
       - "pkg/net/netapi/**"
       - "pkg/net/proxy/internal/testutil/**"
-      - "pkg/net/proxy/wireguard/**"
       - "pkg/net/proxy/tun/lightweight/**"
       - "pkg/net/proxy/l2tp/**"
       - "pkg/contract/node/**"

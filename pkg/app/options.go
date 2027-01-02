@@ -9,18 +9,10 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"net/http/pprof"
 	"os"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
-	runtimepprof "runtime/pprof"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
 	certmanager "github.com/Asutorufa/yuhaiin/pkg/cert/manager"
@@ -35,6 +27,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/node"
+	"github.com/Asutorufa/yuhaiin/pkg/profiler"
 	routepkg "github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
@@ -74,7 +67,7 @@ type AppInstance struct {
 	*StartOptions
 	closers  *closers
 	stores   stores
-	profiler *profilerService
+	profiler *profiler.Service
 	// shareFeeds serves share feeds outside the management guard.
 	shareFeeds http.Handler
 }
@@ -138,7 +131,8 @@ func (m *moduleCloser) Close() error {
 
 func (app *AppInstance) RegisterServer(ctx context.Context) error {
 	// The v2 API and MCP take the profiler from app, so it must exist first.
-	registerProfilerHTTP(app)
+	app.profiler = profiler.New(app.ConfigPath)
+	app.profiler.Register(app.Mux, HandleFunc)
 	if err := registerV2HTTP(ctx, app); err != nil {
 		return err
 	}
@@ -233,7 +227,7 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 }
 
 // profilerController avoids a non-nil interface holding a nil service.
-func profilerController(p *profilerService) httpapi.ProfilerController {
+func profilerController(p *profiler.Service) httpapi.ProfilerController {
 	if p == nil {
 		return nil
 	}
@@ -248,8 +242,7 @@ func (a *AppInstance) Close() error {
 		certificateErr = a.Certificates.Close()
 	}
 	if a.profiler != nil {
-		a.profiler.stop()
-		activeProfiler.CompareAndSwap(a.profiler, nil)
+		a.profiler.Close()
 	}
 	sysproxy.Unset()
 
@@ -384,72 +377,8 @@ func (w *wrapResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
-var (
-	pprofEnabled    atomic.Bool
-	pprofConfigured atomic.Bool
-	pprofMu         sync.Mutex
-)
-
-func setPprofEnabled(enabled bool) {
-	pprofConfigured.Store(true)
-	if disabledByEnv, _ := strconv.ParseBool(os.Getenv("DISABLED_PPROF")); disabledByEnv {
-		enabled = false
-	}
-
-	pprofMu.Lock()
-	defer pprofMu.Unlock()
-	if pprofEnabled.Load() == enabled {
-		return
-	}
-
-	pprofEnabled.Store(enabled)
-	if enabled {
-		// The HTTP CPU profile handler starts and drains its own collector.
-		// Starting runtime sampling here leaves an unread buffer and pollutes
-		// the first requested profile with samples from before the request.
-		// A 100 us block sampling interval still captures network waits without
-		// recording almost every short packet-processing synchronization.
-		runtime.SetBlockProfileRate(int(100 * time.Microsecond))
-		runtime.SetMutexProfileFraction(20)
-		return
-	}
-
-	if p := activeProfiler.Load(); p != nil {
-		p.clear()
-	}
-	runtimepprof.StopCPUProfile()
-	runtime.SetBlockProfileRate(0)
-	runtime.SetMutexProfileFraction(0)
-	debug.FreeOSMemory()
-}
-
-func pprofHandler(handler func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !pprofEnabled.Load() {
-			http.NotFound(w, r)
-			return
-		}
-		// Go's leak detector cannot follow gVisor Sleeper's uintptr wake-up
-		// references. It marks live workers as _Gleaked, then their next
-		// Goready fatals with "bad g->status in ready". Reject this profile
-		// before pprof.Index can trigger the detection GC (including debug=2).
-		if r.URL.Path == "/debug/pprof/goroutineleak" {
-			http.Error(w, "goroutineleak profiling is unavailable: incompatible with gVisor worker wake-ups; use /debug/pprof/goroutine instead", http.StatusNotImplemented)
-			return
-		}
-		handler(w, r)
-	}
-}
-
 func RegisterHTTP(mux *http.ServeMux, sources ...fs.FS) {
-	if !pprofConfigured.Load() {
-		setPprofEnabled(true)
-	}
-	mux.HandleFunc("GET /debug/pprof/", pprofHandler(pprof.Index))
-	mux.HandleFunc("GET /debug/pprof/cmdline", pprofHandler(pprof.Cmdline))
-	mux.HandleFunc("GET /debug/pprof/profile", pprofHandler(pprof.Profile))
-	mux.HandleFunc("GET /debug/pprof/symbol", pprofHandler(pprof.Symbol))
-	mux.HandleFunc("GET /debug/pprof/trace", pprofHandler(pprof.Trace))
+	profiler.RegisterPprof(mux)
 
 	HandleFunc(mux, "OPTIONS /", func(w http.ResponseWriter, r *http.Request) error { return nil })
 

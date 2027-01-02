@@ -30,13 +30,15 @@ func (e Endpoint) DstToBytes() []byte {
 func (e Endpoint) DstIP() netip.Addr { return (netip.AddrPort)(e).Addr() }
 func (e Endpoint) SrcIP() netip.Addr { return netip.Addr{} }
 
-type netBindClient struct {
-	listenPacket func(context.Context, string, string, ...func(*dialer.Options)) (net.PacketConn, error)
-	active       atomic.Pointer[bindSocket]
-	stopped      atomic.Bool
-	changed      func(*bindSocket)
-	conn         net.PacketConn
-	batchConn    *Batch
+// ClientBind is the UDP transport of a WireGuard client.
+type ClientBind struct {
+	// Listen opens the UDP socket; nil means dialer.ListenPacket.
+	Listen    func(context.Context, string, string, ...func(*dialer.Options)) (net.PacketConn, error)
+	active    atomic.Pointer[bindSocket]
+	stopped   atomic.Bool
+	changed   func(*bindSocket)
+	conn      net.PacketConn
+	batchConn *Batch
 
 	openAddr atomic.Pointer[net.UDPAddr]
 	reserved []byte
@@ -49,15 +51,26 @@ type bindSocket struct {
 	invalid atomic.Bool
 }
 
-func newNetBindClient(reserved []byte) *netBindClient {
-	nbc := &netBindClient{
-		reserved: reserved,
-	}
+func NewClientBind(reserved []byte) *ClientBind { return &ClientBind{reserved: reserved} }
 
-	return nbc
+// SetEndpoint sets the address that selects the outgoing interface.
+func (n *ClientBind) SetEndpoint(endpoint netip.AddrPort) {
+	n.openAddr.Store(net.UDPAddrFromAddrPort(endpoint))
 }
 
-func (n *netBindClient) ParseEndpoint(s string) (conn.Endpoint, error) {
+// Endpoint returns the address last given to SetEndpoint or parsed from the
+// configuration, or nil.
+func (n *ClientBind) Endpoint() *net.UDPAddr { return n.openAddr.Load() }
+
+// Socket returns the open UDP socket, or nil.
+func (n *ClientBind) Socket() net.PacketConn {
+	if state := n.active.Load(); state != nil {
+		return state.conn
+	}
+	return nil
+}
+
+func (n *ClientBind) ParseEndpoint(s string) (conn.Endpoint, error) {
 	addrPort, err := netip.ParseAddrPort(s)
 	if err == nil {
 		n.openAddr.Store(net.UDPAddrFromAddrPort(addrPort))
@@ -95,7 +108,7 @@ func (n *netBindClient) ParseEndpoint(s string) (conn.Endpoint, error) {
 //
 // because we don't read any wireguard config, so ignore the port here
 // and we create udp listener by ourselves
-func (bind *netBindClient) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
+func (bind *ClientBind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
 	pc, err := bind.connect()
 	if err != nil {
 		return nil, 0, err
@@ -118,7 +131,7 @@ func (bind *netBindClient) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
 	}}, addr.Port(), nil
 }
 
-func (bind *netBindClient) Close() error {
+func (bind *ClientBind) Close() error {
 	bind.mu.Lock()
 	old := bind.active.Swap(nil)
 	if old != nil {
@@ -134,7 +147,7 @@ func (bind *netBindClient) Close() error {
 	return nil
 }
 
-func (bind *netBindClient) connectBatch() (*Batch, error) {
+func (bind *ClientBind) connectBatch() (*Batch, error) {
 	_, err := bind.connect()
 	if err != nil {
 		return nil, err
@@ -148,7 +161,7 @@ func (bind *netBindClient) connectBatch() (*Batch, error) {
 	return state.batch, nil
 }
 
-func (bind *netBindClient) connect() (net.PacketConn, error) {
+func (bind *ClientBind) connect() (net.PacketConn, error) {
 	if bind.stopped.Load() {
 		return nil, net.ErrClosed
 	}
@@ -168,7 +181,7 @@ func (bind *netBindClient) connect() (net.PacketConn, error) {
 
 	state := &bindSocket{conn: bind.conn} // preconfigured transports in tests
 	if state.conn == nil {
-		listen := bind.listenPacket
+		listen := bind.Listen
 		if listen == nil {
 			listen = dialer.ListenPacket
 		}
@@ -195,7 +208,7 @@ func (bind *netBindClient) connect() (net.PacketConn, error) {
 	return bind.conn, nil
 }
 
-func (bind *netBindClient) receiveBatchFrom(batch *Batch, slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
+func (bind *ClientBind) receiveBatchFrom(batch *Batch, slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
 
 	bufs := make([][]byte, len(packets))
 	sizes := make([]int, len(packets))
@@ -211,7 +224,7 @@ func (bind *netBindClient) receiveBatchFrom(batch *Batch, slab []byte, packets [
 	return n, err
 }
 
-func (bind *netBindClient) receive(slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
+func (bind *ClientBind) receive(slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
 	pc, err := bind.connect()
 	if err != nil {
 		return 0, err
@@ -219,7 +232,7 @@ func (bind *netBindClient) receive(slab []byte, packets []conn.ReceivedPacket) (
 	return bind.receiveFrom(pc, slab, packets)
 }
 
-func (bind *netBindClient) receiveFrom(pc net.PacketConn, slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
+func (bind *ClientBind) receiveFrom(pc net.PacketConn, slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
 
 	n, addr, err := pc.ReadFrom(slab)
 	if err != nil {
@@ -239,7 +252,7 @@ func (bind *netBindClient) receiveFrom(pc net.PacketConn, slab []byte, packets [
 	return 1, nil
 }
 
-func (bind *netBindClient) Send(buffs [][]byte, endpoint conn.Endpoint, offset int) error {
+func (bind *ClientBind) Send(buffs [][]byte, endpoint conn.Endpoint, offset int) error {
 	ep, ok := endpoint.(Endpoint)
 	if !ok {
 		return conn.ErrWrongEndpointType
@@ -274,7 +287,7 @@ func (bind *netBindClient) Send(buffs [][]byte, endpoint conn.Endpoint, offset i
 	return nil
 }
 
-func (bind *netBindClient) SendBatch(buffs [][]byte, addr *net.UDPAddr) error {
+func (bind *ClientBind) SendBatch(buffs [][]byte, addr *net.UDPAddr) error {
 	conn, err := bind.connectBatch()
 	if err != nil {
 		return err
@@ -296,9 +309,9 @@ func (bind *netBindClient) SendBatch(buffs [][]byte, addr *net.UDPAddr) error {
 	return conn.WriteBatch(buffs, addr)
 }
 
-func (bind *netBindClient) SetMark(mark uint32) error { return nil }
+func (bind *ClientBind) SetMark(mark uint32) error { return nil }
 
-func (bind *netBindClient) BatchSize() int {
+func (bind *ClientBind) BatchSize() int {
 	// batch write seem have many problem
 	// so current disabled
 	//

@@ -8,6 +8,7 @@ on:
       - 'pkg/net/proxy/internal/testutil/**'
       - '.github/workflows/ssh-session.yml'
       - 'pkg/net/proxy/sshserver/**'
+      - 'pkg/inbound/ssh_environment*'
       - 'pkg/net/processnet/**'
       - 'pkg/net/netlink/**'
       - 'pkg/contract/inbound/**'
@@ -46,11 +47,13 @@ jobs:
       - name: Build tests
         run: |
           go test -c -o /tmp/yuhaiin-ssh.test ./pkg/net/proxy/sshserver
+          go test -c -o /tmp/yuhaiin-inbound.test ./pkg/inbound
           go test -c -o /tmp/yuhaiin-netlink.test ./pkg/net/netlink
       - name: Run rootless SSH and process lookup tests as a normal user
         run: |
           test "$(id -u)" != 0
           YUH_REQUIRE_ROOTLESS=1 /tmp/yuhaiin-ssh.test -test.v -test.timeout=300s
+          YUH_REQUIRE_ROOTLESS=1 /tmp/yuhaiin-inbound.test -test.v -test.timeout=60s -test.run '^TestDetectSSHEnvironment$'
           YUH_REQUIRE_ROOTLESS=1 /tmp/yuhaiin-netlink.test -test.v -test.timeout=120s -test.run 'SockDiag|ProcSearch'
 
   # Rootful mode, selected explicitly by administrators.

@@ -29,10 +29,10 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
 // Scheme marks a TUN inbound whose device is supplied by the platform.
@@ -788,12 +788,12 @@ func (a *Accepter) StackDiagnostic(limit int) lightweight.StackDiagnostics {
 	return lightweight.StackDiagnostics{}
 }
 
-func (a *Accepter) TrafficControlQueue() (trafficcontrol.FairStats, bool) {
+func (a *Accepter) TrafficControlQueue() (fq.FairStats, bool) {
 	a.mu.Lock()
 	current := a.current
 	a.mu.Unlock()
-	if r, ok := current.(trafficcontrol.QueueReporter); ok {
+	if r, ok := current.(fq.QueueReporter); ok {
 		return r.TrafficControlQueue()
 	}
-	return trafficcontrol.FairStats{}, false
+	return fq.FairStats{}, false
 }

@@ -6,12 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
@@ -19,7 +20,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/l2tp/internal/native"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
 )
@@ -80,7 +80,7 @@ func NewClient(cfg Config, upstream netapi.Proxy) (*Client, error) {
 }
 
 func connectClient(parent context.Context, cfg Config, upstream netapi.Proxy) (*Client, error) {
-	if err := wireguard.ValidateTCPSettings(cfg.tcpSettings()); err != nil {
+	if err := lightweight.ValidateTCPSettings(cfg.tcpSettings()); err != nil {
 		return nil, err
 	}
 	if err := cfg.Validate(); err != nil {
@@ -103,7 +103,7 @@ func connectClient(parent context.Context, cfg Config, upstream netapi.Proxy) (*
 	info := session.Info()
 	var network tunnelNetwork
 	if cfg.Version == 2 {
-		network, err = wireguard.CreateLightweightNetTUNWithOptions(info.Prefixes, info.MTU, cfg.tcpSettings())
+		network, err = lightweight.NewNetTunWithTCP(info.Prefixes, info.MTU, cfg.tcpSettings())
 	} else {
 		network, err = newEthernetNetwork(cfg)
 	}
@@ -185,7 +185,7 @@ func (c *Client) PacketConn(ctx context.Context, addr netapi.Address) (net.Packe
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
 	return 0, errors.ErrUnsupported

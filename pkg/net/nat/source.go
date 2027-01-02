@@ -12,6 +12,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
@@ -70,7 +71,7 @@ type SourceControl struct {
 	// Only the sender owns leases; mapped destinations remain pinned until all
 	// readers and replies stop, including across outbound socket migration.
 	destinationLeases map[uint64]*destinationLease
-	sessionLease      *trafficcontrol.Session
+	sessionLease      *admission.Session
 	queueBudget       trafficcontrol.BufferedResources
 	trafficControl    trafficcontrol.PolicyResolver
 
@@ -137,12 +138,12 @@ func NewSourceChan(sniffer netapi.PacketSniffer, dialer netapi.Proxy) *SourceCon
 
 // Construct the ownership boundary before starting workers: a source may
 // retire without an external caller retaining it long enough to call Close.
-func newSourceChan(sniffer netapi.PacketSniffer, dialer netapi.Proxy, lease *trafficcontrol.Session, budget trafficcontrol.BufferedResources, qos trafficcontrol.PolicyResolver) *SourceControl {
+func newSourceChan(sniffer netapi.PacketSniffer, dialer netapi.Proxy, lease *admission.Session, budget trafficcontrol.BufferedResources, qos trafficcontrol.PolicyResolver) *SourceControl {
 	s, _ := newSourceChanWithAccess(sniffer, dialer, lease, budget, qos, nil, netapi.TrafficSubject{})
 	return s
 }
 
-func newSourceChanWithAccess(sniffer netapi.PacketSniffer, dialer netapi.Proxy, lease *trafficcontrol.Session, budget trafficcontrol.BufferedResources, qos trafficcontrol.PolicyResolver, access netapi.TrafficAccess, subject netapi.TrafficSubject) (*SourceControl, error) {
+func newSourceChanWithAccess(sniffer netapi.PacketSniffer, dialer netapi.Proxy, lease *admission.Session, budget trafficcontrol.BufferedResources, qos trafficcontrol.PolicyResolver, access netapi.TrafficAccess, subject netapi.TrafficSubject) (*SourceControl, error) {
 	if budget == nil {
 		budget = trafficcontrol.UnlimitedBudget()
 	}

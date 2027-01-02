@@ -13,7 +13,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
 )
@@ -31,7 +31,7 @@ func testUDPReplyLargerThanMTU(t *testing.T, family string) {
 	if family == "ipv6" {
 		clientIP, serverIP = "2001:db8::2/128", "2001:db8::53/128"
 	}
-	peer, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix(serverIP)}, 1500)
+	peer, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix(serverIP)}, 1500)
 	if err != nil {
 		t.Fatal(err)
 	}

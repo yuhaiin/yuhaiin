@@ -11,7 +11,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
 	"net/netip"
 	"strconv"
@@ -20,11 +19,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
 )
@@ -56,7 +57,7 @@ type Config struct {
 type Client struct {
 	netapi.EmptyDispatch
 	session     *native.ClientSession
-	network     *wireguard.LightweightNetTun
+	network     *lightweight.NetTun
 	mac         macAddr
 	gatewayMAC  macAddr
 	gatewayMAC6 macAddr
@@ -111,7 +112,7 @@ func gatewayAddress(input string) (host, endpoint string, err error) {
 }
 
 func NewClient(cfg Config, upstream netapi.Proxy) (*Client, error) {
-	if err := wireguard.ValidateTCPSettings(cfg.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(cfg.TCPSettings); err != nil {
 		return nil, err
 	}
 	return newClientContext(context.Background(), cfg, upstream)
@@ -307,7 +308,7 @@ func newClientContext(parent context.Context, cfg Config, upstream netapi.Proxy)
 		}
 		prefixes = append(prefixes, ipv6Prefix)
 	}
-	network, err := wireguard.CreateLightweightNetTUNWithOptions(prefixes, cfg.MTU, cfg.TCPSettings)
+	network, err := lightweight.NewNetTunWithTCP(prefixes, cfg.MTU, cfg.TCPSettings)
 	if err != nil {
 		_ = session.Close()
 		return nil, err
@@ -649,7 +650,7 @@ func (c *Client) PacketConn(ctx context.Context, destination netapi.Address) (ne
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {

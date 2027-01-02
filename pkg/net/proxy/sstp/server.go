@@ -20,8 +20,8 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp/wire"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/ppp"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
@@ -197,7 +197,7 @@ type serverLink struct {
 	authStop      func() bool
 	bound         bool
 	up            bool
-	device        *wireguard.LightweightNetTun
+	device        *lightweight.NetTun
 	flows         netapi.Accepter
 	pumpDone      chan struct{}
 }
@@ -412,7 +412,7 @@ func validClientPacket(b []byte, ip netip.Addr, mtu int) bool {
 
 func (l *serverLink) startData() error {
 	addr := netip.PrefixFrom(l.server.serverIP, 32)
-	dev, err := wireguard.CreateLightweightInboundTUN([]netip.Prefix{addr}, l.server.mtu)
+	dev, err := lightweight.NewInboundNetTun([]netip.Prefix{addr}, l.server.mtu, nil)
 	if err != nil {
 		return err
 	}

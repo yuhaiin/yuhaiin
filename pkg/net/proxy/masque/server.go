@@ -17,7 +17,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque/connectip"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
 )
@@ -179,7 +179,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many active MASQUE tunnels", http.StatusServiceUnavailable)
 		return
 	}
-	dev, err := wireguard.CreateLightweightInboundTUN(s.serverIPs, s.mtu)
+	dev, err := lightweight.NewInboundNetTun(s.serverIPs, s.mtu, nil)
 	if err != nil {
 		http.Error(w, "failed to initialize packet stack", http.StatusInternalServerError)
 		log.Warn("masque create IP stack", "err", err)
@@ -219,7 +219,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) sendToClient(ctx context.Context, cancel context.CancelFunc, dev *wireguard.LightweightNetTun, conn *connectip.Conn) {
+func (s *Server) sendToClient(ctx context.Context, cancel context.CancelFunc, dev *lightweight.NetTun, conn *connectip.Conn) {
 	defer cancel()
 	buf := make([]byte, s.mtu)
 	for {

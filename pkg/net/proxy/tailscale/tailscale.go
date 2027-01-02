@@ -25,7 +25,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netstate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"golang.org/x/sync/singleflight"
 	"tailscale.com/ipn/ipnstate"
@@ -77,7 +77,7 @@ type Config struct {
 }
 
 func New(c Config, upstream netapi.Proxy) (netapi.Proxy, error) {
-	if err := wireguard.ValidateTCPSettings(c.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(c.TCPSettings); err != nil {
 		return nil, err
 	}
 	if c.AuthKey == "" {

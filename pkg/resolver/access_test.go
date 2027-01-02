@@ -6,9 +6,9 @@ import (
 	"net"
 	"testing"
 
+	"github.com/Asutorufa/yuhaiin/pkg/accesscontrol"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/access"
 	rule "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	"github.com/Asutorufa/yuhaiin/pkg/net/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
