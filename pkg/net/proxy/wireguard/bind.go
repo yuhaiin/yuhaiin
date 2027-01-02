@@ -3,7 +3,6 @@ package wireguard
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -47,8 +46,14 @@ type ClientBind struct {
 
 type bindSocket struct {
 	conn    net.PacketConn
+	udp     addrPortConn // conn, if it can do without allocating addresses
 	batch   *Batch
 	invalid atomic.Bool
+}
+
+type addrPortConn interface {
+	ReadFromUDPAddrPort([]byte) (int, netip.AddrPort, error)
+	WriteToUDPAddrPort([]byte, netip.AddrPort) (int, error)
 }
 
 func NewClientBind(reserved []byte) *ClientBind { return &ClientBind{reserved: reserved} }
@@ -109,25 +114,33 @@ func (n *ClientBind) ParseEndpoint(s string) (conn.Endpoint, error) {
 // because we don't read any wireguard config, so ignore the port here
 // and we create udp listener by ourselves
 func (bind *ClientBind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
-	pc, err := bind.connect()
+	state, err := bind.connect()
 	if err != nil {
 		return nil, 0, err
 	}
 
-	addr, err := netapi.ParseSysAddr(pc.LocalAddr())
+	addr, err := netapi.ParseSysAddr(state.conn.LocalAddr())
 	if err != nil {
 		return nil, 0, err
 	}
 
 	if bind.BatchSize() > 1 {
-		batch := bind.active.Load().batch
 		return []conn.ReceiveFunc{func(slab []byte, packets []conn.ReceivedPacket) (int, error) {
-			return bind.receiveBatchFrom(batch, slab, packets)
+			return bind.receiveBatchFrom(state.batch, slab, packets)
 		}}, addr.Port(), nil
 	}
 
+	var last conn.Endpoint // nearly always the one peer
 	return []conn.ReceiveFunc{func(slab []byte, packets []conn.ReceivedPacket) (int, error) {
-		return bind.receiveFrom(pc, slab, packets)
+		n, from, err := state.receive(slab)
+		if err != nil {
+			return 0, err
+		}
+		if last == nil || last.(Endpoint) != Endpoint(from) {
+			last = Endpoint(from)
+		}
+		packets[0] = conn.ReceivedPacket{Size: n, Endpoint: last}
+		return 1, nil
 	}}, addr.Port(), nil
 }
 
@@ -147,26 +160,12 @@ func (bind *ClientBind) Close() error {
 	return nil
 }
 
-func (bind *ClientBind) connectBatch() (*Batch, error) {
-	_, err := bind.connect()
-	if err != nil {
-		return nil, err
-	}
-
-	state := bind.active.Load()
-	if state == nil || state.batch == nil {
-		return nil, fmt.Errorf("batch conn is nil")
-	}
-
-	return state.batch, nil
-}
-
-func (bind *ClientBind) connect() (net.PacketConn, error) {
+func (bind *ClientBind) connect() (*bindSocket, error) {
 	if bind.stopped.Load() {
 		return nil, net.ErrClosed
 	}
 	if state := bind.active.Load(); state != nil {
-		return state.conn, nil
+		return state, nil
 	}
 
 	bind.mu.Lock()
@@ -176,7 +175,7 @@ func (bind *ClientBind) connect() (net.PacketConn, error) {
 		return nil, net.ErrClosed
 	}
 	if state := bind.active.Load(); state != nil {
-		return state.conn, nil
+		return state, nil
 	}
 
 	state := &bindSocket{conn: bind.conn} // preconfigured transports in tests
@@ -198,6 +197,7 @@ func (bind *ClientBind) connect() (net.PacketConn, error) {
 	}
 
 	bind.conn = state.conn
+	state.udp, _ = state.conn.(addrPortConn)
 
 	if bind.BatchSize() > 1 {
 		state.batch = NewIPv6Batch(8, state.conn)
@@ -205,7 +205,7 @@ func (bind *ClientBind) connect() (net.PacketConn, error) {
 	}
 	bind.active.Store(state)
 
-	return bind.conn, nil
+	return state, nil
 }
 
 func (bind *ClientBind) receiveBatchFrom(batch *Batch, slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
@@ -224,32 +224,22 @@ func (bind *ClientBind) receiveBatchFrom(batch *Batch, slab []byte, packets []co
 	return n, err
 }
 
-func (bind *ClientBind) receive(slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
-	pc, err := bind.connect()
-	if err != nil {
-		return 0, err
+func (s *bindSocket) receive(b []byte) (n int, from netip.AddrPort, err error) {
+	if s.udp != nil {
+		n, from, err = s.udp.ReadFromUDPAddrPort(b)
+	} else {
+		var addr net.Addr
+		if n, addr, err = s.conn.ReadFrom(b); err == nil {
+			from, err = parseAddrPort(addr)
+		}
 	}
-	return bind.receiveFrom(pc, slab, packets)
-}
-
-func (bind *ClientBind) receiveFrom(pc net.PacketConn, slab []byte, packets []conn.ReceivedPacket) (n int, err error) {
-
-	n, addr, err := pc.ReadFrom(slab)
 	if err != nil {
-		return 0, err
+		return 0, netip.AddrPort{}, err
 	}
-
-	addrPort, err := parseAddrPort(addr)
-	if err != nil {
-		return 0, err
-	}
-
 	if n > 3 {
-		clear(slab[1:4])
+		clear(b[1:4]) // reserved by cloudflare-warp
 	}
-
-	packets[0] = conn.ReceivedPacket{Size: n, Endpoint: Endpoint(addrPort)}
-	return 1, nil
+	return n, from, nil
 }
 
 func (bind *ClientBind) Send(buffs [][]byte, endpoint conn.Endpoint, offset int) error {
@@ -257,63 +247,47 @@ func (bind *ClientBind) Send(buffs [][]byte, endpoint conn.Endpoint, offset int)
 	if !ok {
 		return conn.ErrWrongEndpointType
 	}
-
-	addr := netip.AddrPort(ep)
-
-	uaddr := net.UDPAddrFromAddrPort(addr)
-
-	if bind.BatchSize() > 1 {
-		return bind.SendBatch(buffs, uaddr)
-	}
-
-	conn, err := bind.connect()
+	state, err := bind.connect()
 	if err != nil {
 		return err
 	}
 
-	for _, buff := range buffs {
-		buff = buff[offset:]
-		if len(buff) > 3 && len(bind.reserved) == 3 {
-			// the reserved only for cloudflare-warp
-			copy(buff[1:], bind.reserved)
+	if len(bind.reserved) == 3 {
+		for _, buff := range buffs {
+			if len(buff) > offset+3 {
+				// the reserved only for cloudflare-warp
+				copy(buff[offset+1:], bind.reserved)
+			}
 		}
+	}
 
-		_, err = conn.WriteTo(buff, uaddr)
-		if err != nil {
+	addr := netip.AddrPort(ep)
+	if state.udp != nil && state.batch == nil {
+		for _, buff := range buffs {
+			if _, err := state.udp.WriteToUDPAddrPort(buff[offset:], addr); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	uaddr := net.UDPAddrFromAddrPort(addr)
+	if state.batch != nil {
+		return state.batch.WriteBatch(buffs, uaddr, offset)
+	}
+	for _, buff := range buffs {
+		if _, err := state.conn.WriteTo(buff[offset:], uaddr); err != nil {
 			return err
 		}
 	}
-
 	return nil
-}
-
-func (bind *ClientBind) SendBatch(buffs [][]byte, addr *net.UDPAddr) error {
-	conn, err := bind.connectBatch()
-	if err != nil {
-		return err
-	}
-
-	// when use writemmsg, the reserved will make can't connect
-	// so current disabled
-	//
-	// if len(bind.reserved) == 3 {
-	// 	for _, buff := range buffs {
-	// 		if len(buff) > 3 {
-	// 			buff[1] = bind.reserved[0]
-	// 			buff[2] = bind.reserved[1]
-	// 			buff[3] = bind.reserved[2]
-	// 		}
-	// 	}
-	// }
-
-	return conn.WriteBatch(buffs, addr)
 }
 
 func (bind *ClientBind) SetMark(mark uint32) error { return nil }
 
 func (bind *ClientBind) BatchSize() int {
-	// batch write seem have many problem
-	// so current disabled
+	// Batched writes used to break connections to cloudflare-warp, for a reason
+	// that is not known. Verify against it before enabling them again.
 	//
 	// if runtime.GOOS == "linux" {
 	// 	return 8

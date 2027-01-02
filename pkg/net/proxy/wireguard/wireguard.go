@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net"
 	"runtime"
 	"strings"
@@ -315,6 +316,9 @@ func makeVirtualTun(h Config, bind *ClientBind, tun *lightweight.NetTun) (*devic
 		bind,
 		&device.Logger{
 			Verbosef: func(format string, args ...any) {
+				if !log.Enabled(slog.LevelDebug) {
+					return
+				}
 				_, file, line, _ := runtime.Caller(1)
 				log.Debug(fmt.Sprintf(format, args...), "file", file, "line", line)
 			},

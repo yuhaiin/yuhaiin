@@ -5,6 +5,7 @@ package amneziawg
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"sync"
 
@@ -57,8 +58,12 @@ func NewClient(cfg contractnode.AmneziaWG, upstream netapi.Proxy) (*Client, erro
 	}
 	bind := newSocketBind(upstream, cfg.Peers[0].Endpoint)
 	engine := awgdevice.NewDevice(newTunAdapter(network), bind, &awgdevice.Logger{
-		Verbosef: func(format string, args ...any) { log.Debug(fmt.Sprintf(format, args...)) },
-		Errorf:   func(format string, args ...any) { log.Error(fmt.Sprintf(format, args...)) },
+		Verbosef: func(format string, args ...any) {
+			if log.Enabled(slog.LevelDebug) {
+				log.Debug(fmt.Sprintf(format, args...))
+			}
+		},
+		Errorf: func(format string, args ...any) { log.Error(fmt.Sprintf(format, args...)) },
 	})
 	ipc, err := buildIPC(cfg)
 	if err != nil {

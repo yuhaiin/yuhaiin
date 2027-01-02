@@ -14,11 +14,14 @@ import (
 	"github.com/tailscale/wireguard-go/tun"
 )
 
+// netTunBatchSize packets of an Internet MTU fit wireguard-go's read slab.
+const netTunBatchSize = 64
+
 // NetTun connects the shared BBR v3 lightweight IP stack to a VPN's
-// packet interface.
+// packet interface. The engine's own goroutines drive the stack: they take
+// packets from its output queue and run its input, without a hand-over.
 type NetTun struct {
 	stack        *Stack
-	link         *packetLink
 	events       chan tun.Event
 	mtu          int
 	hasV4, hasV6 bool
@@ -46,7 +49,7 @@ func newNetTun(localAddresses []netip.Prefix, mtu int, inbound bool, tcp *transp
 	if mtu == 0 {
 		mtu = 1500
 	}
-	dev := &NetTun{link: newPacketLink(), events: make(chan tun.Event, 1), mtu: mtu}
+	dev := &NetTun{events: make(chan tun.Event, 1), mtu: mtu}
 	addresses := make([]netip.Addr, 0, len(localAddresses))
 	for _, prefix := range localAddresses {
 		if !prefix.IsValid() {
@@ -58,9 +61,8 @@ func newNetTun(localAddresses []netip.Prefix, mtu int, inbound bool, tcp *transp
 		dev.hasV6 = dev.hasV6 || ip.Is6()
 	}
 	var err error
-	dev.stack, err = New(Config{Addresses: addresses, MTU: mtu, Profile: RemoteTunnel, Promiscuous: inbound, ForwardUDP: inbound, CongestionControl: tcpSettings(tcp).CongestionControl, LossRecovery: tcpSettings(tcp).LossRecovery}, dev.link)
+	dev.stack, err = newStack(Config{Addresses: addresses, MTU: mtu, Profile: RemoteTunnel, Promiscuous: inbound, ForwardUDP: inbound, CongestionControl: tcpSettings(tcp).CongestionControl, LossRecovery: tcpSettings(tcp).LossRecovery}, nil)
 	if err != nil {
-		_ = dev.link.Close()
 		return nil, err
 	}
 	dev.events <- tun.EventUp
@@ -81,21 +83,34 @@ func (n *NetTun) StackDiagnostic(limit int) StackDiagnostics {
 func (n *NetTun) Name() (string, error)    { return "lightweight", nil }
 func (n *NetTun) File() *os.File           { return nil }
 func (n *NetTun) Events() <-chan tun.Event { return n.events }
-func (n *NetTun) BatchSize() int           { return 1 }
+func (n *NetTun) BatchSize() int           { return netTunBatchSize }
 
 func (n *NetTun) Read(slab []byte, packets []tun.ReadPacket) (int, error) {
 	if len(packets) == 0 || len(slab) < 2*tun.ReadPacketSpacing {
 		return 0, tun.ErrTooManySegments
 	}
-	size, err := n.ReadPacket(slab[tun.ReadPacketSpacing : len(slab)-tun.ReadPacketSpacing])
-	if errors.Is(err, io.ErrShortBuffer) {
-		return 0, tun.ErrTooManySegments
-	}
+	// Take no more than fits. Packets never exceed the MTU, but a single one
+	// may still fit a smaller slab.
+	fits := (len(slab) - tun.ReadPacketSpacing) / (n.mtu + tun.ReadPacketSpacing)
+	var batch [netTunBatchSize]*ownedBuffer
+	count, err := n.stack.takeOutput(batch[:min(len(batch), len(packets), max(fits, 1))])
 	if err != nil {
 		return 0, err
 	}
-	packets[0] = tun.ReadPacket{Offset: tun.ReadPacketSpacing, Size: size}
-	return 1, nil
+	offset := tun.ReadPacketSpacing
+	read := 0
+	for _, b := range batch[:count] {
+		packet := outputBytes(b)
+		if len(packet)+tun.ReadPacketSpacing > len(slab)-offset {
+			err = tun.ErrTooManySegments
+		} else {
+			packets[read] = tun.ReadPacket{Offset: offset, Size: copy(slab[offset:], packet)}
+			offset += len(packet) + tun.ReadPacketSpacing
+			read++
+		}
+		b.release()
+	}
+	return read, err
 }
 
 func (n *NetTun) Write(buffers [][]byte, offset int) (int, error) {
@@ -109,7 +124,7 @@ func (n *NetTun) Write(buffers [][]byte, offset int) (int, error) {
 		if len(b) == offset {
 			continue
 		}
-		if err := n.link.fromEngine.write(b[offset:]); err != nil {
+		if err := n.stack.inject(b[offset:]); err != nil {
 			return count, err
 		}
 		count++
@@ -120,14 +135,26 @@ func (n *NetTun) Write(buffers [][]byte, offset int) (int, error) {
 // InjectPacket delivers one decrypted IP packet into the lightweight stack.
 // Unlike Write (the WireGuard TUN interface), this flows from the tunnel engine
 // toward local TCP/UDP sockets, rather than from sockets toward the engine.
-func (n *NetTun) InjectPacket(b []byte) error { return n.link.fromEngine.write(b) }
+// It does not retain b.
+func (n *NetTun) InjectPacket(b []byte) error { return n.stack.inject(b) }
 
 // ReadPacket bridges the incompatible TUN APIs of different WireGuard engines.
-func (n *NetTun) ReadPacket(b []byte) (int, error) { return n.link.toEngine.read(b) }
-func (n *NetTun) Flush() error                     { return nil }
-func (n *NetTun) MTU() (int, error)                { return n.mtu, nil }
-func (n *NetTun) HasV4() bool                      { return n.hasV4 }
-func (n *NetTun) HasV6() bool                      { return n.hasV6 }
+func (n *NetTun) ReadPacket(b []byte) (int, error) {
+	var batch [1]*ownedBuffer
+	if _, err := n.stack.takeOutput(batch[:]); err != nil {
+		return 0, err
+	}
+	defer batch[0].release()
+	packet := outputBytes(batch[0])
+	if len(packet) > len(b) {
+		return 0, io.ErrShortBuffer
+	}
+	return copy(b, packet), nil
+}
+func (n *NetTun) Flush() error      { return nil }
+func (n *NetTun) MTU() (int, error) { return n.mtu, nil }
+func (n *NetTun) HasV4() bool       { return n.hasV4 }
+func (n *NetTun) HasV6() bool       { return n.hasV6 }
 func (n *NetTun) Close() error {
 	n.closeOnce.Do(func() { n.closeErr = n.stack.Close(); close(n.events) })
 	return n.closeErr

@@ -72,8 +72,12 @@ func InfoFormat(format string, v ...any) {
 	Output(Default(), 2, slog.LevelInfo, fmt.Sprintf(format, v...))
 }
 
+// Enabled reports whether messages of this level are written. It lets callers
+// skip work that only prepares a message.
+func Enabled(level slog.Level) bool { return Default().Enabled(context.TODO(), level) }
+
 func Select(level slog.Level) LoggerOutput {
-	if !Default().Enabled(context.TODO(), level) {
+	if !Enabled(level) {
 		return LoggerOutput{}
 	}
 

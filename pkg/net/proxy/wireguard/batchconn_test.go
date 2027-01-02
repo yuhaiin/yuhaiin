@@ -51,7 +51,7 @@ func TestPacketConn(t *testing.T) {
 		datas[i] = []byte("hello world" + fmt.Sprint(i))
 	}
 
-	err = bc1.WriteBatch(datas, conn2.LocalAddr().(*net.UDPAddr))
+	err = bc1.WriteBatch(datas, conn2.LocalAddr().(*net.UDPAddr), 0)
 	if err != nil {
 		t.Error(err)
 	}
