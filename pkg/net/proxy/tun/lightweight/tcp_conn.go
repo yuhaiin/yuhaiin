@@ -102,6 +102,7 @@ type TCPConn struct {
 	sackRecentCount                                          int
 	repairPending                                            bool
 	tx                                                       sliceQueue[*sendSegment]
+	txSent                                                   int // transmitted prefix of tx
 	txBytes                                                  int
 	bytesInFlight                                            uint64
 	rx                                                       sliceQueue[receiveChunk]
@@ -127,6 +128,7 @@ type TCPConn struct {
 	cwndLimited                                              bool
 	deliveredAt, firstFlight                                 time.Time
 	job                                                      timerJob
+	scheduled                                                time.Time // deadline of job when last set
 	persistProbes                                            int
 }
 
@@ -182,6 +184,7 @@ func (c *TCPConn) finish(err error) {
 		c.stack.buffers.releaseSegment(v)
 	}
 	c.tx.reset()
+	c.txSent = 0
 	c.txBytes = 0
 	c.bytesInFlight = 0
 	if err != nil {
@@ -338,7 +341,8 @@ func (c *TCPConn) Write(b []byte) (int, error) {
 		if c.stack.gsoMax > 0 {
 			chunkSize = 65536
 		}
-		n := min(len(b)-written, available, chunkSize, (maxSendSegments-c.tx.len())*c.mss)
+		var segments [64]*sendSegment
+		n := min(len(b)-written, available, chunkSize, min(len(segments), maxSendSegments-c.tx.len())*c.mss)
 		owner, err := c.stack.buffers.getWithin(n, sendHeadroom)
 		if err != nil {
 			if err = c.waitMemory(err); err != nil {
@@ -347,21 +351,23 @@ func (c *TCPConn) Write(b []byte) (int, error) {
 			continue
 		}
 		copy(owner.data, b[written:written+n])
-		for off := 0; off < n; {
-			if !c.stack.reserve(segmentCharge) {
-				err = ErrLimit
-				break
-			}
-			end := min(n, off+c.mss)
+		// Near the memory limit, queue only as many segments as it admits.
+		count := (n + c.mss - 1) / c.mss
+		for count > 0 && !c.stack.reserve(count*segmentCharge) {
+			count /= 2
+		}
+		if count == 0 {
+			err = ErrLimit
+		}
+		c.stack.buffers.takeSegments(segments[:count])
+		for i, v := range segments[:count] {
+			data := owner.data[i*c.mss : min(n, (i+1)*c.mss)]
 			owner.hold()
-			v := c.stack.buffers.takeSegment()
-			*v = sendSegment{seq: c.sndEnd, flags: flagACK | flagPSH, data: owner.data[off:end], owner: owner}
+			*v = sendSegment{seq: c.sndEnd, flags: flagACK | flagPSH, data: data, owner: owner}
 			c.tx.push(v)
-			k := end - off
-			c.sndEnd += uint32(k)
-			c.txBytes += k
-			written += k
-			off = end
+			c.sndEnd += uint32(len(data))
+			c.txBytes += len(data)
+			written += len(data)
 		}
 		owner.release()
 		c.writePending = written < len(b)

@@ -312,4 +312,8 @@ func (c *TCPConn) resegment() {
 		}
 	}
 	c.tx = sliceQueue[*sendSegment]{items: tx}
+	c.txSent = 0
+	for c.txSent < len(tx) && tx[c.txSent].transmissions > 0 {
+		c.txSent++
+	}
 }

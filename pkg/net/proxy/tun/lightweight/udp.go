@@ -158,8 +158,7 @@ func (s *Stack) handleUDP(p Packet) {
 		s.icmpError(p, 3, 3, 0)
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Close drains the queue only after input has ended.
 	if s.closed() {
 		return
 	}

@@ -47,15 +47,23 @@ type segmentFreeList struct {
 }
 
 func (f *segmentFreeList) pop() *sendSegment {
+	var v [1]*sendSegment
+	f.popTo(v[:])
+	return v[0]
+}
+
+// popTo fills dst as far as entries exist and returns their number.
+func (f *segmentFreeList) popTo(dst []*sendSegment) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	v := f.head
-	if v != nil {
-		f.head = v.cacheNext
-		v.cacheNext = nil
-		f.count--
+	n := 0
+	for ; n < len(dst) && f.head != nil; n++ {
+		v := f.head
+		f.head, v.cacheNext = v.cacheNext, nil
+		dst[n] = v
 	}
-	return v
+	f.count -= n
+	return n
 }
 func (f *segmentFreeList) push(v *sendSegment) bool {
 	f.mu.Lock()

@@ -211,18 +211,26 @@ func (p *bufferPool) drain() {
 	}
 }
 
-// takeSegment consumes a reservation already made by the caller. A cached
-// descriptor is still charged, so its replacement reservation is redundant.
 func (p *bufferPool) takeSegment() *sendSegment {
+	var v [1]*sendSegment
+	p.takeSegments(v[:])
+	return v[0]
+}
+
+// takeSegments consumes reservations already made by the caller. A cached
+// descriptor is still charged, so its replacement reservation is redundant.
+func (p *bufferPool) takeSegments(dst []*sendSegment) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if v := p.segments.pop(); v != nil {
-		p.cached.Add(-segmentCharge)
-		p.stack.release(segmentCharge)
+	n := p.segments.popTo(dst)
+	if n > 0 {
+		p.cached.Add(-int64(n * segmentCharge))
+		p.stack.release(n * segmentCharge)
 		p.activity.Store(true)
-		return v
 	}
-	return new(sendSegment)
+	for i := n; i < len(dst); i++ {
+		dst[i] = new(sendSegment)
+	}
 }
 
 func (p *bufferPool) releaseSegment(v *sendSegment) {
