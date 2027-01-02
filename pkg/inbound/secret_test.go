@@ -47,7 +47,7 @@ func TestSaveKeepsGatewaySecretsWithoutSecretAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := stored.Protocol.LANLink.PrivateKey
-	if err := contracts.saveLANLinkConfig(t.Context(), stored); err != nil {
+	if err := contracts.saveLANLinkConfig(t.Context(), stored, true); err != nil {
 		t.Fatal(err)
 	}
 

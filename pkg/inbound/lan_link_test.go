@@ -2,6 +2,7 @@ package inbound
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -21,6 +22,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/node"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
@@ -468,6 +470,67 @@ func TestLANLinkInvitationNeedsRunningGateway(t *testing.T) {
 	}
 	if got, _ := f.store.Get(f.ctx, f.gateway.ID); len(got.Protocol.LANLink.Clients) != 0 {
 		t.Fatal("a failed invitation left a client behind")
+	}
+}
+
+// Adding and removing a client changes its credentials. Blocking or renaming
+// one does not.
+func TestLANLinkClientCredentialsNeedSecretAuthority(t *testing.T) {
+	f := newLANLinkFixture(t)
+	invitation, err := f.store.CreateLANLinkInvitation(f.ctx, contract.LANLinkInvitationRequest{ID: f.gateway.ID, Name: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := contract.LANLinkClientRequest{ID: f.gateway.ID, ClientID: invitation.ClientID}
+	clients := func() int {
+		t.Helper()
+		got, err := f.store.Get(f.ctx, f.gateway.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got.Protocol.LANLink.Clients)
+	}
+	create := func(ctx context.Context) error {
+		_, err := f.store.CreateLANLinkInvitation(ctx, contract.LANLinkInvitationRequest{ID: f.gateway.ID, Name: "laptop"})
+		return err
+	}
+	revoke := func(ctx context.Context) error { return f.store.RevokeLANLinkClient(ctx, client) }
+
+	writer := secret.WithCapabilities(f.ctx, secret.Capabilities{})
+	demoted := secret.WithCapabilities(f.ctx, secret.Capabilities{Manage: true, Revalidate: func(context.Context) (secret.Capabilities, error) {
+		return secret.Capabilities{}, nil
+	}})
+	unaudited := secret.WithCapabilities(f.ctx, secret.Capabilities{Manage: true, BeforeChange: func(context.Context, secret.Change) error {
+		return errors.New("audit log unavailable")
+	}})
+	for name, change := range map[string]func(context.Context) error{"create": create, "revoke": revoke} {
+		for _, tc := range []struct {
+			ctx  context.Context
+			want error
+		}{{writer, secret.ErrManage}, {demoted, secret.ErrManage}, {unaudited, secret.ErrAudit}} {
+			if err := change(tc.ctx); !errors.Is(err, tc.want) || clients() != 1 {
+				t.Fatalf("%s: %v, want %v; %d clients", name, err, tc.want, clients())
+			}
+		}
+	}
+
+	rename := contract.LANLinkClientAction{ID: client.ID, ClientID: client.ClientID, Action: "rename", Name: "tablet"}
+	if err := f.store.UpdateLANLinkClient(writer, rename); err != nil {
+		t.Fatal("a rename needed secret authority", err)
+	}
+	block := contract.LANLinkClientAction{ID: client.ID, ClientID: client.ClientID, Action: "block"}
+	if err := f.store.UpdateLANLinkClient(writer, block); err != nil {
+		t.Fatal("blocking needed secret authority", err)
+	}
+
+	var recorded []secret.Change
+	manager := secret.WithCapabilities(f.ctx, secret.Capabilities{Manage: true, BeforeChange: func(_ context.Context, change secret.Change) error {
+		recorded = append(recorded, change)
+		return nil
+	}})
+	want := secret.Change{Resource: "inbound:" + f.gateway.ID, Secrets: true}
+	if err := errors.Join(create(manager), revoke(manager)); err != nil || clients() != 1 || !slices.Equal(recorded, []secret.Change{want, want}) {
+		t.Fatalf("recorded %+v with %d clients: %v", recorded, clients(), err)
 	}
 }
 
