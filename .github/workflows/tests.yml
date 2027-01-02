@@ -79,7 +79,9 @@ jobs:
             packages: >-
               ./pkg/node ./pkg/net/latency ./cmd/speed-test-server
               ./pkg/s3 ./pkg/frontend ./pkg/update/... ./tools/update-metadata
-              ./pkg/management/auth ./cmd/android ./cmd/yuhaiin/...
+              ./pkg/management ./pkg/management/audit ./pkg/management/auth ./pkg/management/identity
+              ./pkg/management/identitytest ./pkg/management/oauthserver ./pkg/management/oidclogin
+              ./pkg/management/traffic ./pkg/management/webcryptotest ./cmd/android ./cmd/yuhaiin/...
               ./pkg/utils/lockfile ./pkg/app ./pkg/profiler ./pkg/backup/...
     steps:
       - uses: actions/checkout@v7

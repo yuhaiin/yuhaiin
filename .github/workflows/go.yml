@@ -81,7 +81,7 @@ jobs:
         run: |
           go get -v -u "github.com/yuhaiin/yuhaiin.github.io@${FRONT_VERSION}"
           go list -deps ./cmd/android ./cmd/androidlib > "$RUNNER_TEMP/android-dependencies.txt"
-          if grep -Eq '^github.com/Asutorufa/yuhaiin/pkg/management/auth($|/)' "$RUNNER_TEMP/android-dependencies.txt"; then
+          if grep -Eq '^github.com/Asutorufa/yuhaiin/pkg/management/(audit|auth|identity|oauthserver|oidclogin|traffic)($|/)' "$RUNNER_TEMP/android-dependencies.txt"; then
             echo "Android must not import the optional management identity middleware"
             exit 1
           fi

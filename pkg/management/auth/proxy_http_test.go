@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
 )
 
 func TestProxyCredentialRoutesRespectOwnersAndCredentialDomains(t *testing.T) {
@@ -16,11 +20,11 @@ func TestProxyCredentialRoutesRespectOwnersAndCredentialDomains(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	admin := testUser(t, runtime.store, "admin", Admin)
-	alice := testUser(t, runtime.store, "alice", NoManagement)
-	bob := testUser(t, runtime.store, "bob", NoManagement)
+	admin := identitytest.User(t, runtime.store, "admin", identity.Admin)
+	alice := identitytest.User(t, runtime.store, "alice", identity.NoManagement)
+	bob := identitytest.User(t, runtime.store, "bob", identity.NoManagement)
 	// Tokens can exercise HTTP authorization without repeating password-KDF tests.
-	token, err := runtime.store.IssueToken(t.Context(), principal(admin), alice.ID, []Permission{IdentityRead, ProxyCredentialsOwn}, 0)
+	token, err := runtime.store.IssueToken(t.Context(), identitytest.Principal(admin), alice.ID, []permission.Permission{permission.IdentityRead, permission.ProxyCredentialsOwn}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +46,7 @@ func TestProxyCredentialRoutesRespectOwnersAndCredentialDomains(t *testing.T) {
 	if created.Code != 200 {
 		t.Fatalf("create %d %s", created.Code, created.Body)
 	}
-	var issued IssuedProxyCredential
+	var issued traffic.IssuedProxyCredential
 	if err = json.Unmarshal(created.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +69,7 @@ func TestProxyCredentialRoutesRespectOwnersAndCredentialDomains(t *testing.T) {
 	if w := request("GET", "/api/v2/auth/me", "", issued.Secret); w.Code != 401 {
 		t.Fatal("proxy secret authenticated to management")
 	}
-	other, err := runtime.Proxy.Issue(t.Context(), principal(bob), ProxyCredentialRequest{Name: "other"})
+	other, err := runtime.Proxy.Issue(t.Context(), identitytest.Principal(bob), traffic.ProxyCredentialRequest{Name: "other"})
 	if err != nil {
 		t.Fatal(err)
 	}

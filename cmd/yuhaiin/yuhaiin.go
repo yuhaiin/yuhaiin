@@ -29,6 +29,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
@@ -190,6 +191,7 @@ func run(args []string) (resultErr error) {
 
 	fmt.Println(version.Art)
 
+	initialization.ResourceServers = []func(*httpapi.Operations) (managementauth.ResourceServer, error){mcpResource}
 	identities, err := managementauth.OpenRuntimeWithOptions(context.Background(), *path, *initialization)
 	if err != nil {
 		_ = lis.Close()

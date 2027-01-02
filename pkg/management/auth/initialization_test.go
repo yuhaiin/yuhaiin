@@ -14,25 +14,30 @@ import (
 	"time"
 
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/webcryptotest"
 )
 
 func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "management.db")
-	open := func() (*storagesqlite.Store, *Store, *PasswordService) {
+	open := func() (*storagesqlite.Store, *identity.Store, *identity.PasswordService) {
 		t.Helper()
 		db, err := storagesqlite.OpenManagement(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := NewStore(db.DB())
-		p, err := NewPasswordService(t.Context(), s)
+		s := identity.NewStore(db.DB())
+		p, err := identity.NewPasswordService(t.Context(), s)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return db, s, p
 	}
 	db, s, p := open()
-	first, err := s.StartInitialization(t.Context())
+	first, err := s.StartInitialization(t.Context(), nil)
 	if err != nil || first.Secret == "" {
 		t.Fatalf("initial code: %+v %v", first, err)
 	}
@@ -41,7 +46,7 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored []byte
-	if err := s.db.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
+	if err := s.DB.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte(first.Secret))
@@ -57,27 +62,27 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 	}
 
 	db, s, p = open()
-	second, err := s.StartInitialization(t.Context())
+	second, err := s.StartInitialization(t.Context(), nil)
 	if err != nil || second.Secret == first.Secret {
 		t.Fatal("restart did not rotate the unfinished setup")
 	}
-	if _, err := p.InitializationParameters(t.Context(), first.Secret); !errors.Is(err, ErrUnauthorized) {
+	if _, err := p.InitializationParameters(t.Context(), first.Secret); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("old code survived restart")
 	}
-	if err := p.CompleteInitialization(t.Context(), first.Secret, "owner", clientCredential(t, "password", params)); !errors.Is(err, ErrUnauthorized) {
+	if err := p.CompleteInitialization(t.Context(), first.Secret, "owner", webcryptotest.Derive(t, "password", params.Salt, params.Iterations, params.Bytes)); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatalf("old completion: %v", err)
 	}
-	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
+	if _, err := s.DB.Write().ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.InitializationParameters(t.Context(), second.Secret); !errors.Is(err, ErrUnauthorized) {
+	if _, err := p.InitializationParameters(t.Context(), second.Secret); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("expired setup accepted")
 	}
 	status, err := s.InitializationStatus(t.Context())
 	if err != nil || !status.Required {
 		t.Fatal("expiry completed initialization")
 	}
-	third, err := s.StartInitialization(t.Context())
+	third, err := s.StartInitialization(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +90,8 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credential := clientCredential(t, "password-é", params)
-	if err := p.CompleteInitialization(t.Context(), third.Secret, "owner", "bad credential"); !errors.Is(err, ErrInvalid) {
+	credential := webcryptotest.Derive(t, "password-é", params.Salt, params.Iterations, params.Bytes)
+	if err := p.CompleteInitialization(t.Context(), third.Secret, "owner", "bad credential"); !errors.Is(err, management.ErrInvalid) {
 		t.Fatalf("invalid credential: %v", err)
 	}
 	if err := p.CompleteInitialization(t.Context(), third.Secret, "owner", credential); err != nil {
@@ -96,10 +101,10 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 	if err != nil || status.Required || status.ExpiresAt != 0 {
 		t.Fatalf("completed status: %+v %v", status, err)
 	}
-	if _, err := p.InitializationParameters(t.Context(), third.Secret); !errors.Is(err, ErrUnauthorized) {
+	if _, err := p.InitializationParameters(t.Context(), third.Secret); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("setup parameters still open after completion")
 	}
-	if err := p.CompleteInitialization(t.Context(), third.Secret, "intruder", credential); !errors.Is(err, ErrUnauthorized) {
+	if err := p.CompleteInitialization(t.Context(), third.Secret, "intruder", credential); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("setup code was replayable")
 	}
 	session, err := p.Login(t.Context(), "owner", credential)
@@ -107,7 +112,7 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, err := s.Authenticate(t.Context(), session.Secret, "session")
-	if err != nil || !owner.Allows(UsersManage) {
+	if err != nil || !owner.Allows(permission.UsersManage) {
 		t.Fatal("setup did not create an administrator")
 	}
 	// A password reset deliberately removes the current verifier. It must never
@@ -120,7 +125,7 @@ func TestInitializationRestartExpiryAndPersistentCompletion(t *testing.T) {
 	}
 	db, s, _ = open()
 	defer db.Close()
-	after, err := s.StartInitialization(t.Context())
+	after, err := s.StartInitialization(t.Context(), nil)
 	if err != nil || after.Secret != "" {
 		t.Fatalf("reset/restart reopened setup: %+v %v", after, err)
 	}
@@ -158,7 +163,7 @@ func TestConfiguredInitializationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored []byte
-	if err := runtime.store.db.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
+	if err := runtime.store.DB.Read().QueryRowContext(t.Context(), `SELECT verifier FROM management_initialization`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte(secret))
@@ -169,10 +174,10 @@ func TestConfiguredInitializationLifecycle(t *testing.T) {
 	if err != nil || len(users) != 0 {
 		t.Fatal("configured startup created an account")
 	}
-	if _, err := runtime.store.db.Write().ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
+	if _, err := runtime.store.DB.Write().ExecContext(t.Context(), `UPDATE management_initialization SET expires_at=?`, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtime.passwords.InitializationParameters(t.Context(), secret); !errors.Is(err, ErrUnauthorized) {
+	if _, err := runtime.passwords.InitializationParameters(t.Context(), secret); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("expired configured code accepted")
 	}
 	before := time.Now().Add(15 * time.Minute).Unix()
@@ -187,17 +192,17 @@ func TestConfiguredInitializationLifecycle(t *testing.T) {
 	}
 	replacement := "ys_" + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{43}, 32))
 	open(replacement)
-	if _, err := runtime.passwords.InitializationParameters(t.Context(), secret); !errors.Is(err, ErrUnauthorized) {
+	if _, err := runtime.passwords.InitializationParameters(t.Context(), secret); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("replaced configured code survived restart")
 	}
 	params, err = runtime.passwords.InitializationParameters(t.Context(), replacement)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runtime.passwords.CompleteInitialization(t.Context(), replacement, "owner", clientCredential(t, "owner password", params)); err != nil {
+	if err := runtime.passwords.CompleteInitialization(t.Context(), replacement, "owner", webcryptotest.Derive(t, "owner password", params.Salt, params.Iterations, params.Bytes)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtime.passwords.InitializationParameters(t.Context(), replacement); !errors.Is(err, ErrUnauthorized) {
+	if _, err := runtime.passwords.InitializationParameters(t.Context(), replacement); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("configured code survived completion")
 	}
 	// Even invalid leftover configuration must not block a completed installation.
@@ -213,12 +218,12 @@ func TestConfiguredInitializationLifecycle(t *testing.T) {
 }
 
 func TestInvalidConfiguredInitializationDoesNotRotateCode(t *testing.T) {
-	s := testStore(t)
-	p, err := NewPasswordService(t.Context(), s)
+	s := identitytest.Store(t)
+	p, err := identity.NewPasswordService(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.StartInitialization(t.Context())
+	first, err := s.StartInitialization(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +233,7 @@ func TestInvalidConfiguredInitializationDoesNotRotateCode(t *testing.T) {
 		"ys_" + strings.Repeat("A", 42) + "B", // nonzero base64 padding bits
 		first.Secret + "=", " " + first.Secret, first.Secret + "\n",
 	} {
-		code, err := s.startInitialization(t.Context(), new(secret))
+		code, err := s.StartInitialization(t.Context(), new(secret))
 		if err == nil || code.Secret != "" {
 			t.Fatal("invalid configured code did not fail closed")
 		}
@@ -242,16 +247,16 @@ func TestInvalidConfiguredInitializationDoesNotRotateCode(t *testing.T) {
 }
 
 func TestInitializationConcurrentCompletionAndPendingBootstrap(t *testing.T) {
-	s := testStore(t)
-	pending, capability, err := s.CreateUser(t.Context(), "local", "admin", Admin, true)
+	s := identitytest.Store(t)
+	pending, capability, err := s.CreateUser(t.Context(), "local", "admin", identity.Admin, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := NewPasswordService(t.Context(), s)
+	p, err := identity.NewPasswordService(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := s.StartInitialization(t.Context())
+	code, err := s.StartInitialization(t.Context(), nil)
 	if err != nil || code.Secret == "" {
 		t.Fatal("pending bootstrap incorrectly completed setup")
 	}
@@ -259,7 +264,7 @@ func TestInitializationConcurrentCompletionAndPendingBootstrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credential := clientCredential(t, "concurrent password", params)
+	credential := webcryptotest.Derive(t, "concurrent password", params.Salt, params.Iterations, params.Bytes)
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	for range 2 {
@@ -280,18 +285,18 @@ func TestInitializationConcurrentCompletionAndPendingBootstrap(t *testing.T) {
 	if err != nil || len(users) != 1 || users[0].ID != pending.ID || !users[0].Enrolled {
 		t.Fatal("pending account not completed atomically")
 	}
-	if _, err := p.EnrollmentParameters(t.Context(), capability.Secret); !errors.Is(err, ErrUnauthorized) {
+	if _, err := p.EnrollmentParameters(t.Context(), capability.Secret); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("old pending enrollment survived setup")
 	}
 }
 
 func TestInitializationHTTPRequiresCodeAndPreservesChannelPolicy(t *testing.T) {
-	s := testStore(t)
-	p, err := NewPasswordService(t.Context(), s)
+	s := identitytest.Store(t)
+	p, err := identity.NewPasswordService(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := s.StartInitialization(t.Context())
+	code, err := s.StartInitialization(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

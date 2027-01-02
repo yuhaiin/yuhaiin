@@ -8,17 +8,21 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
 )
 
 func TestSessionsOwnershipFilteringAndRevocation(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	user := testUser(t, s, "reader", ReadOnly)
-	current := testSession(t, s, user)
-	second := testSession(t, s, user)
-	expired := testSession(t, s, user)
-	other := testSession(t, s, admin)
-	if _, err := s.db.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=? WHERE id=?`, time.Now().Unix()-1, expired.ID); err != nil {
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	user := identitytest.User(t, s, "reader", identity.ReadOnly)
+	current := identitytest.Session(t, s, user)
+	second := identitytest.Session(t, s, user)
+	expired := identitytest.Session(t, s, user)
+	other := identitytest.Session(t, s, admin)
+	if _, err := s.DB.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=? WHERE id=?`, time.Now().Unix()-1, expired.ID); err != nil {
 		t.Fatal(err)
 	}
 	actor, err := s.Authenticate(t.Context(), current.Secret, "session")
@@ -47,7 +51,7 @@ func TestSessionsOwnershipFilteringAndRevocation(t *testing.T) {
 	if err := s.RevokeSession(t.Context(), actor, second.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Authenticate(t.Context(), second.Secret, "session"); !errors.Is(err, ErrUnauthorized) {
+	if _, err := s.Authenticate(t.Context(), second.Secret, "session"); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("revoked session authenticates")
 	}
 	if _, err := s.Authenticate(t.Context(), current.Secret, "session"); err != nil {
@@ -56,19 +60,19 @@ func TestSessionsOwnershipFilteringAndRevocation(t *testing.T) {
 	if err := s.RevokeSession(t.Context(), actor, current.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Authenticate(t.Context(), current.Secret, "session"); !errors.Is(err, ErrUnauthorized) {
+	if _, err := s.Authenticate(t.Context(), current.Secret, "session"); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("self-revocation ineffective")
 	}
 }
 
 func TestSessionAndOAuthHTTPRequireBrowserSession(t *testing.T) {
-	s := testStore(t)
-	u := testUser(t, s, "admin", Admin)
-	token, err := s.IssueToken(t.Context(), principal(u), u.ID, nil, 0)
+	s := identitytest.Store(t)
+	u := identitytest.User(t, s, "admin", identity.Admin)
+	token, err := s.IssueToken(t.Context(), identitytest.Principal(u), u.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser := testSession(t, s, u)
+	browser := identitytest.Session(t, s, u)
 	server := &Server{Store: s, AcceptOrigin: func(o string, _ *http.Request) bool { return o == "https://ui.example" }}
 	mux := http.NewServeMux()
 	server.Register(mux)

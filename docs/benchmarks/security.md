@@ -74,7 +74,7 @@ worker's transactions; its durable credit batches remain off the packet path.
 Reproduce from the repository root:
 
 ```sh
-go test -run '^$' -bench '^BenchmarkManagement' -benchmem -count=3 ./pkg/management/auth
+go test -run '^$' -bench '^BenchmarkManagement' -benchmem -count=3 ./pkg/management/audit ./pkg/management/identity
 ```
 
 Existing forwarding, admission, large membership and 1,024-user memory/update

@@ -20,7 +20,7 @@ import (
 	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
-	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/s3"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
@@ -50,7 +50,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 	for _, mode := range []string{"original", "clone"} {
 		t.Run(mode, func(t *testing.T) {
 			b, data, key, db := recoveryImportFixture(t)
-			ctx := managementauth.WithPrincipal(t.Context(), managementauth.Principal{UserID: "owner"})
+			ctx := identity.WithPrincipal(t.Context(), identity.Principal{UserID: "owner"})
 			before, err := sqlite.RecoveryInstanceID(ctx, filepath.Join(b.dir, "state.db"), false)
 			if err != nil {
 				t.Fatal(err)
@@ -122,7 +122,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 			if err != nil || strings.Contains(metadata, key.String()) || strings.Contains(metadata, wrong.String()) {
 				t.Fatal("private preview input reached persistent metadata", err)
 			}
-			foreign := managementauth.WithPrincipal(t.Context(), managementauth.Principal{UserID: "another-manager"})
+			foreign := identity.WithPrincipal(t.Context(), identity.Principal{UserID: "another-manager"})
 			if list, err := b.RecoveryImports(foreign); err != nil || len(list) != 0 {
 				t.Fatal("another principal saw the staged identity inventory", err)
 			}

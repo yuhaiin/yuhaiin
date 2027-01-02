@@ -16,6 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/audit"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 )
@@ -27,7 +31,7 @@ const maxPasskeyFlows = 512
 // Passkeys are additional management sign-in methods. Their challenges never
 // leave the server; their public keys live in the private management database.
 type PasskeyService struct {
-	store *Store
+	store *identity.Store
 	mu    sync.Mutex
 	flows map[string]passkeyFlow
 }
@@ -63,20 +67,20 @@ type PasskeyInfo struct {
 func passkeyRP(origin string) (string, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.User != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
-		return "", ErrForbidden
+		return "", management.ErrForbidden
 	}
 	host := strings.ToLower(u.Hostname())
 	if host == "" || net.ParseIP(host) != nil || strings.Contains(host, "_") {
-		return "", ErrForbidden
+		return "", management.ErrForbidden
 	}
 	if u.Scheme != "https" && (u.Scheme != "http" || host != "localhost") {
-		return "", ErrForbidden
+		return "", management.ErrForbidden
 	}
 	if u.Port() != "" && (len(u.Port()) > 5 || u.Port()[0] == '0') {
-		return "", ErrForbidden
+		return "", management.ErrForbidden
 	}
 	if host != "localhost" && (!strings.Contains(host, ".") || strings.HasSuffix(host, ".localhost")) {
-		return "", ErrForbidden
+		return "", management.ErrForbidden
 	}
 	return host, nil
 }
@@ -107,7 +111,7 @@ func (p *PasskeyService) put(f passkeyFlow) (string, error) {
 		}
 	}
 	if len(p.flows) >= maxPasskeyFlows {
-		return "", ErrConflict
+		return "", management.ErrConflict
 	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
@@ -125,20 +129,20 @@ func (p *PasskeyService) take(id, origin, rpID string) (passkeyFlow, error) {
 	f, ok := p.flows[id]
 	delete(p.flows, id) // One attempt only, including invalid signatures.
 	if !ok || f.origin != origin || f.rpID != rpID || time.Now().After(f.expires) {
-		return passkeyFlow{}, ErrUnauthorized
+		return passkeyFlow{}, management.ErrUnauthorized
 	}
 	return f, nil
 }
 
 func (p *PasskeyService) user(ctx context.Context, id, rpID string) (*passkeyUser, error) {
 	var login string
-	err := p.store.db.Read().QueryRowContext(ctx, `SELECT login FROM management_users
+	err := p.store.DB.Read().QueryRowContext(ctx, `SELECT login FROM management_users
         WHERE id=? AND disabled=0 AND credential IS NOT NULL`, id).Scan(&login)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, management.ErrUnauthorized
 	}
 	user := &passkeyUser{id: id, login: login}
-	rows, err := p.store.db.Read().QueryContext(ctx, `SELECT data FROM management_passkeys
+	rows, err := p.store.DB.Read().QueryContext(ctx, `SELECT data FROM management_passkeys
         WHERE user_id=? AND rp_id=?`, id, rpID)
 	if err != nil {
 		return nil, err
@@ -161,10 +165,10 @@ func (p *PasskeyService) user(ctx context.Context, id, rpID string) (*passkeyUse
 func (p *PasskeyService) userForCredential(ctx context.Context, rpID string, rawID, handle []byte) (*passkeyUser, []byte, error) {
 	var owner string
 	var data []byte
-	err := p.store.db.Read().QueryRowContext(ctx, `SELECT user_id,data FROM management_passkeys
+	err := p.store.DB.Read().QueryRowContext(ctx, `SELECT user_id,data FROM management_passkeys
         WHERE credential_id=? AND rp_id=?`, rawID, rpID).Scan(&owner, &data)
 	if err != nil || !bytes.Equal(handle, []byte(owner)) {
-		return nil, nil, ErrUnauthorized
+		return nil, nil, management.ErrUnauthorized
 	}
 	user, err := p.user(ctx, owner, rpID)
 	if err != nil {
@@ -174,7 +178,7 @@ func (p *PasskeyService) userForCredential(ctx context.Context, rpID string, raw
 }
 
 func (p *PasskeyService) list(ctx context.Context, owner string) ([]PasskeyInfo, error) {
-	rows, err := p.store.db.Read().QueryContext(ctx, `SELECT credential_id,name,rp_id,created_at,last_used_at
+	rows, err := p.store.DB.Read().QueryContext(ctx, `SELECT credential_id,name,rp_id,created_at,last_used_at
         FROM management_passkeys WHERE user_id=? ORDER BY created_at DESC`, owner)
 	if err != nil {
 		return nil, err
@@ -196,9 +200,9 @@ func (p *PasskeyService) list(ctx context.Context, owner string) ([]PasskeyInfo,
 func (p *PasskeyService) remove(ctx context.Context, owner, id string) error {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(id)
 	if err != nil || len(raw) == 0 || len(raw) > 1024 {
-		return ErrInvalid
+		return management.ErrInvalid
 	}
-	tx, err := p.store.db.Write().BeginTx(ctx, nil)
+	tx, err := p.store.DB.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -210,7 +214,7 @@ func (p *PasskeyService) remove(ctx context.Context, owner, id string) error {
 	if n, _ := result.RowsAffected(); n != 1 {
 		return sql.ErrNoRows
 	}
-	if err = recordEvent(ctx, tx, "passkey.removed", owner, owner); err != nil {
+	if err = audit.Record(ctx, tx, "passkey.removed", owner, owner); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -228,7 +232,7 @@ type passkeyFinish struct {
 
 func passkeyResponse(r *http.Request, raw json.RawMessage) (*http.Request, error) {
 	if len(raw) == 0 || len(raw) > 128<<10 {
-		return nil, ErrInvalid
+		return nil, management.ErrInvalid
 	}
 	clone := r.Clone(r.Context())
 	clone.Body = io.NopCloser(bytes.NewReader(raw))
@@ -236,7 +240,7 @@ func passkeyResponse(r *http.Request, raw json.RawMessage) (*http.Request, error
 	return clone, nil
 }
 
-func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Permission, http.HandlerFunc)) {
+func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, permission.Permission, http.HandlerFunc)) {
 	if s.Passkeys == nil {
 		s.Passkeys = &PasskeyService{store: s.Store, flows: make(map[string]passkeyFlow)}
 	}
@@ -245,14 +249,14 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 		s.public[pattern] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			peer, err := netip.ParseAddrPort(r.RemoteAddr)
-			if err != nil || s.Passwords == nil || !s.Passwords.allow(peer.Addr().Unmap().String()) {
+			if err != nil || s.Passwords == nil || !s.Passwords.Limiter.Allow(peer.Addr().Unmap().String()) {
 				authError(w, http.StatusTooManyRequests)
 				return
 			}
 			handler(w, r)
 		})
 	}
-	register("GET /api/v2/auth/passkeys", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/passkeys", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
@@ -261,7 +265,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 		out, err := p.list(r.Context(), actor.UserID)
 		respond(w, out, err)
 	})
-	register("DELETE /api/v2/auth/passkeys/{id}", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("DELETE /api/v2/auth/passkeys/{id}", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
@@ -269,7 +273,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 		}
 		respond(w, struct{}{}, p.remove(r.Context(), actor.UserID, r.PathValue("id")))
 	})
-	register("POST /api/v2/auth/passkeys/register/begin", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/auth/passkeys/register/begin", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
@@ -283,7 +287,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 		}
 		request.Name = strings.TrimSpace(request.Name)
 		if len(request.Name) < 1 || len(request.Name) > 64 {
-			respond(w, nil, ErrInvalid)
+			respond(w, nil, management.ErrInvalid)
 			return
 		}
 		wa, origin, rpID, err := s.passkeyRequest(r)
@@ -309,7 +313,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			owner: actor.UserID, sessionID: actor.CredentialID, name: request.Name})
 		respond(w, passkeyStart{id, creation}, err)
 	})
-	register("POST /api/v2/auth/passkeys/register/finish", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/auth/passkeys/register/finish", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
@@ -330,7 +334,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			return
 		}
 		if flow.owner != actor.UserID || flow.sessionID != actor.CredentialID {
-			respond(w, nil, ErrForbidden)
+			respond(w, nil, management.ErrForbidden)
 			return
 		}
 		user, err := p.user(r.Context(), actor.UserID, rpID)
@@ -345,7 +349,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 		}
 		credential, err := wa.FinishRegistration(user, flow.session, signed)
 		if err != nil {
-			respond(w, nil, ErrUnauthorized)
+			respond(w, nil, management.ErrUnauthorized)
 			return
 		}
 		data, err := json.Marshal(credential)
@@ -353,7 +357,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			respond(w, nil, err)
 			return
 		}
-		tx, err := p.store.db.Write().BeginTx(r.Context(), nil)
+		tx, err := p.store.DB.Write().BeginTx(r.Context(), nil)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -366,7 +370,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			return
 		}
 		if count >= maxPasskeys {
-			respond(w, nil, ErrConflict)
+			respond(w, nil, management.ErrConflict)
 			return
 		}
 		var existing int
@@ -376,17 +380,17 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
             c.id=? AND c.kind='session' AND c.revoked=0 AND c.generation=u.generation AND c.expires_at>?`,
 			actor.UserID, actor.CredentialID, time.Now().Unix()).Scan(&existing)
 		if err != nil || existing != 1 {
-			respond(w, nil, ErrUnauthorized)
+			respond(w, nil, management.ErrUnauthorized)
 			return
 		}
 		_, err = tx.ExecContext(r.Context(), `INSERT INTO management_passkeys
             (credential_id,user_id,rp_id,data,name,created_at,last_used_at)
             VALUES(?,?,?,?,?,?,0)`, credential.ID, actor.UserID, rpID, data, flow.name, time.Now().Unix())
 		if err != nil {
-			respond(w, nil, ErrConflict)
+			respond(w, nil, management.ErrConflict)
 			return
 		}
-		if err = recordEvent(r.Context(), tx, "passkey.added", actor.UserID, actor.UserID); err != nil {
+		if err = audit.Record(r.Context(), tx, "passkey.added", actor.UserID, actor.UserID); err != nil {
 			respond(w, nil, err)
 			return
 		}
@@ -418,7 +422,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 		}
 		flow, err := p.take(request.FlowID, origin, rpID)
 		if err != nil || flow.owner != "" {
-			respond(w, nil, ErrUnauthorized)
+			respond(w, nil, management.ErrUnauthorized)
 			return
 		}
 		signed, err := passkeyResponse(r, request.Credential)
@@ -436,8 +440,8 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			return u, lookupErr
 		}, flow.session, signed)
 		if err != nil || user == nil || credential == nil || owner == "" {
-			p.store.audit(r.Context(), "passkey.login_failed", "", "")
-			respond(w, nil, ErrUnauthorized)
+			p.store.Audit.Write(r.Context(), "passkey.login_failed", "", "")
+			respond(w, nil, management.ErrUnauthorized)
 			return
 		}
 		updated, err := json.Marshal(credential)
@@ -445,7 +449,7 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			respond(w, nil, err)
 			return
 		}
-		tx, err := p.store.db.Write().BeginTx(r.Context(), nil)
+		tx, err := p.store.DB.Write().BeginTx(r.Context(), nil)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -459,22 +463,22 @@ func (s *Server) registerPasskeys(mux *http.ServeMux, register func(string, Perm
 			return
 		}
 		if n, _ := result.RowsAffected(); n != 1 {
-			respond(w, nil, ErrUnauthorized)
+			respond(w, nil, management.ErrUnauthorized)
 			return
 		}
 		var active int
 		err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM management_users
             WHERE id=? AND disabled=0 AND credential IS NOT NULL`, owner).Scan(&active)
 		if err != nil || active != 1 {
-			respond(w, nil, ErrUnauthorized)
+			respond(w, nil, management.ErrUnauthorized)
 			return
 		}
-		issued, err := issueCredential(sessionContext(r, "passkey"), tx, owner, "session", nil, time.Now().Add(8*time.Hour).Unix())
+		issued, err := identity.IssueCredential(sessionContext(r, "passkey"), tx, owner, "session", nil, time.Now().Add(8*time.Hour).Unix())
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		if err = recordEvent(r.Context(), tx, "passkey.login_succeeded", owner, owner); err != nil {
+		if err = audit.Record(r.Context(), tx, "passkey.login_succeeded", owner, owner); err != nil {
 			respond(w, nil, err)
 			return
 		}

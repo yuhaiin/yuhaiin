@@ -9,6 +9,10 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/access"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
 )
 
 func TestAccessHTTPPermissionsValidationAndOwnedPreview(t *testing.T) {
@@ -17,21 +21,21 @@ func TestAccessHTTPPermissionsValidationAndOwnedPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	admin := testUser(t, runtime.store, "admin", Admin)
-	reader := testUser(t, runtime.store, "reader", ReadOnly)
-	ordinary := testUser(t, runtime.store, "ordinary", NoManagement)
-	issue := func(user User, permissions []Permission) string {
+	admin := identitytest.User(t, runtime.store, "admin", identity.Admin)
+	reader := identitytest.User(t, runtime.store, "reader", identity.ReadOnly)
+	ordinary := identitytest.User(t, runtime.store, "ordinary", identity.NoManagement)
+	issue := func(user identity.User, permissions []permission.Permission) string {
 		t.Helper()
-		issued, err := runtime.store.IssueToken(t.Context(), principal(admin), user.ID, permissions, 0)
+		issued, err := runtime.store.IssueToken(t.Context(), identitytest.Principal(admin), user.ID, permissions, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return issued.Secret
 	}
-	manager := issue(admin, []Permission{TrafficAccessRead, TrafficAccessWrite, UsersManage})
-	auditor := issue(reader, []Permission{TrafficAccessRead})
-	user := issue(ordinary, []Permission{IdentityRead})
-	proxy, err := runtime.Proxy.Issue(t.Context(), principal(reader), ProxyCredentialRequest{Name: "phone"})
+	manager := issue(admin, []permission.Permission{permission.TrafficAccessRead, permission.TrafficAccessWrite, permission.UsersManage})
+	auditor := issue(reader, []permission.Permission{permission.TrafficAccessRead})
+	user := issue(ordinary, []permission.Permission{permission.IdentityRead})
+	proxy, err := runtime.Proxy.Issue(t.Context(), identitytest.Principal(reader), traffic.ProxyCredentialRequest{Name: "phone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +78,8 @@ func TestAccessHTTPPermissionsValidationAndOwnedPreview(t *testing.T) {
 	if w := request("POST", "/preview", string(body), auditor); w.Code != 200 || !strings.Contains(w.Body.String(), `"allowed":true`) {
 		t.Fatal("own effective policy", w.Code, w.Body.String())
 	}
-	otherReader := testUser(t, runtime.store, "other-reader", ReadOnly)
-	other := issue(otherReader, []Permission{TrafficAccessRead})
+	otherReader := identitytest.User(t, runtime.store, "other-reader", identity.ReadOnly)
+	other := issue(otherReader, []permission.Permission{permission.TrafficAccessRead})
 	if w := request("POST", "/preview", string(body), other); w.Code != 403 {
 		t.Fatal("other user inspected identity", w.Code)
 	}

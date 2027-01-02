@@ -32,7 +32,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
-	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/migrate"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
@@ -137,11 +137,11 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.GenerateHybridIdentity()
+	recoveryKey, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := contract.Option{Recovery: &contractrecovery.Policy{Target: "s3", Recipient: identity.Recipient().String(), AllowMaintenance: true, KeepCount: 3, KeepDays: 30}}
+	options := contract.Option{Recovery: &contractrecovery.Policy{Target: "s3", Recipient: recoveryKey.Recipient().String(), AllowMaintenance: true, KeepCount: 3, KeepDays: 30}}
 	// The object server survives stopping the yuhaiin unit and stores bounded
 	// fixture objects on disk, rather than holding an archive-sized byte slice.
 	objectDirectory := t.TempDir()
@@ -190,12 +190,12 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authStore := managementauth.NewStore(management.DB())
-	user, enrollment, err := authStore.CreateUser(t.Context(), "local", "fixture-admin", managementauth.Admin, true)
+	authStore := identity.NewStore(management.DB())
+	user, enrollment, err := authStore.CreateUser(t.Context(), "local", "fixture-admin", identity.Admin, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	passwords, err := managementauth.NewPasswordService(t.Context(), authStore)
+	passwords, err := identity.NewPasswordService(t.Context(), authStore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readerUser, readerEnrollment, err := authStore.CreateUser(t.Context(), user.ID, "fixture-reader", managementauth.ReadOnly, false)
+	readerUser, readerEnrollment, err := authStore.CreateUser(t.Context(), user.ID, "fixture-reader", identity.ReadOnly, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 		t.Fatal("S3 retrieval did not recover the ciphertext without activating the deployment")
 	}
 	var manifest contractrecovery.Manifest
-	if err := rpc(t.Context(), "backup.recovery.verify", contractrecovery.VerifyRequest{ID: completed.ID, Identity: identity.String()}, &manifest); err != nil {
+	if err := rpc(t.Context(), "backup.recovery.verify", contractrecovery.VerifyRequest{ID: completed.ID, Identity: recoveryKey.String()}, &manifest); err != nil {
 		t.Fatal(err)
 	}
 	if !manifest.CompleteInventory || manifest.ID != completed.BackupID {
@@ -500,7 +500,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 		t.Fatal("authenticated ciphertext import failed", code, err)
 	}
 	var previewed contractrecovery.Import
-	if err := rpc(t.Context(), "backup.recovery.import.preview", contractrecovery.ImportPreviewRequest{ID: imported.ID, Mode: "original", Identity: identity.String()}, &previewed); err != nil {
+	if err := rpc(t.Context(), "backup.recovery.import.preview", contractrecovery.ImportPreviewRequest{ID: imported.ID, Mode: "original", Identity: recoveryKey.String()}, &previewed); err != nil {
 		t.Fatal(err)
 	}
 	if previewed.Preview == nil || previewed.Preview.Manifest.ID != completed.BackupID || previewed.Preview.TargetInstanceID != completed.InstanceID || len(previewed.Preview.Files) == 0 || pid("yuhaiin.service") != previewPID {
@@ -627,7 +627,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil || code != http.StatusOK {
 		t.Fatal("restore fixture upload failed", code, err)
 	}
-	if err := rpc(t.Context(), "backup.recovery.import.preview", contractrecovery.ImportPreviewRequest{ID: imported.ID, Mode: "original", Identity: identity.String()}, &previewed); err != nil {
+	if err := rpc(t.Context(), "backup.recovery.import.preview", contractrecovery.ImportPreviewRequest{ID: imported.ID, Mode: "original", Identity: recoveryKey.String()}, &previewed); err != nil {
 		t.Fatal(err)
 	}
 	if previewed.Preview == nil || previewed.PreviewID == "" {
@@ -690,7 +690,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 			state := strings.TrimSpace(string(output))
 			return state == "inactive" || state == "failed"
 		})
-		measureOfflineRecovery(t, assetMiB, directory, web, identity, run, func() bool {
+		measureOfflineRecovery(t, assetMiB, directory, web, recoveryKey, run, func() bool {
 			var value contract.Option
 			return rpc(t.Context(), "backup.config.get", struct{}{}, &value) == nil && value.Recovery != nil && value.Recovery.KeepDays == 30
 		})
@@ -706,7 +706,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil || code != http.StatusOK {
 		t.Fatal("clone fixture upload failed", code, err)
 	}
-	if err := rpc(t.Context(), "backup.recovery.import.preview", contractrecovery.ImportPreviewRequest{ID: imported.ID, Mode: "clone", Identity: identity.String()}, &previewed); err != nil {
+	if err := rpc(t.Context(), "backup.recovery.import.preview", contractrecovery.ImportPreviewRequest{ID: imported.ID, Mode: "clone", Identity: recoveryKey.String()}, &previewed); err != nil {
 		t.Fatal(err)
 	}
 	if previewed.Preview == nil || previewed.Preview.InstanceID == completed.InstanceID {

@@ -1,3 +1,5 @@
+// Package auth serves the management identities over HTTP and guards the whole
+// management listener.
 package auth
 
 import (
@@ -12,28 +14,34 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/audit"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oauthserver"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oidclogin"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
 )
 
 // Server wraps the application's actual ServeMux, including metrics, profiling,
 // streaming and future registrations. No protected handler can bypass this gate
 // by registering outside the v2 RPC adapter.
 type Server struct {
-	Resources    *ResourcePolicies
-	Access       *AccessPolicies
-	OAuth        *OAuthService
+	Resources    *traffic.ResourcePolicies
+	Access       *traffic.AccessPolicies
+	OAuth        *oidclogin.Service
 	Passkeys     *PasskeyService
-	Proxy        *ProxyCredentials
+	Proxy        *traffic.ProxyCredentials
 	Usage        httpapi.UserUsage
-	Upstream     *UpstreamCredentials
-	Store        *Store
-	Permissions  map[string]Permission
+	Upstream     *traffic.UpstreamCredentials
+	Store        *identity.Store
+	Permissions  map[string]permission.Permission
 	AcceptOrigin func(string, *http.Request) bool
-	Passwords    *PasswordService
+	Passwords    *identity.PasswordService
 	// Authorization is the optional OAuth 2.1 Authorization Server. Its
 	// resource registry decides which resource a request path belongs to.
-	Authorization *AuthorizationServer
+	Authorization *oauthserver.Server
 	public        map[string]bool
 }
 
@@ -66,7 +74,7 @@ func credentials(r *http.Request) (string, string) {
 		// OAuth tokens share the Bearer scheme with API tokens but are a
 		// distinct credential type, recognized by prefix and never looked up
 		// as an API token (and vice versa).
-		return secret, credentialOAuth
+		return secret, identity.CredentialOAuth
 	case strings.EqualFold(scheme, "Bearer"):
 		return secret, "token"
 	case strings.EqualFold(scheme, "Session"):
@@ -80,22 +88,22 @@ func (s *Server) resourceFor(path string) (oauth.Resource, bool) {
 	if s.Authorization == nil {
 		return oauth.Resource{}, false
 	}
-	return s.Authorization.resources.ForPath(path)
+	return s.Authorization.Resources().ForPath(path)
 }
 
 // authenticate resolves a request credential for the resource serving path.
 // OAuth access tokens are accepted only by the resource they were issued for;
 // sessions and API tokens only by resources that opted into them.
-func (s *Server) authenticate(ctx context.Context, path, secret, kind string) (Principal, error) {
+func (s *Server) authenticate(ctx context.Context, path, secret, kind string) (identity.Principal, error) {
 	resource, protected := s.resourceFor(path)
-	if kind == credentialOAuth {
+	if kind == identity.CredentialOAuth {
 		if !protected {
-			return Principal{}, ErrUnauthorized
+			return identity.Principal{}, management.ErrUnauthorized
 		}
 		return s.Authorization.Authenticate(ctx, secret, resource)
 	}
 	if protected && !resource.LegacyCredentials {
-		return Principal{}, ErrUnauthorized
+		return identity.Principal{}, management.ErrUnauthorized
 	}
 	return s.Store.Authenticate(ctx, secret, kind)
 }
@@ -108,7 +116,7 @@ func (s *Server) oauthChallenge(ctx context.Context, path, code, scope string) s
 		return ""
 	}
 	settings, err := s.Authorization.Settings(ctx)
-	if err != nil || !settings.resourceEnabled(resource.ID) {
+	if err != nil || !settings.ResourceEnabled(resource.ID) {
 		return ""
 	}
 	return oauth.Challenge(resource.MetadataURL(settings.Issuer), code, scope)
@@ -156,7 +164,7 @@ func (s *Server) Wrap(mux *http.ServeMux) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), auditMonitorKey{}, s.Store))
+		r = r.WithContext(audit.WithLog(r.Context(), s.Store.Audit))
 		r = r.WithContext(withAuditRequest(r, pattern))
 		if s.public[pattern] {
 			mux.ServeHTTP(w, r)
@@ -165,7 +173,7 @@ func (s *Server) Wrap(mux *http.ServeMux) http.Handler {
 		// A resource that accepts only OAuth tokens does not exist while the
 		// Authorization Server or the resource is disabled.
 		if resource, protected := s.resourceFor(r.URL.Path); protected && !resource.LegacyCredentials {
-			if settings, err := s.Authorization.Settings(r.Context()); err != nil || !settings.resourceEnabled(resource.ID) {
+			if settings, err := s.Authorization.Settings(r.Context()); err != nil || !settings.ResourceEnabled(resource.ID) {
 				authError(w, http.StatusNotFound)
 				return
 			}
@@ -189,19 +197,19 @@ func (s *Server) Wrap(mux *http.ServeMux) http.Handler {
 			authError(w, http.StatusForbidden)
 			return
 		}
-		permission := s.Permissions[pattern]
-		r = r.WithContext(WithPrincipal(r.Context(), p))
-		if !p.Allows(permission) {
-			info, _ := r.Context().Value(auditKey{}).(auditInfo)
-			info.reason = "missing_permission"
+		required := s.Permissions[pattern]
+		r = r.WithContext(identity.WithPrincipal(r.Context(), p))
+		if !p.Allows(required) {
+			info := audit.InfoFrom(r.Context())
+			info.Reason = "missing_permission"
 			event := "permission.denied"
-			if p.CredentialType == credentialOAuth {
+			if p.CredentialType == identity.CredentialOAuth {
 				event = "oauth.permission.denied"
-				if challenge := s.oauthChallenge(r.Context(), r.URL.Path, "insufficient_scope", string(permission)); challenge != "" && permission != "" {
+				if challenge := s.oauthChallenge(r.Context(), r.URL.Path, "insufficient_scope", string(required)); challenge != "" && required != "" {
 					w.Header().Set("WWW-Authenticate", challenge)
 				}
 			}
-			s.Store.audit(context.WithValue(r.Context(), auditKey{}, info), event, p.UserID, string(permission))
+			s.Store.Audit.Write(audit.WithInfo(r.Context(), info), event, p.UserID, string(required))
 			authError(w, http.StatusForbidden)
 			return
 		}
@@ -209,7 +217,7 @@ func (s *Server) Wrap(mux *http.ServeMux) http.Handler {
 		if !ok {
 			return
 		}
-		ctx, cancel := context.WithCancel(WithPrincipal(protected, p))
+		ctx, cancel := context.WithCancel(identity.WithPrincipal(protected, p))
 		defer cancel()
 		// Streams and slow requests cannot retain permissions after revocation.
 		// Requests finishing within one interval never start a goroutine.
@@ -217,7 +225,7 @@ func (s *Server) Wrap(mux *http.ServeMux) http.Handler {
 		path := r.URL.Path
 		stop := recheckEvery(ctx, revocationInterval, func() bool {
 			current, err := s.authenticate(ctx, path, secret, kind)
-			if err != nil || !current.Allows(permission) || needsSecrets && !current.Allows(SecretsRead) {
+			if err != nil || !current.Allows(required) || needsSecrets && !current.Allows(permission.SecretsRead) {
 				cancel()
 				return false
 			}
@@ -279,13 +287,13 @@ func respond(w http.ResponseWriter, value any, err error) {
 	if err != nil {
 		status := http.StatusInternalServerError
 		switch {
-		case errors.Is(err, ErrInvalid):
+		case errors.Is(err, management.ErrInvalid):
 			status = http.StatusBadRequest
-		case errors.Is(err, ErrUnauthorized):
+		case errors.Is(err, management.ErrUnauthorized):
 			status = http.StatusUnauthorized
-		case errors.Is(err, ErrForbidden):
+		case errors.Is(err, management.ErrForbidden):
 			status = http.StatusForbidden
-		case errors.Is(err, ErrConflict):
+		case errors.Is(err, management.ErrConflict):
 			status = http.StatusConflict
 		case errors.Is(err, sql.ErrNoRows):
 			status = http.StatusNotFound
@@ -310,11 +318,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	if s.Passwords != nil {
 		s.registerPasswords(mux, s.Passwords)
 	}
-	register := func(pattern string, permission Permission, handler http.HandlerFunc) {
+	register := func(pattern string, required permission.Permission, handler http.HandlerFunc) {
 		if s.Permissions == nil {
-			s.Permissions = make(map[string]Permission)
+			s.Permissions = make(map[string]permission.Permission)
 		}
-		s.Permissions[pattern] = permission
+		s.Permissions[pattern] = required
 		mux.HandleFunc(pattern, handler)
 	}
 	s.registerProxyCredentials(register)
@@ -328,22 +336,22 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerOAuth(mux, register)
 	s.registerPasskeys(mux, register)
 	s.registerAuthorizationServer(mux, register)
-	register("GET /api/v2/auth/me", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("GET /api/v2/auth/me", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		respond(w, p, nil)
 	})
-	register("GET /api/v2/auth/permissions", IdentityRead, func(w http.ResponseWriter, _ *http.Request) {
+	register("GET /api/v2/auth/permissions", permission.IdentityRead, func(w http.ResponseWriter, _ *http.Request) {
 		respond(w, permission.Catalog(), nil)
 	})
-	register("GET /api/v2/auth/users", UsersManage, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/users", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
 		users, err := s.Store.Users(r.Context())
 		respond(w, users, err)
 	})
-	register("GET /api/v2/auth/users/{id}", UsersManage, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/users/{id}", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
 		u, err := s.Store.User(r.Context(), r.PathValue("id"))
 		respond(w, u, err)
 	})
-	register("POST /api/v2/auth/users", UsersManage, func(w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/auth/users", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Login string `json:"login"`
 			Role  string `json:"role"`
@@ -351,14 +359,14 @@ func (s *Server) Register(mux *http.ServeMux) {
 		if !decode(r, w, &request) {
 			return
 		}
-		p, _ := FromContext(r.Context())
+		p, _ := identity.FromContext(r.Context())
 		u, enrollment, err := s.Store.CreateUser(r.Context(), p.UserID, request.Login, request.Role, false)
 		respond(w, struct {
-			User       User             `json:"user"`
-			Enrollment IssuedCredential `json:"enrollment"`
+			User       identity.User             `json:"user"`
+			Enrollment identity.IssuedCredential `json:"enrollment"`
 		}{u, enrollment}, err)
 	})
-	register("PUT /api/v2/auth/users/{id}", UsersManage, func(w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/auth/users/{id}", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Login    string `json:"login"`
 			Role     string `json:"role"`
@@ -367,7 +375,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 		if !decode(r, w, &request) {
 			return
 		}
-		p, _ := FromContext(r.Context())
+		p, _ := identity.FromContext(r.Context())
 		err := s.Store.UpdateUser(r.Context(), p.UserID, r.PathValue("id"), request.Login, request.Role, request.Disabled)
 		if s.Proxy != nil {
 			if reloadErr := s.Proxy.Reload(); err == nil {
@@ -376,8 +384,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, err)
 	})
-	register("DELETE /api/v2/auth/users/{id}", UsersManage, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("DELETE /api/v2/auth/users/{id}", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		err := s.Store.DeleteUser(r.Context(), p.UserID, r.PathValue("id"))
 		if s.Proxy != nil {
 			if reloadErr := s.Proxy.Reload(); err == nil {
@@ -386,8 +394,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, err)
 	})
-	register("POST /api/v2/auth/users/{id}/enrollment", UsersManage, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("POST /api/v2/auth/users/{id}/enrollment", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		enrollment, err := s.Store.ResetEnrollment(r.Context(), p.UserID, r.PathValue("id"))
 		if s.Proxy != nil {
 			if reloadErr := s.Proxy.Reload(); err == nil {
@@ -396,62 +404,62 @@ func (s *Server) Register(mux *http.ServeMux) {
 		}
 		respond(w, enrollment, err)
 	})
-	register("GET /api/v2/auth/tokens", TokensOwn, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("GET /api/v2/auth/tokens", permission.TokensOwn, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		owner := r.URL.Query().Get("owner")
 		if owner == "" {
 			owner = p.UserID
 		}
-		if owner != p.UserID && !p.Allows(TokensManage) {
+		if owner != p.UserID && !p.Allows(permission.TokensManage) {
 			authError(w, http.StatusForbidden)
 			return
 		}
 		tokens, err := s.Store.Credentials(r.Context(), owner)
 		respond(w, tokens, err)
 	})
-	register("POST /api/v2/auth/tokens", TokensOwn, func(w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/auth/tokens", permission.TokensOwn, func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Owner     string       `json:"owner"`
-			Scopes    []Permission `json:"scopes"`
-			ExpiresAt int64        `json:"expiresAt"`
-			Name      string       `json:"name"`
-			Note      string       `json:"note"`
+			Owner     string                  `json:"owner"`
+			Scopes    []permission.Permission `json:"scopes"`
+			ExpiresAt int64                   `json:"expiresAt"`
+			Name      string                  `json:"name"`
+			Note      string                  `json:"note"`
 		}
 		if !decode(r, w, &request) {
 			return
 		}
-		p, _ := FromContext(r.Context())
+		p, _ := identity.FromContext(r.Context())
 		if request.Owner == "" {
 			request.Owner = p.UserID
 		}
-		token, err := s.Store.IssueLabeledToken(r.Context(), p, request.Owner, request.Scopes, request.ExpiresAt, TokenLabels{Name: request.Name, Note: request.Note})
+		token, err := s.Store.IssueLabeledToken(r.Context(), p, request.Owner, request.Scopes, request.ExpiresAt, identity.TokenLabels{Name: request.Name, Note: request.Note})
 		respond(w, token, err)
 	})
-	register("DELETE /api/v2/auth/tokens/{id}", TokensOwn, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("DELETE /api/v2/auth/tokens/{id}", permission.TokensOwn, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		respond(w, struct{}{}, s.Store.Revoke(r.Context(), p, r.PathValue("id")))
 	})
-	register("PATCH /api/v2/auth/tokens/{id}", TokensOwn, func(w http.ResponseWriter, r *http.Request) {
-		var labels TokenLabels
+	register("PATCH /api/v2/auth/tokens/{id}", permission.TokensOwn, func(w http.ResponseWriter, r *http.Request) {
+		var labels identity.TokenLabels
 		if !decode(r, w, &labels) {
 			return
 		}
-		p, _ := FromContext(r.Context())
+		p, _ := identity.FromContext(r.Context())
 		out, err := s.Store.UpdateTokenLabels(r.Context(), p, r.PathValue("id"), labels)
 		respond(w, out, err)
 	})
-	register("POST /api/v2/auth/tokens/{id}/rotate", TokensOwn, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("POST /api/v2/auth/tokens/{id}/rotate", permission.TokensOwn, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		out, err := s.Store.RotateToken(r.Context(), p, r.PathValue("id"))
 		respond(w, out, err)
 	})
 	s.registerSecurityAudit(register)
-	register("GET /api/v2/auth/events", SecurityRead, func(w http.ResponseWriter, r *http.Request) {
-		events, err := s.Store.Events(r.Context())
+	register("GET /api/v2/auth/events", permission.SecurityRead, func(w http.ResponseWriter, r *http.Request) {
+		events, err := s.Store.Audit.Events(r.Context())
 		respond(w, events, err)
 	})
-	register("POST /api/v2/auth/password/enrollment", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("POST /api/v2/auth/password/enrollment", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		if p.CredentialType != "session" {
 			authError(w, http.StatusForbidden)
 			return
@@ -464,16 +472,44 @@ func (s *Server) Register(mux *http.ServeMux) {
 		}
 		respond(w, out, err)
 	})
-	register("DELETE /api/v2/auth/session", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("DELETE /api/v2/auth/session", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		secret, kind := credentials(r)
 		if kind != "session" {
 			authError(w, http.StatusForbidden)
 			return
 		}
-		err := s.Store.logout(r.Context(), secret)
+		err := s.Store.Logout(r.Context(), secret)
 		if err == nil {
 			clearSessionCookie(w, r)
 		}
 		respond(w, struct{}{}, err)
 	})
+}
+
+// withAuditRequest records actual socket peers and route templates. Query
+// strings, credentials, bodies, Origin/User-Agent and untrusted forwarding
+// headers are not copied.
+func withAuditRequest(r *http.Request, pattern string) context.Context {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	source := ""
+	if err == nil {
+		source = peer.Addr().Unmap().String()
+	}
+	return audit.WithInfo(r.Context(), audit.Info{Source: source, Method: r.Method, Path: pattern})
+}
+
+func (s *Server) oauthOrigin(r *http.Request) (string, error) {
+	origin := r.Header.Get("Origin")
+	if origin == "" || s.AcceptOrigin == nil || !s.AcceptOrigin(origin, r) {
+		return "", management.ErrForbidden
+	}
+	return origin, nil
+}
+
+func sessionPrincipal(r *http.Request) (identity.Principal, error) {
+	p, ok := identity.FromContext(r.Context())
+	if !ok || p.CredentialType != "session" {
+		return identity.Principal{}, management.ErrForbidden
+	}
+	return p, nil
 }

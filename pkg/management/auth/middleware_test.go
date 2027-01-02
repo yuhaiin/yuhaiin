@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
 func TestInitializationNoticeHidesConfiguredSecret(t *testing.T) {
-	code := InitializationCode{Secret: "ys_test_secret", ExpiresAt: time.Now().Add(15 * time.Minute).Unix()}
+	code := identity.InitializationCode{Secret: "ys_test_secret", ExpiresAt: time.Now().Add(15 * time.Minute).Unix()}
 	for _, configured := range []bool{false, true} {
 		var output bytes.Buffer
 		if err := writeInitializationNotice(&output, code, configured); err != nil {
@@ -46,9 +48,9 @@ type failedInitializationOutput struct{}
 func (failedInitializationOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestRPCPermissionAnnotationsBelongToKnownScopes(t *testing.T) {
-	known := RolePermissions(Admin)
+	known := identity.RolePermissions(identity.Admin)
 	for pattern, scope := range httpapi.ManagementPermissions() {
-		if !slices.Contains(known, Permission(scope)) {
+		if !slices.Contains(known, permission.Permission(scope)) {
 			t.Errorf("unknown permission %q on %s", scope, pattern)
 		}
 	}

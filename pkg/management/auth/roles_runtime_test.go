@@ -7,21 +7,27 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/webcryptotest"
 )
 
 func TestRoleRemovalCancelsActiveManagementRequest(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	user := testUser(t, s, "auditor", NoManagement)
-	a := principal(admin)
-	role, err := s.SaveRole(t.Context(), a, Role{Name: "Auditor", Permissions: []Permission{SecurityRead}})
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	user := identitytest.User(t, s, "auditor", identity.NoManagement)
+	a := identitytest.Principal(admin)
+	role, err := s.SaveRole(t.Context(), a, identity.Role{Name: "Auditor", Permissions: []permission.Permission{permission.SecurityRead}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AssignRoles(t.Context(), a, user.ID, 0, []string{role.ID}); err != nil {
 		t.Fatal(err)
 	}
-	session := roleTestSession(t, s, user)
+	session := identitytest.Session(t, s, user)
 	entered, done := make(chan struct{}), make(chan struct{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v2/auth/events", func(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +35,7 @@ func TestRoleRemovalCancelsActiveManagementRequest(t *testing.T) {
 		<-r.Context().Done()
 		w.WriteHeader(http.StatusNoContent)
 	})
-	server := &Server{Store: s, Permissions: map[string]Permission{"GET /api/v2/auth/events": SecurityRead}}
+	server := &Server{Store: s, Permissions: map[string]permission.Permission{"GET /api/v2/auth/events": permission.SecurityRead}}
 	r := httptest.NewRequest("GET", "/api/v2/auth/events", nil)
 	r.TLS = &tls.ConnectionState{}
 	r.Header.Set("Authorization", "Session "+session.Secret)
@@ -50,18 +56,18 @@ func TestRoleRemovalCancelsActiveManagementRequest(t *testing.T) {
 }
 
 func TestPasswordChangePreservesLastAdminUntilAtomicReplacement(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	session := roleTestSession(t, s, admin)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	session := identitytest.Session(t, s, admin)
 	actor, err := s.Authenticate(t.Context(), session.Secret, "session")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := WithPrincipal(t.Context(), actor)
-	if _, err := s.ResetEnrollment(ctx, actor.UserID, actor.UserID); !errors.Is(err, ErrConflict) {
+	ctx := identity.WithPrincipal(t.Context(), actor)
+	if _, err := s.ResetEnrollment(ctx, actor.UserID, actor.UserID); !errors.Is(err, management.ErrConflict) {
 		t.Fatal("HTTP reset removed the last local administrator", err)
 	}
-	p, err := NewPasswordService(t.Context(), s)
+	p, err := identity.NewPasswordService(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,30 +90,30 @@ func TestPasswordChangePreservesLastAdminUntilAtomicReplacement(t *testing.T) {
 	if err != nil || parameters.Salt == before.Salt {
 		t.Fatal("replacement did not use independent client salt", err)
 	}
-	credential := clientCredential(t, "replacement password", parameters)
+	credential := webcryptotest.Derive(t, "replacement password", parameters.Salt, parameters.Iterations, parameters.Bytes)
 	if err := p.Enroll(t.Context(), pending.Secret, credential); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Authenticate(t.Context(), session.Secret, "session"); !errors.Is(err, ErrUnauthorized) {
+	if _, err := s.Authenticate(t.Context(), session.Secret, "session"); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("password replacement retained an old session", err)
 	}
 	if _, err := p.Login(t.Context(), admin.Login, credential); err != nil {
 		t.Fatal("replacement admin cannot log in", err)
 	}
-	if err := p.Enroll(t.Context(), pending.Secret, credential); !errors.Is(err, ErrUnauthorized) {
+	if err := p.Enroll(t.Context(), pending.Secret, credential); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("password-change capability replayed", err)
 	}
 }
 
 func TestReadOnlyUserCanChangeOwnPasswordWithoutUsersManage(t *testing.T) {
-	s := testStore(t)
-	u := testUser(t, s, "reader", ReadOnly)
-	session := roleTestSession(t, s, u)
+	s := identitytest.Store(t)
+	u := identitytest.User(t, s, "reader", identity.ReadOnly)
+	session := identitytest.Session(t, s, u)
 	actor, err := s.Authenticate(t.Context(), session.Secret, "session")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.StartPasswordChange(WithPrincipal(t.Context(), actor), actor); err != nil {
+	if _, err := s.StartPasswordChange(identity.WithPrincipal(t.Context(), actor), actor); err != nil {
 		t.Fatal("own password change requires user administration", err)
 	}
 }

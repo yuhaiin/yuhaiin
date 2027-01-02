@@ -10,6 +10,9 @@ import (
 
 	usage "github.com/Asutorufa/yuhaiin/pkg/contract/usage"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
 )
 
@@ -19,19 +22,19 @@ func TestUsageHTTPScopesAndOwnerIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	admin := testUser(t, runtime.store, "admin", Admin)
-	alice := testUser(t, runtime.store, "alice", NoManagement)
-	bob := testUser(t, runtime.store, "bob", NoManagement)
-	issue := func(owner User, scopes []Permission) string {
+	admin := identitytest.User(t, runtime.store, "admin", identity.Admin)
+	alice := identitytest.User(t, runtime.store, "alice", identity.NoManagement)
+	bob := identitytest.User(t, runtime.store, "bob", identity.NoManagement)
+	issue := func(owner identity.User, scopes []permission.Permission) string {
 		t.Helper()
-		out, err := runtime.store.IssueToken(t.Context(), principal(admin), owner.ID, scopes, 0)
+		out, err := runtime.store.IssueToken(t.Context(), identitytest.Principal(admin), owner.ID, scopes, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out.Secret
 	}
-	self := issue(alice, []Permission{UsageOwn})
-	narrow := issue(alice, []Permission{IdentityRead})
+	self := issue(alice, []permission.Permission{permission.UsageOwn})
+	narrow := issue(alice, []permission.Permission{permission.IdentityRead})
 	full := issue(admin, nil)
 	connections := statistics.NewSQLiteConnStore(filepath.Join(t.TempDir(), "state.db"), nil)
 	defer connections.Close()
@@ -81,7 +84,7 @@ func TestUsageHTTPScopesAndOwnerIsolation(t *testing.T) {
 	if recorder.Options().AuditDays != 7 {
 		t.Fatal("retention not applied")
 	}
-	events, eventErr := runtime.store.Events(t.Context())
+	events, eventErr := runtime.store.Audit.Events(t.Context())
 	if eventErr != nil {
 		t.Fatal(eventErr)
 	}

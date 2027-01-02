@@ -13,6 +13,9 @@ import (
 	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
 type fakeLogTools struct {
@@ -89,7 +92,7 @@ func newDiagnosticsFixture(t *testing.T) *diagnosticsFixture {
 
 func (f *diagnosticsFixture) retrievals() int {
 	var n int
-	if err := f.runtime.store.db.Read().QueryRowContext(f.t.Context(), `SELECT count(*) FROM management_security_events WHERE event='secret.retrieval_authorized' AND subject_id='logs.recent'`).Scan(&n); err != nil {
+	if err := f.runtime.store.DB.Read().QueryRowContext(f.t.Context(), `SELECT count(*) FROM management_security_events WHERE event='secret.retrieval_authorized' AND subject_id='logs.recent'`).Scan(&n); err != nil {
 		f.t.Fatal(err)
 	}
 	return n
@@ -172,21 +175,21 @@ func TestMCPLogsRequireAuditedSecretRead(t *testing.T) {
 	}
 
 	// Losing secrets:read stops the next read even with an existing grant.
-	reader := testUser(t, f.runtime.store, "diagnoser", Admin)
+	reader := identitytest.User(t, f.runtime.store, "diagnoser", identity.Admin)
 	readerAccess, _ := f.authorize(reader, "mcp:connect diagnostics:run secrets:read")
 	readerSession, err := f.connect(t.Context(), readerAccess)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer readerSession.Close()
-	role, err := f.runtime.store.SaveRole(t.Context(), principal(f.admin), Role{Name: "Diagnostics", Permissions: []Permission{MCPConnect, Diagnostics}})
+	role, err := f.runtime.store.SaveRole(t.Context(), identitytest.Principal(f.admin), identity.Role{Name: "Diagnostics", Permissions: []permission.Permission{permission.MCPConnect, permission.Diagnostics}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.runtime.store.UpdateUser(t.Context(), f.admin.ID, reader.ID, reader.Login, NoManagement, false); err != nil {
+	if err := f.runtime.store.UpdateUser(t.Context(), f.admin.ID, reader.ID, reader.Login, identity.NoManagement, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.runtime.store.AssignRoles(t.Context(), principal(f.admin), reader.ID, 0, []string{role.ID}); err != nil {
+	if _, err := f.runtime.store.AssignRoles(t.Context(), identitytest.Principal(f.admin), reader.ID, 0, []string{role.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := callText(t, readerSession, "get_logs", map[string]any{}); err == nil {
@@ -203,7 +206,7 @@ func TestMCPLogsRequireAuditedSecretRead(t *testing.T) {
 	if _, err := f.runtime.Authorization.StartAuthorization(t.Context(), values); err == nil {
 		t.Fatal("secrets:read offered for the management API")
 	}
-	if slices.Contains(ManagementAPIResource().Scopes, SecretsRead) {
+	if slices.Contains(ManagementAPIResource().Scopes, permission.SecretsRead) {
 		t.Fatal("management API resource exposes secrets:read")
 	}
 }
@@ -211,12 +214,12 @@ func TestMCPLogsRequireAuditedSecretRead(t *testing.T) {
 // The new operations are also HTTP API routes behind the same rules.
 func TestDiagnosticOperationsOverHTTP(t *testing.T) {
 	f := newDiagnosticsFixture(t)
-	admin, err := f.runtime.store.IssueToken(t.Context(), principal(f.admin), f.admin.ID, nil, 0)
+	admin, err := f.runtime.store.IssueToken(t.Context(), identitytest.Principal(f.admin), f.admin.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := testUser(t, f.runtime.store, "reader", ReadOnly)
-	readerToken, _ := f.runtime.store.IssueToken(t.Context(), principal(f.admin), reader.ID, nil, 0)
+	reader := identitytest.User(t, f.runtime.store, "reader", identity.ReadOnly)
+	readerToken, _ := f.runtime.store.IssueToken(t.Context(), identitytest.Principal(f.admin), reader.ID, nil, 0)
 	post := func(token, operation string) int {
 		request, _ := http.NewRequest(http.MethodPost, f.url+"/api/v2/rpc/"+operation, strings.NewReader(`{}`))
 		request.Header.Set("Authorization", "Bearer "+token)

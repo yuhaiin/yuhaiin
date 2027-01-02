@@ -17,6 +17,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/frontend"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 )
 
 func TestApplicationManagementGateCoversActualRoutes(t *testing.T) {
@@ -85,12 +86,12 @@ func TestApplicationManagementGateCoversActualRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store := managementauth.NewStore(db.DB())
-	user, capability, err := store.CreateUser(t.Context(), "local", "admin", managementauth.Admin, true)
+	store := identity.NewStore(db.DB())
+	user, capability, err := store.CreateUser(t.Context(), "local", "admin", identity.Admin, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	passwords, err := managementauth.NewPasswordService(t.Context(), store)
+	passwords, err := identity.NewPasswordService(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oauthserver"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
@@ -25,39 +29,39 @@ const testIssuer = "https://yuhaiin.test"
 // management API resource and an OAuth-only resource standing in for MCP.
 type oauthTest struct {
 	t      *testing.T
-	store  *Store
-	as     *AuthorizationServer
+	store  *identity.Store
+	as     *oauthserver.Server
 	server *Server
 	http   *httptest.Server
-	admin  User
+	admin  identity.User
 	calls  map[string]int
 	mu     sync.Mutex
 }
 
 func testOnlyResource() oauth.Resource {
-	return oauth.Resource{ID: "mcp", Name: "MCP", Path: "/mcp", Prefixes: []string{"/mcp"}, Scopes: []Permission{MCPConnect, NodesRead, NodesWrite}, Required: MCPConnect}
+	return oauth.Resource{ID: "mcp", Name: "MCP", Path: "/mcp", Prefixes: []string{"/mcp"}, Scopes: []permission.Permission{permission.MCPConnect, permission.NodesRead, permission.NodesWrite}, Required: permission.MCPConnect}
 }
 
 func newOAuthTest(t *testing.T) *oauthTest {
 	t.Helper()
-	s := testStore(t)
+	s := identitytest.Store(t)
 	registry := &oauth.Registry{}
 	for _, r := range []oauth.Resource{ManagementAPIResource(), testOnlyResource()} {
 		if err := registry.Register(r); err != nil {
 			t.Fatal(err)
 		}
 	}
-	o := &oauthTest{t: t, store: s, as: newAuthorizationServer(s, registry), calls: map[string]int{}}
-	o.as.limiter = newRateLimiter(1<<20, 1<<20)
-	o.admin = testUser(t, s, "admin", Admin)
-	permissions := map[string]Permission{
-		"POST /api/v2/rpc/nodes.get": NodesRead, "POST /api/v2/rpc/node.put": NodesWrite, "POST /api/v2/rpc/settings.get": SettingsRead,
-		"POST /mcp": MCPConnect,
+	o := &oauthTest{t: t, store: s, as: oauthserver.New(s, registry), calls: map[string]int{}}
+	o.as.Limiter = management.NewRateLimiter(1<<20, 1<<20)
+	o.admin = identitytest.User(t, s, "admin", identity.Admin)
+	permissions := map[string]permission.Permission{
+		"POST /api/v2/rpc/nodes.get": permission.NodesRead, "POST /api/v2/rpc/node.put": permission.NodesWrite, "POST /api/v2/rpc/settings.get": permission.SettingsRead,
+		"POST /mcp": permission.MCPConnect,
 	}
 	mux := http.NewServeMux()
 	for pattern := range permissions {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			p, _ := FromContext(r.Context())
+			p, _ := identity.FromContext(r.Context())
 			if !permission.Allowed(r.Context(), permissions[pattern]) {
 				t.Errorf("handler for %s ran without its permission", pattern)
 			}
@@ -72,26 +76,26 @@ func newOAuthTest(t *testing.T) *oauthTest {
 	o.server.Register(mux)
 	o.http = httptest.NewServer(o.server.Wrap(mux))
 	t.Cleanup(o.http.Close)
-	o.settings(func(s *OAuthServerSettings) { s.Enabled, s.Issuer = true, testIssuer })
+	o.settings(func(s *oauthserver.Settings) { s.Enabled, s.Issuer = true, testIssuer })
 	return o
 }
 
-func (o *oauthTest) settings(change func(*OAuthServerSettings)) {
+func (o *oauthTest) settings(change func(*oauthserver.Settings)) {
 	o.t.Helper()
 	current, err := o.as.Settings(o.t.Context())
 	if err != nil {
 		o.t.Fatal(err)
 	}
 	change(&current)
-	if _, err := o.as.SaveSettings(o.t.Context(), principal(o.admin), current); err != nil {
+	if _, err := o.as.SaveSettings(o.t.Context(), identitytest.Principal(o.admin), current); err != nil {
 		o.t.Fatal(err)
 	}
 }
 
-func (o *oauthTest) client(kind string, resources []string, scopes []Permission) IssuedOAuthClient {
+func (o *oauthTest) client(kind string, resources []string, scopes []permission.Permission) oauthserver.IssuedClient {
 	o.t.Helper()
-	request := OAuthClientRequest{Name: "Test " + kind, Type: kind, RedirectURIs: []string{"https://client.test/callback", "http://127.0.0.1/callback"}, Resources: resources, Scopes: scopes}
-	c, err := o.as.CreateClient(o.t.Context(), principal(o.admin), request)
+	request := oauthserver.ClientRequest{Name: "Test " + kind, Type: kind, RedirectURIs: []string{"https://client.test/callback", "http://127.0.0.1/callback"}, Resources: resources, Scopes: scopes}
+	c, err := o.as.CreateClient(o.t.Context(), identitytest.Principal(o.admin), request)
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -110,7 +114,7 @@ func authorizeValues(client, resource, scope string) url.Values {
 }
 
 // code runs an authorization request and the user's approval.
-func (o *oauthTest) code(actor User, values url.Values, selected []Permission) string {
+func (o *oauthTest) code(actor identity.User, values url.Values, selected []permission.Permission) string {
 	o.t.Helper()
 	request, err := o.as.StartAuthorization(o.t.Context(), values)
 	if err != nil {
@@ -119,7 +123,7 @@ func (o *oauthTest) code(actor User, values url.Values, selected []Permission) s
 	if selected == nil {
 		selected = request.Scopes
 	}
-	redirect, err := o.as.Decide(o.t.Context(), principal(actor), request.ID, true, selected)
+	redirect, err := o.as.Decide(o.t.Context(), identitytest.Principal(actor), request.ID, true, selected)
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -177,7 +181,7 @@ func (o *oauthTest) call(method, path, authorization string) (int, http.Header) 
 	return response.StatusCode, response.Header
 }
 
-func (o *oauthTest) tokens(user User, client, resource, scope string) (string, string) {
+func (o *oauthTest) tokens(user identity.User, client, resource, scope string) (string, string) {
 	o.t.Helper()
 	status, body := o.exchange(client, o.code(user, authorizeValues(client, resource, scope), nil), nil, [2]string{})
 	if status != http.StatusOK {
@@ -188,7 +192,7 @@ func (o *oauthTest) tokens(user User, client, resource, scope string) (string, s
 
 func (o *oauthTest) events(event string) int {
 	var n int
-	if err := o.store.db.Read().QueryRowContext(o.t.Context(), `SELECT count(*) FROM management_security_events WHERE event=?`, event).Scan(&n); err != nil {
+	if err := o.store.DB.Read().QueryRowContext(o.t.Context(), `SELECT count(*) FROM management_security_events WHERE event=?`, event).Scan(&n); err != nil {
 		o.t.Fatal(err)
 	}
 	return n
@@ -209,7 +213,7 @@ func TestOAuthAuthorizationCodeFlowAndResourceBinding(t *testing.T) {
 	}
 	response.Body.Close()
 	if metadata.Issuer != testIssuer || metadata.TokenEndpoint != testIssuer+"/oauth/token" || !slices.Equal(metadata.CodeChallengeMethodsSupported, []string{"S256"}) ||
-		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) || metadata.RegistrationEndpoint == "" || slices.Contains(metadata.ScopesSupported, string(UsersManage)) {
+		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) || metadata.RegistrationEndpoint == "" || slices.Contains(metadata.ScopesSupported, string(permission.UsersManage)) {
 		t.Fatalf("metadata = %+v", metadata)
 	}
 	response, _ = http.Get(o.http.URL + "/.well-known/oauth-protected-resource/mcp")
@@ -288,7 +292,7 @@ func TestOAuthAuthorizationCodeFlowAndResourceBinding(t *testing.T) {
 		}
 	}
 	var leaked int
-	_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events WHERE instr(changes_json,?)>0 OR instr(changes_json,?)>0 OR instr(changes_json,?)>0`, access, refresh, testVerifier).Scan(&leaked)
+	_ = o.store.DB.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_security_events WHERE instr(changes_json,?)>0 OR instr(changes_json,?)>0 OR instr(changes_json,?)>0`, access, refresh, testVerifier).Scan(&leaked)
 	if leaked != 0 {
 		t.Fatal("audit contains a secret")
 	}
@@ -296,7 +300,7 @@ func TestOAuthAuthorizationCodeFlowAndResourceBinding(t *testing.T) {
 
 func TestOAuthAuthorizationRequestValidation(t *testing.T) {
 	o := newOAuthTest(t)
-	client := o.client("public", nil, []Permission{NodesRead, MCPConnect})
+	client := o.client("public", nil, []permission.Permission{permission.NodesRead, permission.MCPConnect})
 	set := func(key, value string) url.Values {
 		v := authorizeValues(client.ID, "/api", "nodes:read")
 		if value == "" {
@@ -323,19 +327,19 @@ func TestOAuthAuthorizationRequestValidation(t *testing.T) {
 		{"missing resource", set("resource", ""), true, "invalid_target"},
 		{"scope beyond client", set("scope", "nodes:write"), true, "invalid_scope"},
 		{"non-delegable scope", set("scope", "users:manage"), true, "invalid_scope"},
-		{"oversized state", set("state", strings.Repeat("s", maxStateLength+1)), false, "invalid_request"},
+		{"oversized state", set("state", strings.Repeat("s", 8<<10+1)), false, "invalid_request"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := o.as.StartAuthorization(t.Context(), tt.values)
-			var redirect *redirectError
+			var redirect *oauthserver.RedirectError
 			var plain *oauth.Error
 			switch {
-			case tt.redirect && (!asRedirect(err, &redirect) || redirect.err.Code != tt.code):
+			case tt.redirect && (!asRedirect(err, &redirect) || redirect.Err.Code != tt.code):
 				t.Fatalf("err = %v, want redirect %s", err, tt.code)
 			case tt.redirect:
-				u, _ := url.Parse(redirect.location())
+				u, _ := url.Parse(redirect.Location())
 				if u.Host != "client.test" || u.Query().Get("state") != "opaque-state" || u.Query().Get("error") != tt.code || u.Query().Get("iss") != testIssuer {
-					t.Fatalf("redirect = %s", redirect.location())
+					t.Fatalf("redirect = %s", redirect.Location())
 				}
 			case !asOAuth(err, &plain) || asRedirect(err, &redirect) || plain.Code != tt.code:
 				t.Fatalf("err = %v, want non-redirect %s", err, tt.code)
@@ -350,18 +354,18 @@ func TestOAuthAuthorizationRequestValidation(t *testing.T) {
 	}
 	// The required MCP scope is always part of an MCP request.
 	request, err := o.as.StartAuthorization(t.Context(), authorizeValues(client.ID, "/mcp", "nodes:read"))
-	if err != nil || !slices.Contains(request.Scopes, MCPConnect) {
+	if err != nil || !slices.Contains(request.Scopes, permission.MCPConnect) {
 		t.Fatal(request.Scopes, err)
 	}
 	// A disabled resource cannot be requested.
-	o.settings(func(s *OAuthServerSettings) { s.DisabledResources = []string{"mcp"} })
+	o.settings(func(s *oauthserver.Settings) { s.DisabledResources = []string{"mcp"} })
 	if _, err := o.as.StartAuthorization(t.Context(), authorizeValues(client.ID, "/mcp", "")); err == nil {
 		t.Fatal("disabled resource accepted")
 	}
 }
 
-func asRedirect(err error, out **redirectError) bool {
-	r, ok := err.(*redirectError)
+func asRedirect(err error, out **oauthserver.RedirectError) bool {
+	r, ok := err.(*oauthserver.RedirectError)
 	*out = r
 	return ok
 }
@@ -383,7 +387,7 @@ func TestOAuthAuthorizationAcceptsLongState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	redirect, err := o.as.Decide(t.Context(), principal(o.admin), request.ID, true, request.Scopes)
+	redirect, err := o.as.Decide(t.Context(), identitytest.Principal(o.admin), request.ID, true, request.Scopes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,21 +399,21 @@ func TestOAuthAuthorizationAcceptsLongState(t *testing.T) {
 
 func TestOAuthConsentNeverExceedsUserPermissions(t *testing.T) {
 	o := newOAuthTest(t)
-	reader := testUser(t, o.store, "reader", ReadOnly)
+	reader := identitytest.User(t, o.store, "reader", identity.ReadOnly)
 	client := o.client("public", nil, nil)
 	request, err := o.as.StartAuthorization(t.Context(), authorizeValues(client.ID, "/api", "nodes:read nodes:write"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	details, err := o.as.Authorization(t.Context(), principal(reader), request.ID)
+	details, err := o.as.Authorization(t.Context(), identitytest.Principal(reader), request.ID)
 	if err != nil || len(details.Scopes) != 2 || !details.Scopes[0].Available || details.Scopes[1].Available || details.Scopes[1].Access != "write" || details.RedirectOrigin != "https://client.test" {
 		t.Fatalf("consent = %+v %v", details, err)
 	}
-	if _, err := o.as.Decide(t.Context(), principal(reader), request.ID, true, []Permission{NodesRead, SecretsRead}); err == nil {
+	if _, err := o.as.Decide(t.Context(), identitytest.Principal(reader), request.ID, true, []permission.Permission{permission.NodesRead, permission.SecretsRead}); err == nil {
 		t.Fatal("selection beyond the request accepted")
 	}
 	// A pending request is single use.
-	if _, err := o.as.Decide(t.Context(), principal(reader), request.ID, true, []Permission{NodesRead}); err == nil {
+	if _, err := o.as.Decide(t.Context(), identitytest.Principal(reader), request.ID, true, []permission.Permission{permission.NodesRead}); err == nil {
 		t.Fatal("pending request reused")
 	}
 	access, _ := o.tokens(reader, client.ID, "/api", "nodes:read nodes:write")
@@ -421,7 +425,7 @@ func TestOAuthConsentNeverExceedsUserPermissions(t *testing.T) {
 	}
 	// Denial returns access_denied to the client.
 	request, _ = o.as.StartAuthorization(t.Context(), authorizeValues(client.ID, "/api", "nodes:read"))
-	redirect, err := o.as.Decide(t.Context(), principal(reader), request.ID, false, nil)
+	redirect, err := o.as.Decide(t.Context(), identitytest.Principal(reader), request.ID, false, nil)
 	if err != nil || !strings.Contains(redirect, "error=access_denied") || o.events("oauth.authorization.denied") != 1 {
 		t.Fatal(redirect, err)
 	}
@@ -436,7 +440,7 @@ func TestOAuthCodeExchangeValidation(t *testing.T) {
 		t.Fatal("confidential client has no secret")
 	}
 	var stored []byte
-	_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT secret_hash FROM management_oauth_clients WHERE id=?`, confidential.ID).Scan(&stored)
+	_ = o.store.DB.Read().QueryRowContext(t.Context(), `SELECT secret_hash FROM management_oauth_clients WHERE id=?`, confidential.ID).Scan(&stored)
 	if string(stored) == confidential.Secret || len(stored) != 32 {
 		t.Fatal("client secret stored in plaintext")
 	}
@@ -466,7 +470,7 @@ func TestOAuthCodeExchangeValidation(t *testing.T) {
 	}
 	t.Run("expired", func(t *testing.T) {
 		code := o.code(o.admin, values(), nil)
-		_, _ = o.store.db.Write().ExecContext(t.Context(), `UPDATE management_oauth_codes SET expires_at=1 WHERE verifier=?`, oauth.Hash(code))
+		_, _ = o.store.DB.Write().ExecContext(t.Context(), `UPDATE management_oauth_codes SET expires_at=1 WHERE verifier=?`, oauth.Hash(code))
 		if status, body := o.exchange(public.ID, code, nil, [2]string{}); status != 400 || body["error"] != "invalid_grant" {
 			t.Fatal(status, body)
 		}
@@ -515,7 +519,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 	}
 	t.Run("access token expiry", func(t *testing.T) {
 		access, _ := o.tokens(o.admin, client.ID, "/api", "nodes:read")
-		_, _ = o.store.db.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=1 WHERE verifier=?`, oauth.Hash(access))
+		_, _ = o.store.DB.Write().ExecContext(t.Context(), `UPDATE management_credentials SET expires_at=1 WHERE verifier=?`, oauth.Hash(access))
 		if active(access) {
 			t.Fatal("expired access token accepted")
 		}
@@ -545,12 +549,12 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 	t.Run("grant revocation", func(t *testing.T) {
 		access, refresh := o.tokens(o.admin, client.ID, "/api", "nodes:read")
 		var grant string
-		_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT grant_id FROM management_credentials WHERE verifier=?`, oauth.Hash(access)).Scan(&grant)
-		other := testUser(t, o.store, "not-owner", ReadOnly)
-		if err := o.as.RevokeGrant(t.Context(), principal(other), grant); err != ErrForbidden {
+		_ = o.store.DB.Read().QueryRowContext(t.Context(), `SELECT grant_id FROM management_credentials WHERE verifier=?`, oauth.Hash(access)).Scan(&grant)
+		other := identitytest.User(t, o.store, "not-owner", identity.ReadOnly)
+		if err := o.as.RevokeGrant(t.Context(), identitytest.Principal(other), grant); err != management.ErrForbidden {
 			t.Fatal("another user revoked a grant", err)
 		}
-		if err := o.as.RevokeGrant(t.Context(), principal(o.admin), grant); err != nil {
+		if err := o.as.RevokeGrant(t.Context(), identitytest.Principal(o.admin), grant); err != nil {
 			t.Fatal(err)
 		}
 		if active(access) {
@@ -561,7 +565,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 		}
 	})
 	t.Run("user disable", func(t *testing.T) {
-		u := testUser(t, o.store, "disable-me", Admin)
+		u := identitytest.User(t, o.store, "disable-me", identity.Admin)
 		access, refresh := o.tokens(u, client.ID, "/api", "nodes:read")
 		if err := o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, u.Role, true); err != nil {
 			t.Fatal(err)
@@ -577,10 +581,10 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 		}
 	})
 	t.Run("role change", func(t *testing.T) {
-		u := testUser(t, o.store, "demote-me", Admin)
+		u := identitytest.User(t, o.store, "demote-me", identity.Admin)
 		read, _ := o.tokens(u, client.ID, "/api", "nodes:read")
 		write, refresh := o.tokens(u, client.ID, "/api", "nodes:write")
-		if err := o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, ReadOnly, false); err != nil {
+		if err := o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, identity.ReadOnly, false); err != nil {
 			t.Fatal(err)
 		}
 		if !active(read) {
@@ -590,26 +594,26 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 			t.Fatal("grant beyond the new role survived")
 		}
 		// Promotion does not restore the revoked grant.
-		_ = o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, Admin, false)
+		_ = o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, identity.Admin, false)
 		if status, _ := o.refresh(client.ID, refresh, nil); status == 200 {
 			t.Fatal("refresh restored a revoked grant after promotion")
 		}
 	})
 	t.Run("custom role permission change", func(t *testing.T) {
-		u := testUser(t, o.store, "custom", NoManagement)
-		role, err := o.store.SaveRole(t.Context(), principal(o.admin), Role{Name: "Operators", Permissions: []Permission{NodesRead}})
+		u := identitytest.User(t, o.store, "custom", identity.NoManagement)
+		role, err := o.store.SaveRole(t.Context(), identitytest.Principal(o.admin), identity.Role{Name: "Operators", Permissions: []permission.Permission{permission.NodesRead}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := o.store.AssignRoles(t.Context(), principal(o.admin), u.ID, 0, []string{role.ID}); err != nil {
+		if _, err := o.store.AssignRoles(t.Context(), identitytest.Principal(o.admin), u.ID, 0, []string{role.ID}); err != nil {
 			t.Fatal(err)
 		}
 		access, _ := o.tokens(u, client.ID, "/api", "nodes:read")
 		if !active(access) {
 			t.Fatal("custom role grant rejected")
 		}
-		role.Permissions = []Permission{SettingsRead}
-		if _, err := o.store.SaveRole(t.Context(), principal(o.admin), role); err != nil {
+		role.Permissions = []permission.Permission{permission.SettingsRead}
+		if _, err := o.store.SaveRole(t.Context(), identitytest.Principal(o.admin), role); err != nil {
 			t.Fatal(err)
 		}
 		if active(access) {
@@ -617,12 +621,12 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 		}
 	})
 	t.Run("credential generation change", func(t *testing.T) {
-		u := testUser(t, o.store, "reset-me", Admin)
+		u := identitytest.User(t, o.store, "reset-me", identity.Admin)
 		access, refresh := o.tokens(u, client.ID, "/api", "nodes:read")
 		if _, err := o.store.ResetEnrollment(t.Context(), o.admin.ID, u.ID); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = o.store.db.Write().ExecContext(t.Context(), `UPDATE management_users SET credential='again' WHERE id=?`, u.ID)
+		_, _ = o.store.DB.Write().ExecContext(t.Context(), `UPDATE management_users SET credential='again' WHERE id=?`, u.ID)
 		if active(access) {
 			t.Fatal("credential reset left the token valid")
 		}
@@ -633,7 +637,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 	t.Run("client disable", func(t *testing.T) {
 		c := o.client("public", nil, nil)
 		access, refresh := o.tokens(o.admin, c.ID, "/api", "nodes:read")
-		if _, err := o.as.UpdateClient(t.Context(), principal(o.admin), c.ID, OAuthClientRequest{Name: c.Name, RedirectURIs: c.RedirectURIs, Disabled: true}); err != nil {
+		if _, err := o.as.UpdateClient(t.Context(), identitytest.Principal(o.admin), c.ID, oauthserver.ClientRequest{Name: c.Name, RedirectURIs: c.RedirectURIs, Disabled: true}); err != nil {
 			t.Fatal(err)
 		}
 		if active(access) {
@@ -648,11 +652,11 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 	})
 	t.Run("server and resource disable", func(t *testing.T) {
 		access, _ := o.tokens(o.admin, client.ID, "/api", "nodes:read")
-		o.settings(func(s *OAuthServerSettings) { s.DisabledResources = []string{"api"} })
+		o.settings(func(s *oauthserver.Settings) { s.DisabledResources = []string{"api"} })
 		if active(access) {
 			t.Fatal("token for a disabled resource accepted")
 		}
-		o.settings(func(s *OAuthServerSettings) { s.DisabledResources = nil; s.Enabled = false })
+		o.settings(func(s *oauthserver.Settings) { s.DisabledResources = nil; s.Enabled = false })
 		if active(access) {
 			t.Fatal("token accepted while the server is disabled")
 		}
@@ -662,11 +666,11 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 		if status, _ := o.call("POST", "/mcp", ""); status != 404 {
 			t.Fatal("OAuth-only resource served while disabled")
 		}
-		o.settings(func(s *OAuthServerSettings) { s.Enabled = true })
+		o.settings(func(s *oauthserver.Settings) { s.Enabled = true })
 		if !active(access) {
 			t.Fatal("re-enabling the server did not restore a valid token")
 		}
-		o.settings(func(s *OAuthServerSettings) { s.Issuer = "https://moved.test" })
+		o.settings(func(s *oauthserver.Settings) { s.Issuer = "https://moved.test" })
 		if active(access) {
 			t.Fatal("token for the previous issuer's resource accepted")
 		}
@@ -676,7 +680,7 @@ func TestOAuthTokenLifecycleAndRevocation(t *testing.T) {
 func TestOAuthCredentialTypesStaySeparate(t *testing.T) {
 	o := newOAuthTest(t)
 	client := o.client("public", nil, nil)
-	apiToken, err := o.store.IssueToken(t.Context(), principal(o.admin), o.admin.ID, nil, 0)
+	apiToken, err := o.store.IssueToken(t.Context(), identitytest.Principal(o.admin), o.admin.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -707,15 +711,15 @@ func TestOAuthCredentialTypesStaySeparate(t *testing.T) {
 // same authorization decision on the same routes, through the same gate.
 func TestOAuthHTTPAPIAuthorizationParity(t *testing.T) {
 	o := newOAuthTest(t)
-	reader := testUser(t, o.store, "parity", ReadOnly)
+	reader := identitytest.User(t, o.store, "parity", identity.ReadOnly)
 	client := o.client("public", []string{"api"}, nil)
-	tx, _ := o.store.db.Write().BeginTx(t.Context(), nil)
-	session, err := issueCredential(t.Context(), tx, reader.ID, "session", nil, time.Now().Add(time.Hour).Unix())
+	tx, _ := o.store.DB.Write().BeginTx(t.Context(), nil)
+	session, err := identity.IssueCredential(t.Context(), tx, reader.ID, "session", nil, time.Now().Add(time.Hour).Unix())
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = tx.Commit()
-	apiToken, _ := o.store.IssueToken(t.Context(), principal(o.admin), reader.ID, []Permission{NodesRead, SettingsRead}, 0)
+	apiToken, _ := o.store.IssueToken(t.Context(), identitytest.Principal(o.admin), reader.ID, []permission.Permission{permission.NodesRead, permission.SettingsRead}, 0)
 	access, _ := o.tokens(reader, client.ID, "/api", "nodes:read settings:read")
 	routes := map[string]int{"/api/v2/rpc/nodes.get": 200, "/api/v2/rpc/settings.get": 200, "/api/v2/rpc/node.put": 403}
 	for name, authorization := range map[string]string{"session": "Session " + session.Secret, "token": "Bearer " + apiToken.Secret, "oauth": "Bearer " + access} {
@@ -726,7 +730,7 @@ func TestOAuthHTTPAPIAuthorizationParity(t *testing.T) {
 		}
 	}
 	var methods []string
-	rows, _ := o.store.db.Read().QueryContext(t.Context(), `SELECT DISTINCT auth_method FROM management_security_events WHERE event IN ('permission.denied','oauth.permission.denied') ORDER BY auth_method`)
+	rows, _ := o.store.DB.Read().QueryContext(t.Context(), `SELECT DISTINCT auth_method FROM management_security_events WHERE event IN ('permission.denied','oauth.permission.denied') ORDER BY auth_method`)
 	for rows.Next() {
 		var m string
 		_ = rows.Scan(&m)
@@ -800,7 +804,7 @@ func TestOAuthDynamicClientRegistration(t *testing.T) {
 			t.Errorf("%s registered: %d %v", bad, status, body)
 		}
 	}
-	o.settings(func(s *OAuthServerSettings) { s.DynamicRegistration = false })
+	o.settings(func(s *oauthserver.Settings) { s.DynamicRegistration = false })
 	if status, _ := register(`{"redirect_uris":["http://127.0.0.1/cb"]}`); status != 403 {
 		t.Fatal("registration allowed while disabled")
 	}
@@ -813,24 +817,24 @@ func TestOAuthDynamicClientRegistration(t *testing.T) {
 func TestOAuthSettingsValidation(t *testing.T) {
 	o := newOAuthTest(t)
 	current, _ := o.as.Settings(t.Context())
-	for _, mutate := range []func(*OAuthServerSettings){
-		func(s *OAuthServerSettings) { s.Issuer = "http://yuhaiin.example.com" },
-		func(s *OAuthServerSettings) { s.Issuer = "https://yuhaiin.example.com/path" },
-		func(s *OAuthServerSettings) { s.Issuer = "" },
-		func(s *OAuthServerSettings) { s.AccessTokenTTL = 60 },
-		func(s *OAuthServerSettings) { s.RefreshTokenTTL = s.GrantTTL + 1 },
-		func(s *OAuthServerSettings) { s.DisabledResources = []string{"unknown"} },
-		func(s *OAuthServerSettings) { s.Revision++ },
+	for _, mutate := range []func(*oauthserver.Settings){
+		func(s *oauthserver.Settings) { s.Issuer = "http://yuhaiin.example.com" },
+		func(s *oauthserver.Settings) { s.Issuer = "https://yuhaiin.example.com/path" },
+		func(s *oauthserver.Settings) { s.Issuer = "" },
+		func(s *oauthserver.Settings) { s.AccessTokenTTL = 60 },
+		func(s *oauthserver.Settings) { s.RefreshTokenTTL = s.GrantTTL + 1 },
+		func(s *oauthserver.Settings) { s.DisabledResources = []string{"unknown"} },
+		func(s *oauthserver.Settings) { s.Revision++ },
 	} {
 		next := current
 		mutate(&next)
-		if _, err := o.as.SaveSettings(t.Context(), principal(o.admin), next); err == nil {
+		if _, err := o.as.SaveSettings(t.Context(), identitytest.Principal(o.admin), next); err == nil {
 			t.Errorf("accepted %+v", next)
 		}
 	}
 	next := current
 	next.Issuer = "http://127.0.0.1:50051/"
-	if saved, err := o.as.SaveSettings(t.Context(), principal(o.admin), next); err != nil || saved.Issuer != "http://127.0.0.1:50051" {
+	if saved, err := o.as.SaveSettings(t.Context(), identitytest.Principal(o.admin), next); err != nil || saved.Issuer != "http://127.0.0.1:50051" {
 		t.Fatal(saved, err)
 	}
 }
@@ -869,7 +873,7 @@ func TestOAuthConcurrentExchangeRefreshAndRevocation(t *testing.T) {
 		t.Fatalf("one authorization code was exchanged %d times", n)
 	}
 	var grants int
-	_ = o.store.db.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_oauth_grants WHERE revoked=0`).Scan(&grants)
+	_ = o.store.DB.Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_oauth_grants WHERE revoked=0`).Scan(&grants)
 	if grants != 0 {
 		t.Fatal("a replayed code left an active grant")
 	}
@@ -904,7 +908,7 @@ func TestOAuthConcurrentExchangeRefreshAndRevocation(t *testing.T) {
 
 	// A permission change racing with requests takes effect for every request
 	// that starts after it commits.
-	u := testUser(t, o.store, "racer", Admin)
+	u := identitytest.User(t, o.store, "racer", identity.Admin)
 	access, _ = o.tokens(u, client.ID, "/api", "nodes:read")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -915,7 +919,7 @@ func TestOAuthConcurrentExchangeRefreshAndRevocation(t *testing.T) {
 			}
 		})
 	}
-	if err := o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, NoManagement, false); err != nil {
+	if err := o.store.UpdateUser(t.Context(), o.admin.ID, u.ID, u.Login, identity.NoManagement, false); err != nil {
 		t.Fatal(err)
 	}
 	if status, _ := o.call("POST", "/api/v2/rpc/nodes.get", "Bearer "+access); status != 401 {
@@ -935,14 +939,14 @@ func TestOAuthLegacyCredentialPruningKeepsRotationHistory(t *testing.T) {
 	}
 	// Issuing ordinary credentials prunes revoked ones, but not OAuth history.
 	for range 3 {
-		if _, err := o.store.IssueToken(t.Context(), principal(o.admin), o.admin.ID, nil, 0); err != nil {
+		if _, err := o.store.IssueToken(t.Context(), identitytest.Principal(o.admin), o.admin.ID, nil, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if status, body := o.refresh(client.ID, refresh, nil); status != 400 || o.events("oauth.refresh.reuse_detected") != 1 {
 		t.Fatal("rotation history was pruned", status, body)
 	}
-	var grants []OAuthGrant
+	var grants []oauthserver.Grant
 	grants, _ = o.as.Grants(t.Context(), "")
 	if len(grants) != 1 || !grants[0].Revoked || grants[0].RevokedReason != "refresh_token_reuse" || grants[0].ResourceID != "api" {
 		t.Fatalf("grants = %+v", grants)

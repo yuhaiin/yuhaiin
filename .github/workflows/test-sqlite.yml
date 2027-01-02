@@ -14,7 +14,7 @@ on:
       - 'scripts/build/**'
       - 'scripts/ci/compile-tests.sh'
       - 'pkg/backup/**'
-      - 'pkg/management/auth/**'
+      - 'pkg/management/**'
       - 'example/management-auth/**'
       - go.mod
       - go.sum
@@ -68,7 +68,7 @@ jobs:
         run: |
           flags=()
           if [[ "$CC" == musl-gcc ]]; then flags+=('-ldflags=-linkmode external -extldflags -static'); fi
-          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/backup/... ./pkg/management/auth             ./pkg/update/maintenance
+          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/backup/... ./pkg/management/audit ./pkg/management/auth ./pkg/management/identity ./pkg/management/oidclogin ./pkg/management/traffic             ./pkg/update/maintenance
       # tests.yml runs the other packages under the race detector, but with the
       # linked driver. Race-test the embedded driver releases use, and the
       # packages that workflow does not list.

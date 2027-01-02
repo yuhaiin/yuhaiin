@@ -6,48 +6,57 @@ import (
 	"uuid"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/resource"
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oidclogin"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
 )
 
 // Policy writes check the actor's current authority inside their own
 // transaction, so permissions captured before a demotion cannot be used.
 func TestPolicyWritesRecheckCurrentAuthority(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	operator := testUser(t, s, "operator", NoManagement)
-	proxy, err := NewProxyCredentials(t.Context(), s)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	operator := identitytest.User(t, s, "operator", identity.NoManagement)
+	proxy, err := traffic.NewProxyCredentials(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := NewAccessPolicies(t.Context(), s)
+	access, err := traffic.NewAccessPolicies(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resources, err := NewResourcePolicies(t.Context(), s, proxy, access.Controller)
+	resources, err := traffic.NewResourcePolicies(t.Context(), s, proxy, access.Controller)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = resources.Close(); _ = access.Controller.Close(); _ = proxy.Close() })
 
-	granted := []Permission{RolesRead, RolesWrite, UsersManage, TrafficAccessWrite, ResourceWrite}
-	role, err := s.SaveRole(t.Context(), principal(admin), Role{Name: "policy operator", Permissions: granted})
+	granted := []permission.Permission{permission.RolesRead, permission.RolesWrite, permission.UsersManage, permission.TrafficAccessWrite, permission.ResourceWrite}
+	role, err := s.SaveRole(t.Context(), identitytest.Principal(admin), identity.Role{Name: "policy operator", Permissions: granted})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AssignRoles(t.Context(), principal(admin), operator.ID, 0, []string{role.ID}); err != nil {
+	if _, err := s.AssignRoles(t.Context(), identitytest.Principal(admin), operator.ID, 0, []string{role.ID}); err != nil {
 		t.Fatal(err)
 	}
-	actor := Principal{UserID: operator.ID, Permissions: granted}
-	group, err := s.SaveGroup(t.Context(), actor, "", GroupRequest{Name: "allowed"})
+	actor := identity.Principal{UserID: operator.ID, Permissions: granted}
+	group, err := s.SaveGroup(t.Context(), actor, "", identity.GroupRequest{Name: "allowed"})
 	if err != nil {
 		t.Fatal("authorized group write failed", err)
 	}
 	// Reducing one's own role is a legitimate write and must commit.
-	role.Permissions = []Permission{RolesRead}
+	role.Permissions = []permission.Permission{permission.RolesRead}
 	if _, err := s.SaveRole(t.Context(), actor, role); err != nil {
 		t.Fatal("self demotion failed", err)
 	}
 	for name, write := range map[string]func() error{
-		"save group":   func() error { _, err := s.SaveGroup(t.Context(), actor, "", GroupRequest{Name: "denied"}); return err },
+		"save group": func() error {
+			_, err := s.SaveGroup(t.Context(), actor, "", identity.GroupRequest{Name: "denied"})
+			return err
+		},
 		"delete group": func() error { return s.DeleteGroup(t.Context(), actor, group.ID, group.Revision) },
 		"access policy": func() error {
 			_, err := access.Save(t.Context(), actor, access.Controller.Config())
@@ -58,31 +67,31 @@ func TestPolicyWritesRecheckCurrentAuthority(t *testing.T) {
 			return err
 		},
 	} {
-		if err := write(); !errors.Is(err, ErrForbidden) {
+		if err := write(); !errors.Is(err, management.ErrForbidden) {
 			t.Errorf("%s with stale permissions = %v", name, err)
 		}
 	}
 }
 
 func TestProviderRevisionIsNotReusedAfterDeletion(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
 	id := "oidc-" + uuid.New().String()
-	provider := OAuthProvider{Provider: id, Name: "enterprise", Issuer: "https://idp.example", ClientID: "client", ClientSecret: "proof", RedirectURL: "https://controller.example/api/v2/auth/oauth/" + id + "/callback"}
-	if err := s.SaveOAuthProvider(t.Context(), admin.ID, provider); err != nil {
+	provider := oidclogin.Provider{Provider: id, Name: "enterprise", Issuer: "https://idp.example", ClientID: "client", ClientSecret: "proof", RedirectURL: "https://controller.example/api/v2/auth/oauth/" + id + "/callback"}
+	if err := oidclogin.New(s).SaveProvider(t.Context(), admin.ID, provider); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := s.oauthProvider(t.Context(), id)
+	saved, err := oidclogin.New(s).Provider(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteOAuthProvider(t.Context(), admin.ID, id); err != nil {
+	if err := oidclogin.New(s).DeleteProvider(t.Context(), admin.ID, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveOAuthProvider(t.Context(), admin.ID, provider); err != nil {
+	if err := oidclogin.New(s).SaveProvider(t.Context(), admin.ID, provider); err != nil {
 		t.Fatal(err)
 	}
-	recreated, err := s.oauthProvider(t.Context(), id)
+	recreated, err := oidclogin.New(s).Provider(t.Context(), id)
 	if err != nil || recreated.Revision <= saved.Revision {
 		t.Fatalf("provider revision reused: old=%d recreated=%d err=%v", saved.Revision, recreated.Revision, err)
 	}

@@ -12,31 +12,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
 	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
 func TestManagementGateAuthenticationScopeAndUnknownRoutes(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	reader := testUser(t, s, "reader", ReadOnly)
-	full, err := s.IssueToken(t.Context(), principal(admin), admin.ID, nil, 0)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	reader := identitytest.User(t, s, "reader", identity.ReadOnly)
+	full, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := s.IssueToken(t.Context(), principal(reader), reader.ID, nil, 0)
+	read, err := s.IssueToken(t.Context(), identitytest.Principal(reader), reader.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	narrow, err := s.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{NodesRead}, 0)
+	narrow, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, []permission.Permission{permission.NodesRead}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	permissions := map[string]Permission{"POST /api/v2/rpc/nodes.get": NodesRead, "POST /api/v2/rpc/node.put": NodesWrite, "GET /metrics": MetricsRead, "GET /debug/pprof/": Diagnostics, "GET /api/v2/events": ConnectionsRead}
+	permissions := map[string]permission.Permission{"POST /api/v2/rpc/nodes.get": permission.NodesRead, "POST /api/v2/rpc/node.put": permission.NodesWrite, "GET /metrics": permission.MetricsRead, "GET /debug/pprof/": permission.Diagnostics, "GET /api/v2/events": permission.ConnectionsRead}
 	called := 0
 	for pattern := range permissions {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if _, ok := FromContext(r.Context()); !ok {
+			if _, ok := identity.FromContext(r.Context()); !ok {
 				t.Error("handler lacks principal")
 			}
 			called++
@@ -96,9 +100,9 @@ func TestManagementGateAuthenticationScopeAndUnknownRoutes(t *testing.T) {
 }
 
 func TestStreamStopsAfterRevocation(t *testing.T) {
-	s := testStore(t)
-	u := testUser(t, s, "admin", Admin)
-	token, err := s.IssueToken(t.Context(), principal(u), u.ID, []Permission{ConnectionsRead}, 0)
+	s := identitytest.Store(t)
+	u := identitytest.User(t, s, "admin", identity.Admin)
+	token, err := s.IssueToken(t.Context(), identitytest.Principal(u), u.ID, []permission.Permission{permission.ConnectionsRead}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +110,7 @@ func TestStreamStopsAfterRevocation(t *testing.T) {
 	started := make(chan struct{})
 	stopped := make(chan struct{})
 	mux.HandleFunc("GET /api/v2/events", func(_ http.ResponseWriter, r *http.Request) { close(started); <-r.Context().Done(); close(stopped) })
-	gate := (&Server{Store: s, Permissions: map[string]Permission{"GET /api/v2/events": ConnectionsRead}}).Wrap(mux)
+	gate := (&Server{Store: s, Permissions: map[string]permission.Permission{"GET /api/v2/events": permission.ConnectionsRead}}).Wrap(mux)
 	r := httptest.NewRequest("GET", "/api/v2/events", nil)
 	r.TLS = &tls.ConnectionState{}
 	r.Header.Set("Authorization", "Bearer "+token.Secret)
@@ -117,7 +121,7 @@ func TestStreamStopsAfterRevocation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("stream did not start")
 	}
-	if err := s.Revoke(t.Context(), principal(u), token.ID); err != nil {
+	if err := s.Revoke(t.Context(), identitytest.Principal(u), token.ID); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -146,8 +150,8 @@ func TestRecheckStopsWithRequest(t *testing.T) {
 }
 
 func TestLoginRateLimitsAndRawPasswordRejection(t *testing.T) {
-	s := testStore(t)
-	p, err := NewPasswordService(t.Context(), s)
+	s := identitytest.Store(t)
+	p, err := identity.NewPasswordService(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,24 +177,21 @@ func TestLoginRateLimitsAndRawPasswordRejection(t *testing.T) {
 	if got := request(`{"login":"unknown"}`, "/api/v2/auth/parameters"); got.Code != 429 {
 		t.Fatalf("rate limit status=%d", got.Code)
 	}
-	p.mu.Lock()
-	p.rates = make(map[string]rateWindow)
-	p.global = rateWindow{}
-	p.mu.Unlock()
+	p.Limiter = management.NewRateLimiter(20, 120)
 	for n := range 120 {
-		if !p.allow(string(rune(n + 1000))) {
+		if !p.Limiter.Allow(string(rune(n + 1000))) {
 			t.Fatal("unexpected global limit")
 		}
 	}
-	if p.allow("new peer") {
+	if p.Limiter.Allow("new peer") {
 		t.Fatal("global login rate limit missing")
 	}
 }
 
 func TestUserTokenAPIsAndSecretResponse(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	token, err := s.IssueToken(t.Context(), principal(admin), admin.ID, nil, 0)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	token, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,13 +208,13 @@ func TestUserTokenAPIsAndSecretResponse(t *testing.T) {
 		gate.ServeHTTP(w, r)
 		return w
 	}
-	w := request("POST", "/api/v2/auth/users", map[string]string{"login": "new-reader", "role": ReadOnly})
+	w := request("POST", "/api/v2/auth/users", map[string]string{"login": "new-reader", "role": identity.ReadOnly})
 	if w.Code != 200 {
 		t.Fatalf("create user: %d %s", w.Code, w.Body.String())
 	}
 	var created struct {
-		User       User             `json:"user"`
-		Enrollment IssuedCredential `json:"enrollment"`
+		User       identity.User             `json:"user"`
+		Enrollment identity.IssuedCredential `json:"enrollment"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
@@ -225,19 +226,19 @@ func TestUserTokenAPIsAndSecretResponse(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), created.Enrollment.Secret) {
 		t.Fatal("user listing leaked credential")
 	}
-	w = request("PUT", "/api/v2/auth/users/"+created.User.ID, map[string]any{"login": "new-reader", "role": ReadOnly, "disabled": true})
+	w = request("PUT", "/api/v2/auth/users/"+created.User.ID, map[string]any{"login": "new-reader", "role": identity.ReadOnly, "disabled": true})
 	if w.Code != 200 {
 		t.Fatalf("disable: %d", w.Code)
 	}
-	w = request("POST", "/api/v2/auth/tokens", map[string]any{"scopes": []Permission{NodesRead}, "name": strings.Repeat("n", maxTokenNameLength+1)})
+	w = request("POST", "/api/v2/auth/tokens", map[string]any{"scopes": []permission.Permission{permission.NodesRead}, "name": strings.Repeat("n", 65)})
 	if w.Code != 400 {
 		t.Fatalf("oversized token name: %d", w.Code)
 	}
-	w = request("POST", "/api/v2/auth/tokens", map[string]any{"scopes": []Permission{NodesRead}, "name": "monitoring", "note": "grafana"})
+	w = request("POST", "/api/v2/auth/tokens", map[string]any{"scopes": []permission.Permission{permission.NodesRead}, "name": "monitoring", "note": "grafana"})
 	if w.Code != 200 {
 		t.Fatalf("token creation: %d %s", w.Code, w.Body.String())
 	}
-	var issued IssuedCredential
+	var issued identity.IssuedCredential
 	if err := json.Unmarshal(w.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
 	}
@@ -264,9 +265,9 @@ func TestUserTokenAPIsAndSecretResponse(t *testing.T) {
 }
 
 func TestReadOnlyUserCanFetchPermissionCatalog(t *testing.T) {
-	s := testStore(t)
-	reader := testUser(t, s, "reader", ReadOnly)
-	token, err := s.IssueToken(t.Context(), principal(reader), reader.ID, nil, 0)
+	s := identitytest.Store(t)
+	reader := identitytest.User(t, s, "reader", identity.ReadOnly)
+	token, err := s.IssueToken(t.Context(), identitytest.Principal(reader), reader.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +291,7 @@ func TestReadOnlyUserCanFetchPermissionCatalog(t *testing.T) {
 		t.Fatalf("got %d permissions, want %d", len(catalog), len(managementpermission.Catalog()))
 	}
 	for _, definition := range catalog {
-		if definition.ID == UpdateManage && definition.Category == "update" && definition.Description != "" {
+		if definition.ID == permission.UpdateManage && definition.Category == "update" && definition.Description != "" {
 			return
 		}
 	}
