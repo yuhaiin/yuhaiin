@@ -275,6 +275,56 @@ func TestLaunchdMaintenanceSurvivesWorkerAndSupervisorFailure(t *testing.T) {
 	}
 }
 
+// launchd restarts a job that could not unload itself. The restarted job must
+// not run the settled operation again.
+func TestLaunchdMaintenanceIsNotRepeatedAfterAFailedBootout(t *testing.T) {
+	root := t.TempDir()
+	settings := launchdSettings{domain: "fixture", plistDirectory: filepath.Join(root, "plists")}
+	data := filepath.Join(root, "data")
+	for _, directory := range []string{data, settings.plistDirectory} {
+		if err := os.Mkdir(directory, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The supervisor starts this executable, which records its runs.
+	t.Setenv("YUHAIIN_LAUNCHD_FIXTURE", root)
+	t.Setenv("YUHAIIN_LAUNCHD_DOMAIN", settings.domain)
+	id := uuid.New().String()
+	job := settings.job(launchdTaskPrefix + id)
+	if err := os.WriteFile(job.plist, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	unavailable := errors.New("bootout failed")
+	old := launchctl
+	t.Cleanup(func() { launchctl = old })
+	launchctl = func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] == "print" {
+			return fmt.Appendf(nil, "\tpid = %d\n", os.Getpid()), nil
+		}
+		return nil, unavailable
+	}
+	supervise := func() error {
+		return superviseLaunchd([]string{data, id, captureTask.action, "30"}, settings)
+	}
+	for range 2 {
+		if err := supervise(); !errors.Is(err, unavailable) {
+			t.Fatal("a failed bootout was not reported, so nothing would repeat it", err)
+		}
+	}
+	unavailable = nil
+	if err := supervise(); err != nil {
+		t.Fatal(err)
+	}
+	if attempts, err := os.ReadFile(filepath.Join(data, "attempts")); err != nil || string(attempts) != "worker\n" {
+		t.Fatalf("the operation did not run exactly once: %q %v", attempts, err)
+	}
+	for _, path := range []string{job.plist, filepath.Join(data, ".recovery-maintenance-"+id), filepath.Join(data, "recovered")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("unexpected file", path, err)
+		}
+	}
+}
+
 func (f launchdFixture) installService(t *testing.T, s launchdJob) {
 	t.Helper()
 	properties := map[string]any{"Label": s.label, "ProgramArguments": []string{f.executable, "launchd-test-service", "-path", f.data}, "RunAtLoad": true, "KeepAlive": true, "EnvironmentVariables": f.settings.environment}

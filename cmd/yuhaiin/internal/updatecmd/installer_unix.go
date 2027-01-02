@@ -18,10 +18,14 @@ import (
 
 var _ updatepkg.SupervisedInstaller = (*serviceUpdateInstaller)(nil)
 
-func serviceSupported(dataDir string) (bool, string) { return servicehost.UpdateSupported(dataDir) }
+// serviceSupported reports whether an independent job can stop and restart the
+// service, which an update needs with and without a full backup.
+func serviceSupported(dataDir string) (bool, string) {
+	return servicehost.NewRecoveryMaintainer(dataDir).Supported()
+}
 
 func (u *serviceUpdateInstaller) RecoveryPointSupported() (bool, string) {
-	return servicehost.NewRecoveryMaintainer(u.dataDir).Supported()
+	return serviceSupported(u.dataDir)
 }
 func (u *serviceUpdateInstaller) DataDirectory() string    { return u.dataDir }
 func (u *serviceUpdateInstaller) ActiveExecutable() string { return u.target }

@@ -108,11 +108,6 @@ func (i Installed) Stop(ctx context.Context) error           { return i.job().st
 func (i Installed) Start(ctx context.Context) error          { return i.job().start(ctx) }
 func (i Installed) MainPID(ctx context.Context) (int, error) { return i.job().pid(ctx) }
 
-// UpdateSupported reports whether an update can restart the installed service.
-func UpdateSupported(directory string) (bool, string) {
-	return NewRecoveryMaintainer(directory).Supported()
-}
-
 func (m installedRecoveryMaintainer) Supported() (bool, string) {
 	if os.Geteuid() != 0 {
 		return false, "automatic maintenance requires the root-owned installed launchd system service"
@@ -257,24 +252,29 @@ func superviseLaunchd(args []string, settings launchdSettings) error {
 	}
 	// The marker keeps a restarted job from repeating the action.
 	marker := filepath.Join(directory, ".recovery-maintenance-"+id)
-	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err == nil {
-		err = errors.Join(file.Close(), run(args[2], time.Duration(seconds)*time.Second))
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "maintenance was interrupted, recovering:", err)
-		if err := run(recovery, 2*time.Minute); err != nil {
-			return fmt.Errorf("maintenance recovery remains pending: %w", err)
+	// The property list is removed once the operation is settled. A job without
+	// it was restarted because its own removal failed, and only repeats that.
+	if _, err := os.Lstat(job.plist); err == nil {
+		file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			err = errors.Join(file.Close(), run(args[2], time.Duration(seconds)*time.Second))
 		}
-	}
-	// Without its property list, a crash from here on cannot start the job again
-	// after a reboot. Bootout ends this process.
-	if err := os.Remove(job.plist); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "maintenance was interrupted, recovering:", err)
+			if err := run(recovery, 2*time.Minute); err != nil {
+				return fmt.Errorf("maintenance recovery remains pending: %w", err)
+			}
+		}
+		if err := os.Remove(job.plist); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	// Bootout ends this process.
 	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err = launchctl(ctx, "bootout", job.target())

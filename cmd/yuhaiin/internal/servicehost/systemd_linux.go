@@ -55,30 +55,20 @@ func (Installed) MainPID(ctx context.Context) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
-// UpdateSupported reports whether an update can restart the installed service.
-func UpdateSupported(string) (bool, string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if _, err := Systemctl(ctx, "is-active", "--quiet", systemdUnit); err != nil {
-		return false, "automatic updates require the installed yuhaiin service"
-	}
-	return true, ""
-}
-
 func (installedRecoveryMaintainer) Supported() (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if os.Geteuid() != 0 {
 		out, err := exec.CommandContext(ctx, "loginctl", "show-user", strconv.Itoa(os.Geteuid()), "--property=Linger", "--value").Output()
 		if err != nil || strings.TrimSpace(string(out)) != "yes" {
-			return false, "automatic recovery requires lingering for the systemd user manager; use offline recovery or enable lingering"
+			return false, "automatic maintenance requires lingering for the systemd user manager; enable it with loginctl enable-linger"
 		}
 	}
 	if pid, err := (Installed{}).MainPID(ctx); err != nil || pid != os.Getpid() {
-		return false, "full backup maintenance requires this process to own the installed systemd yuhaiin.service; use offline recovery otherwise"
+		return false, "automatic maintenance requires this process to be the installed systemd yuhaiin.service"
 	}
 	if _, err := exec.LookPath("systemd-run"); err != nil {
-		return false, "systemd-run is unavailable; use offline recovery"
+		return false, "automatic maintenance requires systemd-run"
 	}
 	return true, ""
 }

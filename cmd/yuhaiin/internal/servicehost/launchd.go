@@ -64,7 +64,12 @@ func (j launchdJob) stop(ctx context.Context) error {
 	if _, err := launchctl(ctx, "bootout", j.target()); err != nil && !errors.Is(err, errLaunchdJobMissing) {
 		return err
 	}
-	return poll(ctx, "the launchd service process did not stop", func(context.Context) (bool, error) {
+	return poll(ctx, "the launchd service process did not stop", func(ctx context.Context) (bool, error) {
+		// A process that started after the first look is only known to launchd,
+		// which keeps the job until that process is gone.
+		if _, err := j.pid(ctx); !errors.Is(err, errLaunchdJobMissing) {
+			return false, err
+		}
 		if pid == 0 {
 			return true, nil
 		}
