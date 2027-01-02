@@ -3,12 +3,12 @@ package app
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
-	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	manager "github.com/Asutorufa/yuhaiin/pkg/cert/manager"
 	"github.com/Asutorufa/yuhaiin/pkg/cert/manager/dnschallenge"
 	"github.com/Asutorufa/yuhaiin/pkg/cert/manager/dnschallenge/cloudflare"
@@ -34,12 +34,9 @@ func (c *certificateRuntime) Close() error {
 // certificateClient has no system/direct dial fallback or ambient HTTP proxy.
 // Only the CA-specific client receives explicitly configured private CA roots.
 func certificateClient(proxy certificateProxy, trust string) (*http.Client, *http.Transport, error) {
-	var roots *x509.CertPool
-	if trust != "" {
-		roots = x509.NewCertPool()
-		if !roots.AppendCertsFromPEM([]byte(trust)) {
-			return nil, nil, errors.New("invalid ACME trust roots")
-		}
+	roots, err := cert.OnlyRootCAs(trust)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ACME trust: %w", err)
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {

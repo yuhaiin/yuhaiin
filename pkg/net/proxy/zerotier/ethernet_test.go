@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/ethernet"
 	zt "github.com/yuhaiin/zerotier-go"
 )
 
@@ -32,7 +33,7 @@ func TestARPResolveAndReply(t *testing.T) {
 	copy(ip[12:16], l[:])
 	copy(ip[16:20], r[:])
 	b.outgoing(ip)
-	if len(frames) != 1 || frames[0].EtherType != etherARP || frames[0].DestinationMAC != broadcast {
+	if len(frames) != 1 || frames[0].EtherType != ethernet.TypeARP || frames[0].DestinationMAC != broadcast {
 		t.Fatalf("expected ARP broadcast, got %+v", frames)
 	}
 	request := frames[0].Data
@@ -41,13 +42,13 @@ func TestARPResolveAndReply(t *testing.T) {
 	}
 	response := append([]byte(nil), request...)
 	binary.BigEndian.PutUint16(response[6:8], 2)
-	peerBytes := macBytes(peerMAC)
+	peerBytes := toMAC(peerMAC)
 	copy(response[8:14], peerBytes[:])
 	copy(response[14:18], r[:])
 	copy(response[18:24], request[8:14])
 	copy(response[24:28], l[:])
-	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: ownMAC, EtherType: etherARP, Data: response})
-	if len(frames) != 2 || frames[1].EtherType != etherIPv4 || frames[1].DestinationMAC != peerMAC {
+	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: ownMAC, EtherType: ethernet.TypeARP, Data: response})
+	if len(frames) != 2 || frames[1].EtherType != ethernet.TypeIPv4 || frames[1].DestinationMAC != peerMAC {
 		t.Fatalf("queued IPv4 datagram not flushed: %+v", frames)
 	}
 	// Respond to a peer's ARP request without asking the host kernel.
@@ -55,11 +56,11 @@ func TestARPResolveAndReply(t *testing.T) {
 	copy(response[14:18], r[:])
 	copy(response[24:28], l[:])
 	binary.BigEndian.PutUint16(response[6:8], 1)
-	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: broadcast, EtherType: etherARP, Data: response})
-	if len(frames) != 3 || frames[2].EtherType != etherARP || binary.BigEndian.Uint16(frames[2].Data[6:8]) != 2 {
+	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: broadcast, EtherType: ethernet.TypeARP, Data: response})
+	if len(frames) != 3 || frames[2].EtherType != ethernet.TypeARP || binary.BigEndian.Uint16(frames[2].Data[6:8]) != 2 {
 		t.Fatalf("ARP response missing: %+v", frames)
 	}
-	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, EtherType: etherIPv4, Data: append([]byte(nil), ip...)})
+	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, EtherType: ethernet.TypeIPv4, Data: append([]byte(nil), ip...)})
 	if len(injected) != 1 {
 		t.Fatal("IPv4 packet must be delivered to userspace IP stack")
 	}
@@ -80,7 +81,7 @@ func TestIPv4DirectedBroadcastUsesEthernetBroadcast(t *testing.T) {
 	copy(ip[16:20], dst[:])
 
 	b.outgoing(ip)
-	if len(frames) != 1 || frames[0].EtherType != etherIPv4 || frames[0].DestinationMAC != broadcast {
+	if len(frames) != 1 || frames[0].EtherType != ethernet.TypeIPv4 || frames[0].DestinationMAC != broadcast {
 		t.Fatalf("directed subnet broadcast must use the Ethernet broadcast MAC, got %+v", frames)
 	}
 }
@@ -104,14 +105,14 @@ func TestIPv6NDPResolution(t *testing.T) {
 	if len(frames) != 1 || frames[0].DestinationMAC != solicitedMAC(peer) || frames[0].Data[40] != 135 {
 		t.Fatalf("expected NDP neighbor solicitation: %+v", frames)
 	}
-	advertisement := ndpPacket(peer, own, 136, peer, peerMAC, 0x60000000)
-	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: ownMAC, EtherType: etherIPv6, Data: advertisement})
-	if len(frames) != 2 || frames[1].EtherType != etherIPv6 || frames[1].DestinationMAC != peerMAC {
+	advertisement := ethernet.Neighbor{Type: ethernet.NeighborAdvertisement, Flags: ethernet.Solicited | ethernet.Override, Src: peer, Dst: own, Target: peer, Link: toMAC(peerMAC)}.Marshal()
+	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: ownMAC, EtherType: ethernet.TypeIPv6, Data: advertisement})
+	if len(frames) != 2 || frames[1].EtherType != ethernet.TypeIPv6 || frames[1].DestinationMAC != peerMAC {
 		t.Fatal("NDP advertisement must flush queued IPv6 payload")
 	}
 	// Reply to a legitimate solicitation for the assigned address.
-	solicitation := ndpPacket(peer, solicitedIP(own), 135, own, peerMAC, 0)
-	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: solicitedMAC(own), EtherType: etherIPv6, Data: solicitation})
+	solicitation := ethernet.Solicit(peer, own, toMAC(peerMAC)).Marshal()
+	b.incoming(zt.Frame{NetworkID: id, SourceMAC: peerMAC, DestinationMAC: solicitedMAC(own), EtherType: ethernet.TypeIPv6, Data: solicitation})
 	if len(frames) != 3 || frames[2].Data[40] != 136 || frames[2].DestinationMAC != peerMAC {
 		t.Fatal("the bridge must send a unicast neighbor advertisement")
 	}
@@ -199,7 +200,7 @@ func BenchmarkEtherBridgeIPv4Receive(b *testing.B) {
 				ID: 1, MAC: 1, Addresses: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/24")},
 			}, func(zt.Frame) {}, func([]byte) error { return nil })
 			frame := zt.Frame{
-				NetworkID: 1, SourceMAC: 2, DestinationMAC: 1, EtherType: etherIPv4,
+				NetworkID: 1, SourceMAC: 2, DestinationMAC: 1, EtherType: ethernet.TypeIPv4,
 				Data: benchmarkIPv4Packet(peer, local, size),
 			}
 			b.ReportAllocs()

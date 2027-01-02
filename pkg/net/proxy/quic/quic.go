@@ -78,24 +78,10 @@ type Client struct {
 }
 
 func init() {
-	register.RegisterProtocol("quic", func(config contractnode.Quic, dd netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			Host: config.Host,
-			TLS: ytls.TLSConfig{
-				ServerNames:        config.TLS.ServerNames,
-				CACert:             config.TLS.CACert,
-				InsecureSkipVerify: config.TLS.InsecureSkipVerify,
-				NextProtos:         config.TLS.NextProtos,
-				ECHConfig:          config.TLS.ECHConfig,
-			},
-		}, dd)
-	})
+	register.RegisterProtocol("quic", NewClient)
 }
 
-type Config struct {
-	Host string         `json:"host"`
-	TLS  ytls.TLSConfig `json:"tls,omitzero"`
-}
+type Config = contractnode.Quic
 
 func NewClient(config Config, dd netapi.Proxy) (netapi.Proxy, error) {
 	var host = &net.UDPAddr{IP: net.IPv4zero}

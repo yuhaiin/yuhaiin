@@ -7,11 +7,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
+	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
@@ -41,18 +41,7 @@ var (
 
 // Config validates gateway certificates by default. InsecureSkipVerify is an
 // explicit opt-in that disables certificate-chain and hostname verification.
-type Config struct {
-	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
-	Gateway            string
-	Username           string
-	Password           string
-	Computer           string
-	CACertPEM          string
-	InsecureSkipVerify bool
-	MTU                int
-	UseESP             bool
-	upstream           netapi.Proxy
-}
+type Config = contractnode.GlobalProtect
 
 type session struct {
 	User        string
@@ -133,17 +122,14 @@ func parseGateway(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func newControl(c Config) (*control, error) {
+func newControl(c Config, upstream netapi.Proxy) (*control, error) {
 	gateway, err := parseGateway(c.Gateway)
 	if err != nil {
 		return nil, err
 	}
-	roots, err := x509.SystemCertPool()
-	if err != nil || roots == nil {
-		roots = x509.NewCertPool()
-	}
-	if c.CACertPEM != "" && !roots.AppendCertsFromPEM([]byte(c.CACertPEM)) {
-		return nil, errors.New("globalprotect: invalid CA certificate PEM")
+	roots, err := cert.LoadRootCAs(c.CACertPEM)
+	if err != nil {
+		return nil, fmt.Errorf("globalprotect: %w", err)
 	}
 	tlsConfig := &tls.Config{
 		ServerName:         gateway.Hostname(),
@@ -156,8 +142,8 @@ func newControl(c Config) (*control, error) {
 		if err != nil {
 			return nil, err
 		}
-		if c.upstream != nil && !register.IsZero(c.upstream) {
-			return c.upstream.Conn(ctx, a)
+		if upstream != nil && !register.IsZero(upstream) {
+			return upstream.Conn(ctx, a)
 		}
 		return dialer.DialHappyEyeballsv1(ctx, a)
 	}
@@ -177,7 +163,7 @@ func newControl(c Config) (*control, error) {
 		computer = "yuhaiin"
 	}
 	return &control{
-		upstream: c.upstream, gateway: gateway, tlsConfig: tlsConfig, transport: tr, dial: tcpDial, computer: computer,
+		upstream: upstream, gateway: gateway, tlsConfig: tlsConfig, transport: tr, dial: tcpDial, computer: computer,
 		client: &http.Client{Transport: tr, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},

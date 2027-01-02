@@ -22,18 +22,10 @@ type Shadowsocks struct {
 }
 
 func init() {
-	register.RegisterProtocol("shadowsocks", func(config contractnode.Shadowsocks, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			Method:   config.Method,
-			Password: config.Password,
-		}, p)
-	})
+	register.RegisterProtocol("shadowsocks", NewClient)
 }
 
-type Config struct {
-	Method   string `json:"method"`
-	Password string `json:"password"`
-}
+type Config = contractnode.Shadowsocks
 
 func NewClient(c Config, p netapi.Proxy) (netapi.Proxy, error) {
 	cipher, err := core.PickCipher(strings.ToUpper(c.Method), nil, c.Password)

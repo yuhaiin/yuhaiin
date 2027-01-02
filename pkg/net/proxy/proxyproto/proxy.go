@@ -16,16 +16,14 @@ import (
 )
 
 func init() {
-	register.RegisterProtocol("proxy", func(_ contractnode.Proxy, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{}, p)
-	})
+	register.RegisterProtocol("proxy", NewClient)
 }
 
 type Client struct {
 	netapi.Proxy
 }
 
-type Config struct{}
+type Config = contractnode.Proxy
 
 func NewClient(_ Config, proxy netapi.Proxy) (netapi.Proxy, error) {
 	return &Client{Proxy: proxy}, nil

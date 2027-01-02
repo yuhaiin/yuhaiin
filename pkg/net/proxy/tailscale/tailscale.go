@@ -18,7 +18,6 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -46,9 +45,7 @@ var stateOwners = struct {
 }{paths: make(map[string]*Tailscale)}
 
 func init() {
-	register.RegisterProtocol("tailscale", func(config contractnode.Tailscale, p netapi.Proxy) (netapi.Proxy, error) {
-		return New(Config{TCPSettings: config.TCPSettings, AuthKey: config.AuthKey, Hostname: config.Hostname, ControlURL: config.ControlURL, Debug: config.Debug}, p)
-	})
+	register.RegisterProtocol("tailscale", New)
 }
 
 type Tailscale struct {
@@ -68,13 +65,7 @@ type Tailscale struct {
 	networkSockets map[*dialer.UDPConn]struct{}
 }
 
-type Config struct {
-	TCPSettings *transport.TCPSettings `json:"tcpSettings,omitzero"`
-	AuthKey     string                 `json:"auth_key"`
-	Hostname    string                 `json:"hostname"`
-	ControlURL  string                 `json:"control_url"`
-	Debug       bool                   `json:"debug"`
-}
+type Config = contractnode.Tailscale
 
 func New(c Config, upstream netapi.Proxy) (netapi.Proxy, error) {
 	if err := lightweight.ValidateTCPSettings(c.TCPSettings); err != nil {

@@ -28,20 +28,10 @@ type client struct {
 }
 
 func init() {
-	register.RegisterProtocol("yuubinsya", func(config contractnode.Yuubinsya, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			Password:      config.Password,
-			UDPOverStream: config.UDPOverStream,
-			UDPCoalesce:   config.UDPCoalesce,
-		}, p)
-	})
+	register.RegisterProtocol("yuubinsya", NewClient)
 }
 
-type Config struct {
-	Password      string `json:"password"`
-	UDPOverStream bool   `json:"udp_over_stream"`
-	UDPCoalesce   bool   `json:"udp_coalesce"`
-}
+type Config = contractnode.Yuubinsya
 
 func NewClient(config Config, dialer netapi.Proxy) (netapi.Proxy, error) {
 	hash := Salt([]byte(config.Password))

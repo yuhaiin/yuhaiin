@@ -26,14 +26,10 @@ type Client struct {
 	pool *clientConnectionPool
 }
 
-type Config struct {
-	Concurrency int32 `json:"concurrency"`
-}
+type Config = contractnode.Concurrency
 
 func init() {
-	register.RegisterProtocol("http2", func(config contractnode.Concurrency, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{Concurrency: config.Concurrency}, p)
-	})
+	register.RegisterProtocol("http2", NewClient)
 }
 
 func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {

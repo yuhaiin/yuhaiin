@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/control"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native/tlswrap"
 )
@@ -94,15 +95,12 @@ func (c *Config) Validate() error {
 // gateway identity. An explicit OpenVPN CA permits CN-only server certificates;
 // ServerName enables hostname verification for those certificates as well.
 func (c Config) TLSConfig() (*tls.Config, error) {
-	roots, err := x509.SystemCertPool()
-	if err != nil || roots == nil {
-		roots = x509.NewCertPool()
+	roots, err := cert.OnlyRootCAs(c.CACertPEM)
+	if err != nil {
+		return nil, fmt.Errorf("openvpn: %w", err)
 	}
-	if c.CACertPEM != "" {
-		roots = x509.NewCertPool()
-		if !roots.AppendCertsFromPEM([]byte(c.CACertPEM)) {
-			return nil, errors.New("openvpn: invalid CA PEM")
-		}
+	if roots == nil {
+		roots, _ = cert.LoadRootCAs("")
 	}
 	serverName := c.ServerName
 	if serverName == "" && c.CACertPEM == "" && !c.InsecureSkipVerify {

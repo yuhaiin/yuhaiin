@@ -20,6 +20,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/l2tp/internal/native"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/reconnect"
 )
 
 func TestLinuxL2TPv3(t *testing.T) {
@@ -114,11 +115,10 @@ func exchangeTCPEcho(conn io.ReadWriter, payload []byte) error {
 func logInteropState(t testing.TB, proxy netapi.Proxy, conn net.Conn, problem error) {
 	t.Helper()
 	client, ok := proxy.(*Client)
-	if reconnect, reconnecting := proxy.(*reconnectingClient); reconnecting {
-		reconnect.mu.RLock()
-		client = reconnect.current
-		reconnect.mu.RUnlock()
-		ok = client != nil
+	if p, reconnecting := proxy.(*reconnect.Proxy[*Client]); reconnecting {
+		var err error
+		client, err = p.Session(netapi.WithBackgroundProbe(context.Background()))
+		ok = err == nil
 	}
 	if !ok {
 		return
@@ -243,17 +243,21 @@ func TestOfficialL2TPBadCredentials(t *testing.T) {
 func TestOfficialL2TPReconnect(t *testing.T) {
 	cfg := v2InteropConfig(t)
 	cfg.AutoReconnect = true
-	r, err := newReconnectingClient(cfg, nil)
+	proxy, err := NewOutbound(cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	first := r.current
+	defer proxy.Close()
+	r := proxy.(*reconnect.Proxy[*Client])
+	first, err := r.Session(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	old := first.session.Info().LocalSessionID
 	_ = first.session.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	next, err := r.available(ctx)
+	next, err := r.Session(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

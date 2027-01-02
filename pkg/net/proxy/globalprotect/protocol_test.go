@@ -122,7 +122,7 @@ func TestTLSInsecureSkipVerifyOption(t *testing.T) {
 			name = "skip_verification"
 		}
 		t.Run(name, func(t *testing.T) {
-			c, err := newControl(Config{Gateway: "untrusted.example.invalid", InsecureSkipVerify: skipVerify})
+			c, err := newControl(Config{Gateway: "untrusted.example.invalid", InsecureSkipVerify: skipVerify}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestGatewayAuthAndConfig(t *testing.T) {
-	c, err := newControl(Config{Gateway: "https://vpn.example.com", Computer: "laptop"})
+	c, err := newControl(Config{Gateway: "https://vpn.example.com", Computer: "laptop"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestNodeExtraInfoCopiesGatewayConfig(t *testing.T) {
 }
 
 func TestUnsupportedSAML(t *testing.T) {
-	c, err := newControl(Config{Gateway: "vpn.example.com"})
+	c, err := newControl(Config{Gateway: "vpn.example.com"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestSSLConnectHandshake(t *testing.T) {
 	u, _ := url.Parse(server.URL)
 	roots := x509.NewCertPool()
 	roots.AddCert(server.Certificate())
-	c, err := newControl(Config{Gateway: u.Host})
+	c, err := newControl(Config{Gateway: u.Host}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,14 +333,14 @@ func TestSSLConnectHandshake(t *testing.T) {
 }
 
 func TestInvalidTrustedCA(t *testing.T) {
-	if _, err := newControl(Config{Gateway: "example.com", CACertPEM: "garbage"}); err == nil {
+	if _, err := newControl(Config{Gateway: "example.com", CACertPEM: "garbage"}, nil); err == nil {
 		t.Fatal("accepted invalid CA")
 	}
 	_ = pem.Block{} // keeps PEM test helpers available for certificate follow-up
 }
 
 func TestLoginUnauthorizedIsAuthenticationRejected(t *testing.T) {
-	c, err := newControl(Config{Gateway: "vpn.example.com"})
+	c, err := newControl(Config{Gateway: "vpn.example.com"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 )
 
 // clientHandshake runs the PSK handshake in the client role:
@@ -222,10 +224,7 @@ func (c *Conn) verifyServerCertificate(chain [][]byte) error {
 	}
 	roots := c.cfg.RootCAs
 	if roots == nil {
-		roots, _ = x509.SystemCertPool()
-	}
-	if roots == nil {
-		roots = x509.NewCertPool()
+		roots, _ = cert.LoadRootCAs("")
 	}
 	intermediates := x509.NewCertPool()
 	for i, der := range chain {

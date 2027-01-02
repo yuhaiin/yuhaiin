@@ -24,19 +24,7 @@ type Tls struct {
 }
 
 func init() {
-	register.RegisterProtocol("tls", func(config contractnode.TLS, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(tlsConfigFromContract(config), p)
-	})
-}
-
-func tlsConfigFromContract(config contractnode.TLS) TLSConfig {
-	return TLSConfig{
-		ServerNames:        config.ServerNames,
-		CACert:             config.CACert,
-		InsecureSkipVerify: config.InsecureSkipVerify,
-		NextProtos:         config.NextProtos,
-		ECHConfig:          config.ECHConfig,
-	}
+	register.RegisterProtocol("tls", NewClient)
 }
 
 type clientConfigPools []cliectConfigPool
@@ -130,13 +118,7 @@ func newConfigPool(serverName string, config *tls.Config) cliectConfigPool {
 	return &fixedConfigPool{c}
 }
 
-type TLSConfig struct {
-	ServerNames        []string `json:"servernames,omitzero"`
-	CACert             []byte   `json:"ca_cert,omitzero"`
-	InsecureSkipVerify bool     `json:"insecure_skip_verify,omitzero"`
-	NextProtos         []string `json:"next_protos,omitzero"`
-	ECHConfig          []byte   `json:"ech_config,omitzero"`
-}
+type TLSConfig = contractnode.TLS
 
 func NewClient(c TLSConfig, p netapi.Proxy) (netapi.Proxy, error) {
 	tls := ParseTLSConfig(c)
@@ -280,14 +262,9 @@ func NewTlsAutoServer(c TlsAutoServerConfig, ii netapi.Listener) (netapi.Listene
 }
 
 func ParseTLSConfig(t TLSConfig) *tls.Config {
-	root, err := x509.SystemCertPool()
+	root, err := cert.LoadRootCAs(t.CACert)
 	if err != nil {
-		log.Error("get x509 system cert pool failed, create new cert pool.", "err", err)
-		root = x509.NewCertPool()
-	}
-
-	if len(t.CACert) != 0 && !root.AppendCertsFromPEM(t.CACert) {
-		log.Error("add cert from pem failed.")
+		log.Error("load tls ca_cert failed, only the system roots are trusted", "err", err)
 	}
 
 	var servername string

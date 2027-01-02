@@ -15,7 +15,7 @@ type Server struct {
 }
 
 func NewServer(cfg Config, ii netapi.Listener) (netapi.Listener, error) {
-	crypto := NewHandshaker(true, []byte(cfg.Password), cfg.CryptoMethod)
+	crypto := NewHandshaker(true, []byte(cfg.Password), cryptoMethod(cfg.CryptoMethod))
 
 	return &Server{
 		crypto:   crypto,

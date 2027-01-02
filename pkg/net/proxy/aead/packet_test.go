@@ -77,7 +77,7 @@ func TestPacket(t *testing.T) {
 
 	as, err := NewServer(Config{
 		Password:     "123456",
-		CryptoMethod: CryptoMethodXChacha20Poly1305,
+		CryptoMethod: string(CryptoMethodXChacha20Poly1305),
 	}, s)
 	assert.NoError(t, err)
 
@@ -103,7 +103,7 @@ func TestPacket(t *testing.T) {
 
 	ac, err := NewClient(Config{
 		Password:     "123456",
-		CryptoMethod: CryptoMethodXChacha20Poly1305,
+		CryptoMethod: string(CryptoMethodXChacha20Poly1305),
 	}, fp)
 	assert.NoError(t, err)
 	defer ac.Close()

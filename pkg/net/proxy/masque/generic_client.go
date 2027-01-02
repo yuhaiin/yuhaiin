@@ -2,13 +2,13 @@ package masque
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"strings"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
@@ -18,9 +18,7 @@ import (
 )
 
 func init() {
-	register.RegisterProtocol("masque", func(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(config, p)
-	})
+	register.RegisterProtocol("masque", NewClient)
 }
 
 // NewClient constructs a standard RFC 9484 CONNECT-IP client. WARP's
@@ -69,12 +67,9 @@ func NewClient(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error)
 		NextProtos:         []string{http3.NextProtoH3},
 	}
 	if config.CACertPEM != "" {
-		roots, err := x509.SystemCertPool()
+		roots, err := cert.LoadRootCAs(config.CACertPEM)
 		if err != nil {
-			roots = x509.NewCertPool()
-		}
-		if !roots.AppendCertsFromPEM([]byte(config.CACertPEM)) {
-			return nil, errors.New("masque: invalid CA certificate")
+			return nil, fmt.Errorf("masque: %w", err)
 		}
 		tlsConfig.RootCAs = roots
 	}

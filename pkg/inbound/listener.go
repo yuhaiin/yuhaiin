@@ -349,7 +349,7 @@ func contractTransport(config contract.Transport, lis netapi.Listener) (netapi.L
 		aeadConfig := config.AEAD
 		return aead.NewServer(aead.Config{
 			Password:     aeadConfig.Password,
-			CryptoMethod: aead.CryptoMethod(aeadConfig.CryptoMethod),
+			CryptoMethod: aeadConfig.CryptoMethod,
 		}, lis)
 	case contract.TransportProxy:
 		return proxyproto.NewServer(proxyproto.ServerConfig{}, lis)

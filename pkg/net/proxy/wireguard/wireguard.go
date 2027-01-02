@@ -17,8 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
-
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
@@ -52,52 +50,12 @@ type Wireguard struct {
 }
 
 func init() {
-	register.RegisterProtocol("wireguard", func(config contractnode.Wireguard, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(wireguardConfigFromContract(config), p)
-	})
+	register.RegisterProtocol("wireguard", NewClient)
 }
 
-func wireguardConfigFromContract(config contractnode.Wireguard) Config {
-	return Config{
-		TCPSettings: config.TCPSettings,
-		SecretKey:   config.SecretKey,
-		Endpoint:    config.Endpoint,
-		Peers:       wireguardPeersFromContract(config.Peers),
-		MTU:         config.MTU,
-		Reserved:    config.Reserved,
-	}
-}
+type Config = contractnode.Wireguard
 
-func wireguardPeersFromContract(in []contractnode.WireguardPeer) []PeerConfig {
-	out := make([]PeerConfig, 0, len(in))
-	for _, peer := range in {
-		out = append(out, PeerConfig{
-			PublicKey:    peer.PublicKey,
-			PreSharedKey: peer.PreSharedKey,
-			Endpoint:     peer.Endpoint,
-			KeepAlive:    peer.KeepAlive,
-			AllowedIPs:   peer.AllowedIPs,
-		})
-	}
-	return out
-}
-
-type Config struct {
-	TCPSettings *transport.TCPSettings `json:"tcpSettings,omitzero"`
-	SecretKey   string                 `json:"secretKey"`
-	Endpoint    []string               `json:"endpoint,omitzero"`
-	Peers       []PeerConfig           `json:"peers,omitzero"`
-	MTU         int32                  `json:"mtu,omitzero"`
-	Reserved    []byte                 `json:"reserved,omitzero"`
-}
-
-type PeerConfig struct {
-	PublicKey    string   `json:"publicKey"`
-	PreSharedKey string   `json:"preSharedKey,omitzero"`
-	Endpoint     string   `json:"endpoint"`
-	KeepAlive    int32    `json:"keepAlive,omitzero"`
-	AllowedIPs   []string `json:"allowedIps,omitzero"`
-}
+type PeerConfig = contractnode.WireguardPeer
 
 func NewClient(conf Config, _ netapi.Proxy) (netapi.Proxy, error) {
 	for i, peer := range conf.Peers {

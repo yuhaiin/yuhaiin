@@ -208,12 +208,12 @@ func TestContractCryptoMethod(t *testing.T) {
 		"Chacha20Poly1305-MLKEM768":          CryptoMethodChacha20Poly1305MLKEM768,
 		"XChacha20Poly1305-MLKEM768":         CryptoMethodXChacha20Poly1305MLKEM768,
 	} {
-		if got := contractCryptoMethod(value); got != want {
+		if got := cryptoMethod(value); got != want {
 			t.Errorf("%s = %s, want %s", value, got, want)
 		}
 	}
 	for _, value := range []string{"", "unknown"} {
-		h := NewHandshaker(false, nil, contractCryptoMethod(value))
+		h := NewHandshaker(false, nil, cryptoMethod(value))
 		if h.hybrid || h.aead != Aead(Chacha20poly1305) {
 			t.Errorf("%q no longer resolves to the legacy default", value)
 		}

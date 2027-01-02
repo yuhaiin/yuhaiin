@@ -18,44 +18,12 @@ import (
 
 func init() {
 	register.RegisterProtocol("tls_termination", func(config contractnode.TLSTermination, p netapi.Proxy) (netapi.Proxy, error) {
-		tlsConfig, err := ParseServerTLSConfig(serverConfigFromContract(config.TLS))
+		tlsConfig, err := ParseServerTLSConfig(config.TLS)
 		if err != nil {
 			return nil, err
 		}
 		return NewUnWrapTls(tlsConfig, p)
 	})
-}
-
-func serverConfigFromContract(config contractnode.ServerTLS) ServerConfig {
-	out := ServerConfig{
-		Certificates:          certificatesFromContract(config.Certificates),
-		NextProtos:            config.NextProtos,
-		ServerNameCertificate: make(map[string]CertificateConfig, len(config.ServerNameCertificate)),
-	}
-	for name, cert := range config.ServerNameCertificate {
-		out.ServerNameCertificate[name] = certificateFromContract(cert)
-	}
-	if len(out.ServerNameCertificate) == 0 {
-		out.ServerNameCertificate = nil
-	}
-	return out
-}
-
-func certificatesFromContract(in []contractnode.Certificate) []CertificateConfig {
-	out := make([]CertificateConfig, 0, len(in))
-	for _, cert := range in {
-		out = append(out, certificateFromContract(cert))
-	}
-	return out
-}
-
-func certificateFromContract(config contractnode.Certificate) CertificateConfig {
-	return CertificateConfig{
-		Cert:         config.Cert,
-		Key:          config.Key,
-		CertFilePath: config.CertFilePath,
-		KeyFilePath:  config.KeyFilePath,
-	}
 }
 
 type unWrapTls struct {
@@ -70,22 +38,11 @@ func NewUnWrapTls(config *ctls.Config, p netapi.Proxy) (netapi.Proxy, error) {
 	}, nil
 }
 
-type TerminationConfig struct {
-	TLS ServerConfig `json:"tls"`
-}
+type TerminationConfig = contractnode.TLSTermination
 
-type ServerConfig struct {
-	Certificates          []CertificateConfig          `json:"certificates,omitzero"`
-	NextProtos            []string                     `json:"next_protos,omitzero"`
-	ServerNameCertificate map[string]CertificateConfig `json:"serverNameCertificate,omitzero"`
-}
+type ServerConfig = contractnode.ServerTLS
 
-type CertificateConfig struct {
-	Cert         []byte `json:"cert,omitzero"`
-	Key          []byte `json:"key,omitzero"`
-	CertFilePath string `json:"cert_file_path,omitzero"`
-	KeyFilePath  string `json:"key_file_path,omitzero"`
-}
+type CertificateConfig = contractnode.Certificate
 
 func ParseServerTLSConfig(config ServerConfig) (*ctls.Config, error) {
 	certificates := parseCertificates(config.Certificates)

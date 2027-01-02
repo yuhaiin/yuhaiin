@@ -18,20 +18,10 @@ type Vmess struct {
 }
 
 func init() {
-	register.RegisterProtocol("vmess", func(config contractnode.Vmess, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			UUID:     config.UUID,
-			AlterID:  config.AlterID,
-			Security: config.Security,
-		}, p)
-	})
+	register.RegisterProtocol("vmess", NewClient)
 }
 
-type Config struct {
-	UUID     string `json:"id"`
-	AlterID  string `json:"aid"`
-	Security string `json:"security"`
-}
+type Config = contractnode.Vmess
 
 func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {
 	alterID, err := strconv.Atoi(config.AlterID)

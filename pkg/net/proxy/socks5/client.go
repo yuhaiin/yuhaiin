@@ -48,22 +48,10 @@ type Client struct {
 	overridePort uint16
 }
 
-type Config struct {
-	User         string `json:"user"`
-	Password     string `json:"password"`
-	Hostname     string `json:"hostname"`
-	OverridePort int32  `json:"override_port"`
-}
+type Config = contractnode.Socks5
 
 func init() {
-	register.RegisterProtocol("socks5", func(config contractnode.Socks5, dialer netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			User:         config.User,
-			Password:     config.Password,
-			Hostname:     config.Hostname,
-			OverridePort: config.OverridePort,
-		}, dialer)
-	})
+	register.RegisterProtocol("socks5", NewClient)
 }
 
 // New returns a new Socks5 client

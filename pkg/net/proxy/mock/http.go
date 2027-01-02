@@ -20,9 +20,7 @@ import (
 )
 
 func init() {
-	register.RegisterProtocol("http_mock", func(_ contractnode.HTTPMock, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{}, p)
-	})
+	register.RegisterProtocol("http_mock", NewClient)
 }
 
 var mockData = "GET / HTTP/1.1\r\nHost: www.speedtest.cn\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\nConnection: keep-alive\r\n\r\n"
@@ -31,7 +29,7 @@ type client struct {
 	netapi.Proxy
 }
 
-type Config struct{}
+type Config = contractnode.HTTPMock
 
 func NewClient(_ Config, p netapi.Proxy) (netapi.Proxy, error) {
 	return &client{Proxy: p}, nil

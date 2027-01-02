@@ -2,14 +2,15 @@ package l2tp
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/binary"
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/ethernet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/tailscale/wireguard-go/tun"
 )
@@ -20,7 +21,7 @@ type ethernetNetwork struct {
 	*lightweight.NetTun
 	ctx       context.Context
 	cancel    context.CancelFunc
-	mac       [6]byte
+	mac       ethernet.MAC
 	routes    []ethernetRoute
 	frames    chan []byte
 	mu        sync.Mutex
@@ -34,7 +35,7 @@ type ethernetRoute struct {
 	router netip.Addr
 }
 type ethernetNeighbor struct {
-	mac      [6]byte
+	mac      ethernet.MAC
 	expires  time.Time
 	next     time.Time
 	attempts int
@@ -45,8 +46,7 @@ const neighborLimit = 256
 
 func newEthernetNetwork(cfg Config) (*ethernetNetwork, error) {
 	n := &ethernetNetwork{frames: make(chan []byte, 256), neighbors: make(map[netip.Addr]*ethernetNeighbor)}
-	_, _ = rand.Read(n.mac[:])
-	n.mac[0] = (n.mac[0] | 2) &^ 1
+	n.mac = ethernet.RandomMAC()
 	var prefixes []netip.Prefix
 	for _, pair := range []struct{ address, router string }{{cfg.Address, cfg.Router}, {cfg.IPv6Address, cfg.IPv6Router}} {
 		if pair.address == "" {
@@ -66,8 +66,7 @@ func newEthernetNetwork(cfg Config) (*ethernetNetwork, error) {
 		prefixes = append(prefixes, prefix)
 		n.routes = append(n.routes, ethernetRoute{prefix, router})
 		if prefix.Addr().Is6() {
-			a := [16]byte{0xfe, 0x80, 0, 0, 0, 0, 0, 0, n.mac[0] ^ 2, n.mac[1], n.mac[2], 0xff, 0xfe, n.mac[3], n.mac[4], n.mac[5]}
-			local := netip.PrefixFrom(netip.AddrFrom16(a), 64)
+			local := netip.PrefixFrom(n.mac.LinkLocal(), 64)
 			prefixes = append(prefixes, local)
 			n.routes = append(n.routes, ethernetRoute{prefix: local})
 		}
@@ -110,18 +109,18 @@ func (n *ethernetNetwork) Write(buffers [][]byte, offset int) (int, error) {
 			return i, net.ErrClosed
 		}
 		f := b[offset:]
-		if len(f) < 14 || f[0]&1 == 0 && [6]byte(f[:6]) != n.mac {
+		if len(f) < 14 || f[0]&1 == 0 && ethernet.MAC(f[:6]) != n.mac {
 			continue
 		}
 		switch binary.BigEndian.Uint16(f[12:14]) {
-		case 0x0806:
+		case ethernet.TypeARP:
 			n.handleARP(f)
-		case 0x86dd:
+		case ethernet.TypeIPv6:
 			if n.handleNDP(f) {
 				continue
 			}
 			fallthrough
-		case 0x0800:
+		case ethernet.TypeIPv4:
 			if _, err := n.NetTun.Write([][]byte{f[14:]}, 0); err != nil {
 				return i, err
 			}
@@ -148,15 +147,11 @@ func (n *ethernetNetwork) Close() error {
 	})
 	return nil
 }
-func (n *ethernetNetwork) queueFrame(dst [6]byte, proto uint16, packet []byte) {
+func (n *ethernetNetwork) queueFrame(dst ethernet.MAC, proto uint16, packet []byte) {
 	if n.ctx.Err() != nil {
 		return
 	}
-	frame := make([]byte, 14+len(packet))
-	copy(frame[:6], dst[:])
-	copy(frame[6:12], n.mac[:])
-	binary.BigEndian.PutUint16(frame[12:14], proto)
-	copy(frame[14:], packet)
+	frame := ethernet.Frame(dst, n.mac, proto, packet)
 	// The protocol has one frame reader. Bounded overflow acts as link loss and
 	// must never hold the IP receiver while it processes a neighbor response.
 	select {
@@ -184,15 +179,7 @@ func (n *ethernetNetwork) transmit() {
 			continue
 		}
 		if dst.IsMulticast() {
-			var mac [6]byte
-			if dst.Is4() {
-				a := dst.As4()
-				mac = [6]byte{1, 0, 0x5e, a[1] & 127, a[2], a[3]}
-			} else {
-				a := dst.As16()
-				mac = [6]byte{0x33, 0x33, a[12], a[13], a[14], a[15]}
-			}
-			n.sendIP(mac, packet)
+			n.sendIP(ethernet.MulticastMAC(dst), packet)
 			continue
 		}
 		next := dst
@@ -216,7 +203,7 @@ func (n *ethernetNetwork) transmit() {
 		n.mu.Lock()
 		now := time.Now()
 		entry := n.neighbors[next]
-		if entry != nil && entry.mac != ([6]byte{}) && now.Before(entry.expires) {
+		if entry != nil && entry.mac != (ethernet.MAC{}) && now.Before(entry.expires) {
 			mac := entry.mac
 			n.mu.Unlock()
 			n.sendIP(mac, packet)
@@ -242,10 +229,10 @@ func (n *ethernetNetwork) transmit() {
 		n.mu.Unlock()
 	}
 }
-func (n *ethernetNetwork) sendIP(mac [6]byte, packet []byte) {
-	proto := uint16(0x0800)
+func (n *ethernetNetwork) sendIP(mac ethernet.MAC, packet []byte) {
+	proto := uint16(ethernet.TypeIPv4)
 	if packet[0]>>4 == 6 {
-		proto = 0x86dd
+		proto = ethernet.TypeIPv6
 	}
 	n.queueFrame(mac, proto, packet)
 }
@@ -281,8 +268,8 @@ func (n *ethernetNetwork) retryNeighbors() {
 		}
 	}
 }
-func (n *ethernetNetwork) learn(ip netip.Addr, mac [6]byte) {
-	if !ip.IsValid() || ip.IsUnspecified() || ip.IsMulticast() || mac == ([6]byte{}) || mac[0]&1 != 0 {
+func (n *ethernetNetwork) learn(ip netip.Addr, mac ethernet.MAC) {
+	if !ip.IsValid() || ip.IsUnspecified() || ip.IsMulticast() || !mac.IsUnicast() {
 		return
 	}
 	n.mu.Lock()
@@ -304,12 +291,7 @@ func (n *ethernetNetwork) learn(ip netip.Addr, mac [6]byte) {
 	}
 }
 func (n *ethernetNetwork) local(ip netip.Addr) bool {
-	for _, r := range n.routes {
-		if r.prefix.Addr() == ip {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(n.routes, func(r ethernetRoute) bool { return r.prefix.Addr() == ip })
 }
 func (n *ethernetNetwork) source(target netip.Addr) netip.Addr {
 	var source netip.Addr
