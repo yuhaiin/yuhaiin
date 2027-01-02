@@ -131,11 +131,10 @@ func BenchmarkHostMatcherSearch(b *testing.B) {
 				queries = append(queries, query)
 			}
 			lists := &Lists{hostTrie: matcher}
-			ctx := b.Context()
 			b.ReportAllocs()
 			for i := 0; b.Loop(); i++ {
 				// A stride keeps consecutive lookups apart in the index.
-				if got := lists.SearchHost(ctx, queries[i*7919%count]); len(got) != 1 {
+				if got := lists.SearchHost(queries[i*7919%count]); len(got) != 1 {
 					b.Fatalf("Search = %v", got)
 				}
 			}

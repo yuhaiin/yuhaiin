@@ -26,6 +26,9 @@ type Buffer struct {
 	buf  []byte
 	rOff int
 
+	// unpooled marks buf as owned by the caller, so it is never returned to Pool.
+	unpooled bool
+
 	// Preallocated slice for samll reads/writes.
 	// This is *really* important for performance and only costs 8 words.
 	bootstrap [64]byte
@@ -43,11 +46,12 @@ func NewBuffer(buf []byte) *Buffer {
 	return b
 }
 
-// NewBuffer constructs a new buffer initialized to `buf`.
+// NewBUfferNoCopy constructs a new buffer that uses `buf` itself. The caller
+// keeps ownership: the buffer never returns it to the pool.
 func NewBUfferNoCopy(buf []byte) *Buffer {
 	b := new(Buffer)
 	if len(buf) > 0 {
-		b.buf = buf
+		b.buf, b.unpooled = buf, true
 	}
 	return b
 }
@@ -111,10 +115,10 @@ func (b *Buffer) getPool() Pool {
 }
 
 func (b *Buffer) returnBuf() {
-	if cap(b.buf) > len(b.bootstrap) {
+	if cap(b.buf) > len(b.bootstrap) && !b.unpooled {
 		b.getPool().PutBytes(b.buf)
 	}
-	b.buf = nil
+	b.buf, b.unpooled = nil, false
 }
 
 func (b *Buffer) getBuf(n int) []byte {

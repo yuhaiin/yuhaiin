@@ -20,14 +20,12 @@ func (l *lruEntry[K, V]) Expired() bool {
 // LRU Least Recently Used
 // it is not thread safe
 type lru[K comparable, V any] struct {
-	list *list.List[*lruEntry[K, V]]
+	list *list.List[lruEntry[K, V]]
 
-	lastPopEntry  *lruEntry[K, V]
-	onRemove      func(K, V)
-	onValueUpdate func(old, new V)
-	mapping       map[K]*list.Element[*lruEntry[K, V]]
-	capacity      int
-	timeout       time.Duration
+	onRemove func(K, V)
+	mapping  map[K]*list.Element[lruEntry[K, V]]
+	capacity int
+	timeout  time.Duration
 }
 
 type Option[K comparable, V any] func(*lru[K, V])
@@ -53,8 +51,8 @@ func WithCapacity[K comparable, V any](capacity int) func(*lru[K, V]) {
 // New create new lru cache
 func newLru[K comparable, V any](options ...Option[K, V]) *lru[K, V] {
 	l := &lru[K, V]{
-		list:    list.New[*lruEntry[K, V]](),
-		mapping: make(map[K]*list.Element[*lruEntry[K, V]]),
+		list:    list.New[lruEntry[K, V]](),
+		mapping: make(map[K]*list.Element[lruEntry[K, V]]),
 	}
 
 	for _, o := range options {
@@ -64,32 +62,25 @@ func newLru[K comparable, V any](options ...Option[K, V]) *lru[K, V] {
 	return l
 }
 
-type AddOption[K, V any] func(*lruEntry[K, V])
-
-func WithTimeout[K, V any](t time.Duration) AddOption[K, V] {
-	return func(le *lruEntry[K, V]) {
-		le.expire = system.CheapNowNano() + t.Nanoseconds()
+// Add stores value with the default timeout of the cache.
+func (l *lru[K, V]) Add(key K, value V) {
+	var expire int64
+	if l.timeout != 0 {
+		expire = system.CheapNowNano() + l.timeout.Nanoseconds()
 	}
+	l.add(key, value, expire)
 }
 
-func (l *lru[K, V]) Add(key K, value V, opts ...AddOption[K, V]) {
-	entry := &lruEntry[K, V]{
-		key:  key,
-		data: value,
-	}
+// AddWithTimeout stores value with its own timeout instead of the default one.
+func (l *lru[K, V]) AddWithTimeout(key K, value V, timeout time.Duration) {
+	l.add(key, value, system.CheapNowNano()+timeout.Nanoseconds())
+}
 
-	for _, z := range opts {
-		z(entry)
-	}
-
-	if l.timeout != 0 && entry.expire == 0 {
-		entry.expire = system.CheapNowNano() + l.timeout.Nanoseconds()
-	}
+// add stores value. An expire of zero keeps it until it is evicted.
+func (l *lru[K, V]) add(key K, value V, expire int64) {
+	entry := lruEntry[K, V]{key: key, data: value, expire: expire}
 
 	if elem, ok := l.mapping[key]; ok {
-		if l.onValueUpdate != nil {
-			l.onValueUpdate(elem.Value.data, value)
-		}
 		elem.Value = entry
 		l.list.MoveToFront(elem)
 		return
@@ -98,14 +89,11 @@ func (l *lru[K, V]) Add(key K, value V, opts ...AddOption[K, V]) {
 	l.mapping[key] = l.list.PushFront(entry)
 
 	if l.capacity != 0 && l.list.Len() > l.capacity {
-		elem := l.list.Back()
-		l.removeElement(elem)
+		l.removeElement(l.list.Back())
 	}
-
 }
 
-func (l *lru[K, V]) removeElement(elem *list.Element[*lruEntry[K, V]]) {
-	l.lastPopEntry = elem.Value
+func (l *lru[K, V]) removeElement(elem *list.Element[lruEntry[K, V]]) {
 	l.list.Remove(elem)
 	delete(l.mapping, elem.Value.key)
 	if l.onRemove != nil {

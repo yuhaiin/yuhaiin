@@ -399,8 +399,7 @@ func (c *client) query(ctx context.Context, req netapi.DNSQuestion) (*dns.Msg, e
 
 	if ttl > 1 {
 		msg.Question = nil
-		c.rawStore.Add(CacheKeyFromQuestion(req), msg,
-			lru.WithTimeout[string, *dns.Msg](time.Duration(ttl)*time.Second))
+		c.rawStore.AddWithTimeout(CacheKeyFromQuestion(req), msg, time.Duration(ttl)*time.Second)
 	}
 
 	return msg, nil
@@ -495,7 +494,7 @@ func (c *client) iphintToCache(name string, ttl uint32, vv svcb.Pair) {
 		Qclass: dns.ClassINET,
 	}
 	// A hint must not replace a live answer of the A/AAAA query itself.
-	c.rawStore.LoadOrAdd(CacheKeyFromQuestion(req), func() *dns.Msg {
+	c.rawStore.LoadOrAddWithTimeout(CacheKeyFromQuestion(req), func() *dns.Msg {
 		return &dns.Msg{
 			ID:                 0,
 			Response:           true,
@@ -509,7 +508,7 @@ func (c *client) iphintToCache(name string, ttl uint32, vv svcb.Pair) {
 			Answer:             answers,
 		}
 	},
-		lru.WithTimeout[string, *dns.Msg](time.Duration(ttl)*time.Second),
+		time.Duration(ttl)*time.Second,
 	)
 }
 
@@ -719,11 +718,16 @@ func (c *client) DNSCacheEntries() []netapi.DNSCacheEntry {
 				Qtype:  uint16(qtype),
 				Qclass: dns.ClassINET,
 			},
-			Message:   cloneDNSMessage(msg),
+			Message:   msg,
 			ExpiresIn: expiresIn,
 		})
 		return true
 	})
+	// Cached messages are immutable. Copy them for the caller without blocking
+	// queries on the cache.
+	for i := range entries {
+		entries[i].Message = cloneDNSMessage(entries[i].Message)
+	}
 	return entries
 }
 

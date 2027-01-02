@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
-	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
@@ -33,6 +32,13 @@ type authenticatedSourceKey struct {
 	scope                   netapi.ProcessDumper
 	source                  uint64
 }
+
+// sourceKey selects a source and the map that holds it.
+type sourceKey struct {
+	authenticatedSourceKey
+	authenticated bool
+}
+
 type Table struct {
 	access               netapi.TrafficAccess
 	authenticatedSources syncmap.SyncMap[authenticatedSourceKey, *SourceControl]
@@ -48,6 +54,8 @@ type Table struct {
 	stop           chan struct{}
 	done           chan struct{}
 	closeOnce      sync.Once
+	// retiring waits for controls that the cleaner removed.
+	retiring sync.WaitGroup
 }
 
 var ErrNATSessionLimit = errors.New("udp nat: session limit")
@@ -125,14 +133,12 @@ func (t *Table) runCleaner(interval func() time.Duration) {
 			idleTimeout := interval()
 			for k, v := range t.sourceControl.Range {
 				if v.retireIdle(idleTimeout) && t.sourceControl.CompareAndDelete(k, v) {
-					if err := v.Close(); err != nil {
-						log.Error("close source control failed", "err", err)
-					}
+					t.retire(v)
 				}
 			}
 			for k, v := range t.authenticatedSources.Range {
 				if (!v.identityValid() || v.retireIdle(idleTimeout)) && t.authenticatedSources.CompareAndDelete(k, v) {
-					_ = v.Close()
+					t.retire(v)
 				}
 			}
 			for range t.authenticatedSources.RangeValues {
@@ -155,46 +161,24 @@ func (u *Table) Write(ctx context.Context, pkt *netapi.Packet) error {
 		return fmt.Errorf("udp nat table: %w", net.ErrClosed)
 	}
 
-	key := pkt.MigrateID
-
-	if key == 0 {
-		srcAddr, err := netapi.ParseSysAddr(pkt.Src())
-		if err != nil {
-			return fmt.Errorf("parse src addr failed: %w", err)
-		}
-
-		key = srcAddr.Comparable()
-	}
-
 	if !pkt.Identity.Valid() {
 		return context.Canceled
 	}
-	load := func(create func() (*SourceControl, error)) (*SourceControl, bool, error) {
-		return u.sourceControl.LoadOrCreate(key, create)
-	}
-	remove := func(source *SourceControl) { u.sourceControl.CompareAndDelete(key, source) }
-	if identity := pkt.Identity; identity != nil || u.access != nil || pkt.ProcessScope != nil {
-		credential := ""
-		if identity != nil {
-			credential = identity.CredentialID
-		}
-		scoped := authenticatedSourceKey{credential, pkt.InboundID(), pkt.ProcessScope, key}
-		load = func(create func() (*SourceControl, error)) (*SourceControl, bool, error) {
-			return u.authenticatedSources.LoadOrCreate(scoped, create)
-		}
-		remove = func(source *SourceControl) { u.authenticatedSources.CompareAndDelete(scoped, source) }
+	key, err := u.sourceKey(pkt)
+	if err != nil {
+		return err
 	}
 	for {
 		if !pkt.Identity.Valid() {
 			return context.Canceled
 		}
-		r, err := u.admit(ctx, pkt, load)
+		r, err := u.admit(ctx, pkt, key)
 		if err != nil || r == nil {
 			return err
 		}
 		// Cleanup can retire a control between lookup and admission. Retry the
 		// same source mapping; never add the destination to the full-cone key.
-		remove(r)
+		u.removeSource(key, r)
 		// Join the retired owner before reserving its replacement. Its worker
 		// returns the session lease even when the cleaner loses map deletion.
 		// This can wait for network I/O, so it must not hold u.mu.
@@ -202,40 +186,56 @@ func (u *Table) Write(ctx context.Context, pkt *netapi.Packet) error {
 	}
 }
 
-type loadSource func(create func() (*SourceControl, error)) (*SourceControl, bool, error)
+// retire stops a removed control without waiting for its network I/O, which
+// would delay the cleanup of all others.
+func (u *Table) retire(source *SourceControl) {
+	source.close()
+	u.retiring.Go(func() { _ = source.Close() })
+}
 
-// admit queues pkt on its source while excluding Close. A non-nil source has
-// already retired: the caller removes it and retries.
-func (u *Table) admit(ctx context.Context, pkt *netapi.Packet, load loadSource) (*SourceControl, error) {
-	u.mu.RLock()
-	defer u.mu.RUnlock()
-	if u.closed.Load() {
-		return nil, fmt.Errorf("udp nat table: %w", net.ErrClosed)
+func (u *Table) sourceKey(pkt *netapi.Packet) (sourceKey, error) {
+	source := pkt.MigrateID
+	if source == 0 {
+		var err error
+		if source, err = netapi.SysAddrComparable(pkt.Src()); err != nil {
+			return sourceKey{}, fmt.Errorf("parse src addr failed: %w", err)
+		}
 	}
-	r, loaded, err := load(func() (*SourceControl, error) {
-		var resources *trafficcontrol.ResourceSession
-		if identity := pkt.Identity; identity != nil {
-			var ok bool
-			resources, ok = trafficcontrol.AcquireIdentityResources(u.trafficControl, identity.UserID, identity.CredentialID, true)
-			if !ok {
-				return nil, ErrNATSessionLimit
-			}
-		}
-		lease, ok := u.budget.AcquireSession()
-		if !ok {
-			resources.Release()
-			return nil, ErrNATSessionLimit
-		}
-		lease = trafficcontrol.BindSessionResources(lease, resources)
-		source, err := newSourceChanWithAccess(u.sniffer, u.dialer, lease, u.budget, u.trafficControl, u.access, netapi.TrafficSubject{Identity: pkt.Identity, InboundID: pkt.InboundID(), External: true})
-		if err != nil {
-			return nil, err
-		}
-		if pkt.Identity != nil {
-			source.bindIdentity(pkt.Identity)
-		}
-		return source, nil
-	})
+	if pkt.Identity == nil && u.access == nil && pkt.ProcessScope == nil {
+		return sourceKey{authenticatedSourceKey{source: source}, false}, nil
+	}
+	credential := ""
+	if pkt.Identity != nil {
+		credential = pkt.Identity.CredentialID
+	}
+	return sourceKey{authenticatedSourceKey{credential, pkt.InboundID(), pkt.ProcessScope, source}, true}, nil
+}
+
+func (u *Table) removeSource(key sourceKey, source *SourceControl) {
+	if key.authenticated {
+		u.authenticatedSources.CompareAndDelete(key.authenticatedSourceKey, source)
+	} else {
+		u.sourceControl.CompareAndDelete(key.source, source)
+	}
+}
+
+func (u *Table) loadSource(key sourceKey) (*SourceControl, bool) {
+	if key.authenticated {
+		return u.authenticatedSources.Load(key.authenticatedSourceKey)
+	}
+	return u.sourceControl.Load(key.source)
+}
+
+func (u *Table) loadOrCreateSource(key sourceKey, pkt *netapi.Packet) (*SourceControl, error) {
+	create := func() (*SourceControl, error) { return u.newSource(pkt) }
+	var r *SourceControl
+	var loaded bool
+	var err error
+	if key.authenticated {
+		r, loaded, err = u.authenticatedSources.LoadOrCreate(key.authenticatedSourceKey, create)
+	} else {
+		r, loaded, err = u.sourceControl.LoadOrCreate(key.source, create)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,50 @@ func (u *Table) admit(ctx context.Context, pkt *netapi.Packet, load loadSource) 
 		default:
 		}
 	}
-	err = r.WritePacket(ctx, pkt)
+	return r, nil
+}
+
+func (u *Table) newSource(pkt *netapi.Packet) (*SourceControl, error) {
+	var resources *trafficcontrol.ResourceSession
+	if identity := pkt.Identity; identity != nil {
+		var ok bool
+		resources, ok = trafficcontrol.AcquireIdentityResources(u.trafficControl, identity.UserID, identity.CredentialID, true)
+		if !ok {
+			return nil, ErrNATSessionLimit
+		}
+	}
+	lease, ok := u.budget.AcquireSession()
+	if !ok {
+		resources.Release()
+		return nil, ErrNATSessionLimit
+	}
+	lease = trafficcontrol.BindSessionResources(lease, resources)
+	source, err := newSourceChanWithAccess(u.sniffer, u.dialer, lease, u.budget, u.trafficControl, u.access, netapi.TrafficSubject{Identity: pkt.Identity, InboundID: pkt.InboundID(), External: true})
+	if err != nil {
+		return nil, err
+	}
+	if pkt.Identity != nil {
+		source.bindIdentity(pkt.Identity)
+	}
+	return source, nil
+}
+
+// admit queues pkt on its source while excluding Close. A non-nil source has
+// already retired: the caller removes it and retries.
+func (u *Table) admit(ctx context.Context, pkt *netapi.Packet, key sourceKey) (*SourceControl, error) {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	if u.closed.Load() {
+		return nil, fmt.Errorf("udp nat table: %w", net.ErrClosed)
+	}
+	r, ok := u.loadSource(key)
+	if !ok {
+		var err error
+		if r, err = u.loadOrCreateSource(key, pkt); err != nil {
+			return nil, err
+		}
+	}
+	err := r.WritePacket(ctx, pkt)
 	if !errors.Is(err, context.Canceled) || ctx.Err() != nil {
 		return nil, err
 	}
@@ -276,6 +319,7 @@ func (u *Table) Close() error {
 			_ = v.Close()
 		}
 		<-u.done
+		u.retiring.Wait()
 	})
 	return nil
 }

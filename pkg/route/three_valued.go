@@ -44,13 +44,39 @@ func (m incompleteListMatcher) Match(ctx context.Context, addr netapi.Address) b
 type threeValuedMatcher struct{ matcher Matcher }
 
 func (m threeValuedMatcher) Match(ctx context.Context, addr netapi.Address) bool {
-	return evaluateMatch(m.matcher, ctx, addr) == matchTrue
+	return new(evaluation).evaluate(ctx, m.matcher, addr) == matchTrue
 }
 
-// evaluateMatch short-circuits only after a definitive answer. If one branch
+// evaluation is one evaluation of a rule.
+type evaluation struct {
+	// unresolved is set while the addresses of a domain are not looked up. Its
+	// lists with IP rules are unknown instead of false.
+	unresolved *hostMatcher
+	// needIPs reports that such a list was reached.
+	needIPs bool
+}
+
+// listMiss returns the value of a list that matches neither by name nor by a
+// known address.
+func (e *evaluation) listMiss(id string) matchValue {
+	if e.unresolved != nil && e.unresolved.HasIPRules(id) {
+		e.needIPs = true
+		return matchUnknown
+	}
+	return matchFalse
+}
+
+// evaluate short-circuits only after a definitive answer. If one branch
 // is unknown, a later true OR branch or false AND branch can still decide.
-func evaluateMatch(m Matcher, ctx context.Context, addr netapi.Address) matchValue {
+func (e *evaluation) evaluate(ctx context.Context, m Matcher, addr netapi.Address) matchValue {
 	switch matcher := m.(type) {
+	case threeValuedMatcher:
+		return e.evaluate(ctx, matcher.matcher, addr)
+	case List:
+		if matcher.Match(ctx, addr) {
+			return matchTrue
+		}
+		return e.listMiss(string(matcher))
 	case unavailableListMatcher:
 		matcher.Match(ctx, addr)
 		return matchUnknown
@@ -58,11 +84,12 @@ func evaluateMatch(m Matcher, ctx context.Context, addr netapi.Address) matchVal
 		if matcher.Match(ctx, addr) {
 			return matchTrue
 		}
+		e.listMiss(string(matcher))
 		return matchUnknown
 	case *And:
 		unknown := false
 		for _, child := range matcher.matchers {
-			switch evaluateMatch(child, ctx, addr) {
+			switch e.evaluate(ctx, child, addr) {
 			case matchFalse:
 				return matchFalse
 			case matchUnknown:
@@ -76,7 +103,7 @@ func evaluateMatch(m Matcher, ctx context.Context, addr netapi.Address) matchVal
 	case *Or:
 		unknown := false
 		for _, child := range matcher.matchers {
-			switch evaluateMatch(child, ctx, addr) {
+			switch e.evaluate(ctx, child, addr) {
 			case matchTrue:
 				return matchTrue
 			case matchUnknown:
@@ -88,7 +115,7 @@ func evaluateMatch(m Matcher, ctx context.Context, addr netapi.Address) matchVal
 		}
 		return matchFalse
 	case notMatcher:
-		switch evaluateMatch(matcher.child, ctx, addr) {
+		switch e.evaluate(ctx, matcher.child, addr) {
 		case matchTrue:
 			return matchFalse
 		case matchFalse:

@@ -27,43 +27,25 @@ func (c *Cidr[T]) RemoveCIDR(ipNet netip.Prefix) {
 		return
 	}
 	ipNet = NormalizePrefix(ipNet)
-	addr := ipNet.Addr()
-	if addr.Is4() {
-		c.remove(c.v4CidrTrie, addr.AsSlice(), ipNet.Bits())
-	} else {
-		c.remove(c.v6CidrTrie, addr.AsSlice(), ipNet.Bits())
-	}
+	c.remove(ipNet.Addr(), ipNet.Bits())
 }
+
 func (c *Cidr[T]) RemoveIP(ipNet netip.Addr, maskSize int) {
 	if !ipNet.IsValid() || maskSize < 0 || maskSize > ipNet.BitLen() {
 		return
 	}
-	ipNet, maskSize = normalizeAddrMask(ipNet, maskSize)
-	if ipNet.Is4() {
-		c.remove(c.v4CidrTrie, ipNet.AsSlice(), maskSize)
-	} else {
-		c.remove(c.v6CidrTrie, ipNet.AsSlice(), maskSize)
-	}
+	c.remove(normalizeAddrMask(ipNet, maskSize))
 }
 
-func (c *Cidr[T]) remove(trie *Trie[T], ip []byte, maskSize int) {
-	r := trie
-	bitCount := 0
-	for i := range ip {
-		for b := byte(128); b != 0 && bitCount < maskSize; b >>= 1 {
-			if r == nil {
-				return
-			}
-			if ip[i]&b != 0 {
-				r = r.right
-			} else {
-				r = r.left
-			}
-			bitCount++
-		}
-	}
-	if r != nil {
-		r.marks = nil
+// remove drops the prefix with all of its marks.
+func (c *Cidr[T]) remove(addr netip.Addr, maskSize int) {
+	drop := func([]T) []T { return nil }
+	if addr.Is4() {
+		ip := addr.As4()
+		c.v4CidrTrie.update(ip[:], maskSize, drop)
+	} else {
+		ip := addr.As16()
+		c.v6CidrTrie.update(ip[:], maskSize, drop)
 	}
 }
 
@@ -72,11 +54,7 @@ func (c *Cidr[T]) InsertCIDR(ipNet netip.Prefix, mark T) {
 		return
 	}
 	ipNet = NormalizePrefix(ipNet)
-	if ipNet.Addr().Is4() {
-		c.v4CidrTrie.Insert(ipNet.Addr().AsSlice(), ipNet.Bits(), mark)
-	} else {
-		c.v6CidrTrie.Insert(ipNet.Addr().AsSlice(), ipNet.Bits(), mark)
-	}
+	c.insert(ipNet.Addr(), ipNet.Bits(), mark)
 }
 
 func (c *Cidr[T]) InsertIP(ip netip.Addr, maskSize int, mark T) {
@@ -84,10 +62,16 @@ func (c *Cidr[T]) InsertIP(ip netip.Addr, maskSize int, mark T) {
 		return
 	}
 	ip, maskSize = normalizeAddrMask(ip, maskSize)
-	if ip.Is4() {
-		c.v4CidrTrie.Insert(ip.AsSlice(), maskSize, mark)
+	c.insert(ip, maskSize, mark)
+}
+
+func (c *Cidr[T]) insert(addr netip.Addr, maskSize int, mark T) {
+	if addr.Is4() {
+		ip := addr.As4()
+		c.v4CidrTrie.Insert(ip[:], maskSize, mark)
 	} else {
-		c.v6CidrTrie.Insert(ip.AsSlice(), maskSize, mark)
+		ip := addr.As16()
+		c.v6CidrTrie.Insert(ip[:], maskSize, mark)
 	}
 }
 

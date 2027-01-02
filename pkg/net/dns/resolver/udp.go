@@ -113,6 +113,7 @@ func (r *udpresp) setMsg(msg *dns.Msg) {
 type udpPacket struct {
 	ctx      context.Context
 	question []byte
+	addr     *net.UDPAddr
 	response *udpresp
 }
 
@@ -238,10 +239,6 @@ func (u *udp) loopWrite() {
 			return fmt.Errorf("init packetConn failed: %w", err)
 		}
 
-		uaddr, err := u.udpAddr()
-		if err != nil {
-			return fmt.Errorf("resolve udp addr failed: %w", err)
-		}
 		if err := pk.add(p.response); err != nil {
 			if errors.Is(err, errQueryDone) {
 				return nil
@@ -253,7 +250,7 @@ func (u *udp) loopWrite() {
 		if err := pk.SetWriteDeadline(time.Now().Add(configuration.ResolverTimeout)); err != nil {
 			return fmt.Errorf("set packetConn write deadline: %w", err)
 		}
-		_, err = pk.WriteTo(p.question, uaddr)
+		_, err = pk.WriteTo(p.question, p.addr)
 		if resetErr := pk.SetWriteDeadline(time.Time{}); resetErr != nil && err == nil {
 			err = resetErr
 		}
@@ -288,7 +285,9 @@ func (u *udp) loopWrite() {
 	}
 }
 
-func (u *udp) udpAddr() (*net.UDPAddr, error) {
+// udpAddr looks up a domain as the resolver itself, not on behalf of the query:
+// only the cancellation of ctx applies.
+func (u *udp) udpAddr(ctx context.Context) (*net.UDPAddr, error) {
 	if !u.addr.IsFqdn() {
 		if u.staticAddr != nil {
 			return u.staticAddr, nil
@@ -296,9 +295,10 @@ func (u *udp) udpAddr() (*net.UDPAddr, error) {
 		return net.UDPAddrFromAddrPort(u.addr.(netapi.IPAddress).AddrPort()), nil
 	}
 
-	ctx, cancel := context.WithTimeout(u.ctx, configuration.ResolverTimeout)
-	ips, err := netapi.ResolverIP(ctx, u.addr.Hostname())
-	cancel()
+	lookupCtx, cancel := context.WithTimeout(u.ctx, configuration.ResolverTimeout)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	ips, err := netapi.ResolverIP(lookupCtx, u.addr.Hostname())
 	if err != nil {
 		return nil, fmt.Errorf("resolve udp addr failed: %w", err)
 	}
@@ -352,12 +352,22 @@ func (u *udp) send(ctx context.Context, reqKey string, req *Request, resp *udpre
 		}
 	}()
 
+	// Look up the server here: the writer must not wait for a resolver.
+	addr, err := u.udpAddr(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		resp.fail(err)
+		return nil, err
+	}
+
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-u.ctx.Done():
 		return nil, u.ctx.Err()
-	case u.wchan <- &udpPacket{ctx: ctx, question: req.Bytes(), response: resp}:
+	case u.wchan <- &udpPacket{ctx: ctx, question: req.Bytes(), addr: addr, response: resp}:
 	}
 	return u.wait(ctx, resp)
 }

@@ -258,11 +258,13 @@ func (d *dnsServer) handleTCP(ctx context.Context, c net.Conn, forceFakeIP bool,
 			if err := extend(); err != nil {
 				return err
 			}
-			if err := pool.BinaryWriteUint16(c, binary.BigEndian, uint16(len(b))); err != nil {
-				return fmt.Errorf("dns server write length failed: %w", err)
-			}
-			n, err := c.Write(b)
-			trace.AddSent(n)
+			// One write, so that the length and the answer share a segment.
+			answer := pool.GetBytes(2 + len(b))
+			defer pool.PutBytes(answer)
+			binary.BigEndian.PutUint16(answer, uint16(len(b)))
+			copy(answer[2:], b)
+			n, err := c.Write(answer)
+			trace.AddSent(max(0, n-2))
 			return err
 		},
 		Stream:      true,

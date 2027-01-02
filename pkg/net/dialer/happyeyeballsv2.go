@@ -21,7 +21,7 @@ import (
 
 type HappyEyeballsv2Cache interface {
 	Load(key string) (net.IP, bool)
-	Add(key string, value net.IP, opt ...lru.AddOption[string, net.IP])
+	Add(key string, value net.IP)
 }
 
 func WithHappyEyeballsSemaphore[T net.Conn](semaphore semaphore.Semaphore) func(*HappyEyeballsv2Dialer[T]) {

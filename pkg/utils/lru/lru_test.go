@@ -8,7 +8,7 @@ import (
 )
 
 func TestLru(t *testing.T) {
-	l := NewSyncReverseLru(WithLruOptions(WithCapacity[string, string](4)))
+	l := NewSyncLru(WithCapacity[string, string](4))
 
 	l.Add("a", "a")
 	l.Add("b", "b")
@@ -31,27 +31,44 @@ func TestLru(t *testing.T) {
 
 	_, ok = l.Load("b")
 	assert.Equal(t, false, ok)
-	_, ok = l.Load("a")
-	assert.Equal(t, true, ok)
+	for _, key := range []string{"a", "c", "d", "e"} {
+		_, ok = l.Load(key)
+		assert.Equal(t, true, ok)
+	}
 
-	assert.Equal(t, true, l.ValueExist("a"))
-	assert.Equal(t, false, l.ValueExist("b"))
-	assert.Equal(t, true, l.ValueExist("c"))
-	assert.Equal(t, true, l.ValueExist("d"))
-	assert.Equal(t, true, l.ValueExist("e"))
+	l.Add("a", "updated")
+	c, _ = l.Load("a")
+	assert.Equal(t, "updated", c)
+	assert.Equal(t, 4, l.Len())
+}
+
+func TestSyncLruLoadOrAddWithTimeout(t *testing.T) {
+	l := NewSyncLru(WithCapacity[string, string](4), WithDefaultTimeout[string, string](time.Hour))
+	one := func() string { return "one" }
+
+	// A zero timeout expires at once; it does not mean "forever".
+	_, ok := l.LoadOrAddWithTimeout("a", one, 0)
+	assert.Equal(t, false, ok)
+	time.Sleep(2 * time.Millisecond)
+
+	_, ok = l.LoadOrAddWithTimeout("a", one, time.Minute)
+	assert.Equal(t, false, ok)
+	v, ok := l.LoadOrAddWithTimeout("a", func() string { return "two" }, time.Minute)
+	assert.Equal(t, true, ok)
+	assert.Equal(t, "one", v)
 }
 
 func TestExpire(t *testing.T) {
-	l := NewSyncReverseLru(WithLruOptions(WithCapacity[string, string](4)))
+	l := NewSyncLru(WithCapacity[string, string](4))
 
-	l.Add("a", "a", WithTimeout[string, string](time.Second))
+	l.AddWithTimeout("a", "a", time.Second)
 
 	_, ok := l.Load("a")
 	assert.Equal(t, true, ok)
 
 	time.Sleep(time.Second * 2)
 
-	_, expired, ok := l.LoadOptimistic("a")
+	_, expired, ok := l.LoadOptimistically("a")
 	assert.Equal(t, true, expired)
 	assert.Equal(t, true, ok)
 
@@ -60,7 +77,7 @@ func TestExpire(t *testing.T) {
 }
 
 func BenchmarkNewLru(b *testing.B) {
-	l := NewSyncReverseLru[string, string]()
+	l := NewSyncLru[string, string]()
 
 	l.Add("a", "a")
 	l.Add("b", "b")

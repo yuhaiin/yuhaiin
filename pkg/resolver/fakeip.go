@@ -7,6 +7,7 @@ import (
 	"iter"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -184,7 +185,7 @@ func (f *Fakedns) buildMatcher(listIDs []string) *domain.Fqdn[struct{}] {
 			if _, err := netip.ParseAddr(v); err == nil {
 				continue
 			}
-			d.Insert(v, struct{}{})
+			d.Insert(strings.ToLower(v), struct{}{})
 		}
 	}
 	return d
@@ -202,20 +203,20 @@ func (f *Fakedns) apply(c contractresolver.FakeDNS) error {
 		return errFakeDNSClosed
 	}
 
-	f.enabled.Store(c.Enabled)
-	f.whitelist, f.skipCheck = whitelist, skipCheck
-	f.config = c
-
 	ipRange := configuration.GetFakeIPRange(c.IPv4Range, false)
 	ipv6Range := configuration.GetFakeIPRange(c.IPv6Range, true)
 
-	if f.fake.Equal(ipRange, ipv6Range) {
-		return nil
+	// The pool is the only part that can fail: change it first, so that a
+	// failed Apply leaves the running configuration as it was.
+	if !f.fake.Equal(ipRange, ipv6Range) {
+		if err := f.fake.Reconfigure(ipRange, ipv6Range, f.dbPath); err != nil {
+			return fmt.Errorf("reload sqlite fakeip pool failed: %w", err)
+		}
 	}
 
-	if err := f.fake.Reconfigure(ipRange, ipv6Range, f.dbPath); err != nil {
-		return fmt.Errorf("reload sqlite fakeip pool failed: %w", err)
-	}
+	f.enabled.Store(c.Enabled)
+	f.whitelist, f.skipCheck = whitelist, skipCheck
+	f.config = c
 	return nil
 }
 
@@ -241,7 +242,7 @@ func (f *Fakedns) decide(ctx context.Context, domain string) (fakeDecision, erro
 		metrics.Counter.AddDNSProcess(domain)
 	}
 	force := netapi.GetContext(ctx).ConnOptions().Resolver().UseFakeIP()
-	domain = system.RelDomain(domain)
+	domain = strings.ToLower(system.RelDomain(domain))
 
 	f.fakeMu.RLock()
 	defer f.fakeMu.RUnlock()

@@ -12,15 +12,14 @@ import (
 
 	"codeberg.org/miekg/dns"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lru"
 )
 
 func expiredRefreshAnswer(c *client, name string) netapi.DNSQuestion {
 	question := netapi.DNSQuestion{Name: name, Qtype: dns.TypeA, Qclass: dns.ClassINET}
-	c.rawStore.Add(CacheKeyFromQuestion(question), &dns.Msg{
+	c.rawStore.AddWithTimeout(CacheKeyFromQuestion(question), &dns.Msg{
 		Response: true, Rcode: dns.RcodeSuccess,
 		Answer: []dns.RR{&dns.A{Hdr: dns.Header{Name: name, Class: dns.ClassINET, TTL: 60}, Addr: netip.MustParseAddr("192.0.2.1")}},
-	}, lru.WithTimeout[string, *dns.Msg](-time.Second))
+	}, -time.Second)
 	return question
 }
 

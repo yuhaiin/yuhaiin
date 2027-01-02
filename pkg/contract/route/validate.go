@@ -128,12 +128,12 @@ func validateExpr(expr RuleExpr, depth int, remaining *int) error {
 		}
 		for part := range strings.SplitSeq(expr.Port.Ports, ",") {
 			start, end, rangePort := strings.Cut(strings.TrimSpace(part), "-")
-			first, err := strconv.ParseUint(start, 10, 16)
+			first, err := strconv.ParseUint(strings.TrimSpace(start), 10, 16)
 			if err != nil || first == 0 {
 				return fmt.Errorf("invalid port %q", part)
 			}
 			if rangePort {
-				last, err := strconv.ParseUint(end, 10, 16)
+				last, err := strconv.ParseUint(strings.TrimSpace(end), 10, 16)
 				if err != nil || last < first {
 					return fmt.Errorf("invalid port range %q", part)
 				}

@@ -10,7 +10,11 @@ import (
 
 var ClosedBufioReader = bufio.NewReaderSize(emptyReader{}, 10)
 
-var bufioBuffers [32]*sync.Pool
+// bufio rounds smaller buffers up to this size.
+const minBufioSize = 16
+
+// Readers up to maxPooledBytes, like the byte pool.
+var bufioBuffers [21]*sync.Pool
 
 func init() {
 	for i := range bufioBuffers {
@@ -35,11 +39,11 @@ func GetBufioReader(r io.Reader, size int) *bufio.Reader {
 
 	// Calling this function with a negative length is invalid.
 	// make will panic if length is negative, so we don't have to.
-	if size > MaxLength || size < 0 {
-		return bufio.NewReaderSize(nil, size)
+	if size > maxPooledBytes || size < 0 {
+		return bufio.NewReaderSize(r, size)
 	}
 
-	l := nextLogBase2(uint32(size))
+	l := nextLogBase2(uint32(max(size, minBufioSize)))
 	b := bufioBuffers[l].Get().(*bufio.Reader)
 
 	b.Reset(r)
@@ -49,9 +53,12 @@ func GetBufioReader(r io.Reader, size int) *bufio.Reader {
 
 // PutBufioReader accepts nil, which GetBufioReader returns for size 0.
 func PutBufioReader(b *bufio.Reader) {
-	if b == nil || b.Size() > MaxLength || b.Size() <= 0 {
+	if b == nil || b.Size() > maxPooledBytes || b.Size() < minBufioSize {
 		return
 	}
+
+	// An idle reader must not keep its connection alive.
+	b.Reset(emptyReader{})
 
 	l := prevLogBase2(uint32(b.Size()))
 	bufioBuffers[l].Put(b) //lint:ignore SA6002 ignore temporarily
@@ -182,7 +189,6 @@ func (c *bufioConn) releaseReader() {
 	if c.r != nil {
 		r := c.r
 		c.r = nil
-		r.Reset(emptyReader{})
 		PutBufioReader(r)
 	}
 }

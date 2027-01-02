@@ -79,7 +79,7 @@ func (u *SourceControl) writeReplyCount(ctx context.Context, data []byte, addr, 
 			return 0, err
 		}
 		binding := u.reply.Load()
-		n, err := binding.write(binding.ctx, data, addr)
+		n, err := binding.write(data, addr)
 		if errors.Is(err, net.ErrClosed) {
 			binding.closed.Store(true)
 		}
@@ -112,7 +112,7 @@ func (u *SourceControl) bindReply(pkt *netapi.Packet) {
 		return
 	}
 	ctx, cancel := context.WithCancel(u.ctx)
-	next := &replyBinding{inboundID: inboundID, writer: writer, source: pkt.Src(), write: pkt.WriteBackContext, ctx: ctx, cancel: cancel}
+	next := &replyBinding{inboundID: inboundID, writer: writer, source: pkt.Src(), ctx: ctx, cancel: cancel}
 	u.reply.Store(next)
 	previous.cancel()
 }

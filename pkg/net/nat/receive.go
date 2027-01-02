@@ -43,8 +43,11 @@ func (u *SourceControl) loopWriteBack(p *wrapConn, dst netapi.Address) {
 		}
 		metrics.Counter.AddReceiveUDPPacket()
 		metrics.Counter.AddReceiveUDPPacketSize(n)
+		// Authorize the address that the reply will carry: a mapping can be
+		// published at any time.
+		replyFrom := p.mapper.replyAddr(from)
 		if u.access != nil {
-			original, _ := p.mapper.replyAddr(from).(netapi.Address)
+			original, _ := replyFrom.(netapi.Address)
 			if err := u.access.Authorize(original, from); err != nil {
 				metrics.Counter.AddReceiveUDPDroppedPacket()
 				continue
@@ -55,7 +58,7 @@ func (u *SourceControl) loopWriteBack(p *wrapConn, dst netapi.Address) {
 			continue
 		}
 		data := pool.Clone(scratch[:n])
-		if !u.receivedPackets.Push(sentPacket{from: p.mapper.replyAddr(from), real: from, buf: data, conn: p}) {
+		if !u.receivedPackets.Push(sentPacket{from: replyFrom, real: from, buf: data, conn: p}) {
 			u.queueBudget.ReleaseQueueBytes(int64(len(data)))
 			pool.PutBytes(data)
 			metrics.Counter.AddReceiveUDPDroppedPacket()

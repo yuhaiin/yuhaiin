@@ -31,15 +31,15 @@ func TestUDPStaticAddressReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := &udp{addr: addr}
-	u.staticAddr, err = u.udpAddr()
+	u.staticAddr, err = u.udpAddr(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := u.udpAddr()
+	first, err := u.udpAddr(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := u.udpAddr()
+	second, err := u.udpAddr(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

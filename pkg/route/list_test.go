@@ -83,7 +83,7 @@ func TestHostIndexUpdateKeepsPreviousTrieReadableUntilSwap(t *testing.T) {
 		}
 	})
 	search := func(host string) []string {
-		return lists.SearchHost(t.Context(), netapi.DomainAddr{HostnameX: host})
+		return lists.SearchHost(netapi.DomainAddr{HostnameX: host})
 	}
 
 	updated := make(chan struct{})
@@ -115,11 +115,10 @@ func TestSearchHostOnDiskDoesNotAllocate(t *testing.T) {
 		netapi.DomainAddr{HostnameX: "www.example.com"},
 		netapi.ParseNetipAddr("tcp", netip.MustParseAddr("10.0.0.1"), 443),
 	} {
-		if got := lists.SearchHost(t.Context(), addr); !slices.Equal(got, []string{"list"}) {
+		if got := lists.SearchHost(addr); !slices.Equal(got, []string{"list"}) {
 			t.Fatalf("SearchHost(%s) = %v", addr, got)
 		}
-		ctx := t.Context()
-		if allocs := testing.AllocsPerRun(100, func() { lists.SearchHost(ctx, addr) }); allocs != 0 {
+		if allocs := testing.AllocsPerRun(100, func() { lists.SearchHost(addr) }); allocs != 0 {
 			t.Errorf("SearchHost(%s) allocates %v times", addr, allocs)
 		}
 	}

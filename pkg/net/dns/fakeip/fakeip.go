@@ -23,6 +23,7 @@ type pool interface {
 	Prefix() netip.Prefix
 	GetDomainFromIP(ip netip.Addr) (string, bool)
 	GetFakeIPForDomain(s string) netip.Addr
+	CachedFakeIPForDomain(s string) (netip.Addr, bool)
 	LeaseDomainFromIP(ip netip.Addr) (string, func(), bool)
 }
 
@@ -42,25 +43,41 @@ type FakeDNS struct {
 	poolMu sync.RWMutex
 }
 
-func (f *FakeDNS) allocateIPv4(domain string) netip.Addr {
+// maxPoolEntries bounds the stored mappings of each address family. It is the
+// size of the default IPv4 range.
+const maxPoolEntries = 1 << 16
+
+// allocateIPv4 returns an invalid address if the pool is exhausted. A cache-only
+// query gets [netapi.ErrDNSCacheMiss] instead of waiting for the database.
+func (f *FakeDNS) allocateIPv4(ctx context.Context, domain string) (netip.Addr, error) {
 	f.poolMu.RLock()
 	defer f.poolMu.RUnlock()
-	return f.ipv4.GetFakeIPForDomain(domain)
+	return allocate(ctx, f.ipv4, domain)
 }
 
-func (f *FakeDNS) allocateIPv6(domain string) netip.Addr {
+func (f *FakeDNS) allocateIPv6(ctx context.Context, domain string) (netip.Addr, error) {
 	f.poolMu.RLock()
 	defer f.poolMu.RUnlock()
-	return f.ipv6.GetFakeIPForDomain(domain)
+	return allocate(ctx, f.ipv6, domain)
+}
+
+func allocate(ctx context.Context, p pool, domain string) (netip.Addr, error) {
+	if !netapi.DNSCacheOnly(ctx) {
+		return p.GetFakeIPForDomain(domain), nil
+	}
+	if ip, ok := p.CachedFakeIPForDomain(domain); ok {
+		return ip, nil
+	}
+	return netip.Addr{}, netapi.ErrDNSCacheMiss
 }
 
 func NewFakeDNS(upStreamDo netapi.Resolver, ipRange netip.Prefix, ipv6Range netip.Prefix, dbPath string) (*FakeDNS, error) {
-	ipv4, err := NewSQLiteFakeIPPool(dbPath, ipRange, 655535)
+	ipv4, err := NewSQLiteFakeIPPool(dbPath, ipRange, maxPoolEntries)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite fakeip ipv4 pool failed: %w", err)
 	}
 
-	ipv6, err := NewSQLiteFakeIPPool(dbPath, ipv6Range, 655535)
+	ipv6, err := NewSQLiteFakeIPPool(dbPath, ipv6Range, maxPoolEntries)
 	if err != nil {
 		_ = ipv4.Close()
 		return nil, fmt.Errorf("open sqlite fakeip ipv6 pool failed: %w", err)
@@ -80,14 +97,14 @@ func (f *FakeDNS) Reconfigure(ipv4Range, ipv6Range netip.Prefix, dbPath string) 
 	var next4, next6 *SQLiteFakeIPPool
 	if ipv4Range.Masked() != f.ipv4.Prefix() {
 		var err error
-		next4, err = NewSQLiteFakeIPPool(dbPath, ipv4Range, 655535)
+		next4, err = NewSQLiteFakeIPPool(dbPath, ipv4Range, maxPoolEntries)
 		if err != nil {
 			return fmt.Errorf("open sqlite fakeip ipv4 pool failed: %w", err)
 		}
 	}
 	if ipv6Range.Masked() != f.ipv6.Prefix() {
 		var err error
-		next6, err = NewSQLiteFakeIPPool(dbPath, ipv6Range, 655535)
+		next6, err = NewSQLiteFakeIPPool(dbPath, ipv6Range, maxPoolEntries)
 		if err != nil {
 			if next4 != nil {
 				_ = next4.Close()
@@ -142,10 +159,18 @@ func (f *FakeDNS) Contains(addr netip.Addr) bool {
 	return f.ipv4.Prefix().Contains(addr) || f.ipv6.Prefix().Contains(addr)
 }
 
-func (f *FakeDNS) LookupIP(_ context.Context, domain string, opts ...func(*netapi.LookupIPOption)) (*netapi.IPs, error) {
-	if !system.IsDomainName(domain) {
+// canonicalDomain returns the form of a name that keys the pool: names are
+// case-insensitive and one name must not own several addresses.
+func canonicalDomain(name string) string {
+	return strings.ToLower(system.RelDomain(name))
+}
+
+func (f *FakeDNS) LookupIP(ctx context.Context, domain string, opts ...func(*netapi.LookupIPOption)) (*netapi.IPs, error) {
+	name := canonicalDomain(domain)
+	if name == "" || !system.IsDomainName(domain) {
 		return nil, &net.DNSError{Name: domain, Err: "no such host", IsNotFound: true}
 	}
+	domain = name
 
 	opt := &netapi.LookupIPOption{}
 	for _, optf := range opts {
@@ -153,14 +178,20 @@ func (f *FakeDNS) LookupIP(_ context.Context, domain string, opts ...func(*netap
 	}
 	result := &netapi.IPs{}
 	if opt.Mode != netapi.ResolverModePreferIPv6 {
-		ip := f.allocateIPv4(domain)
+		ip, err := f.allocateIPv4(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is4() {
 			return nil, fmt.Errorf("fakeip: cannot allocate IPv4 for %q", domain)
 		}
 		result.A = []net.IP{ip.AsSlice()}
 	}
 	if opt.Mode != netapi.ResolverModePreferIPv4 {
-		ip := f.allocateIPv6(domain)
+		ip, err := f.allocateIPv6(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is6() {
 			return nil, fmt.Errorf("fakeip: cannot allocate IPv6 for %q", domain)
 		}
@@ -221,7 +252,11 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 		return f.newAnswerMessage(req, dns.RcodeNameError), nil
 	}
 
-	domain := req.Name[:len(req.Name)-1]
+	domain := canonicalDomain(req.Name)
+	if domain == "" { // the root has no address of its own
+		f.traceResult(ctx, "not_applicable_root", netip.Addr{}, netip.Addr{}, nil)
+		return lookup(ctx, f.Resolver, req)
+	}
 
 	if net.ParseIP(domain) != nil {
 		f.traceResult(ctx, "not_applicable_ip_literal", netip.Addr{}, netip.Addr{}, nil)
@@ -264,25 +299,36 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 		}
 		// AliasMode has no SvcParams. Do not synthesize hints unless there
 		// is a ServiceMode record to rewrite.
-		hasService := false
-		for _, rr := range msg.Answer {
-			if h, ok := rr.(*dns.HTTPS); ok && h.Priority != 0 {
-				hasService = true
-				break
-			}
-		}
+		hasService, needsHints := httpsServiceRecords(msg.Answer, req.Name)
 		if !hasService {
 			f.traceResult(ctx, "no_service_record", netip.Addr{}, netip.Addr{}, nil)
+			if extra := discardAddresses(msg.Extra); len(extra) != len(msg.Extra) {
+				msg = msg.Copy()
+				msg.Extra = extra
+			}
 			return msg, nil
 		}
-		ipv4 := f.allocateIPv4(domain)
+		if !needsHints {
+			// Every service is at another name, which has its own FakeIP.
+			msg = msg.Copy()
+			rewriteHTTPSHints(msg, req.Name, netip.Addr{}, netip.Addr{})
+			f.traceResult(ctx, "no_matching_target", netip.Addr{}, netip.Addr{}, nil)
+			return msg, nil
+		}
+		ipv4, err := f.allocateIPv4(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ipv4.Is4() {
 			f.allocationFailed(ctx, "IPv4", domain)
 			return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
 		}
 		var ipv6 netip.Addr
 		if configuration.IPv6.Load() {
-			ipv6 = f.allocateIPv6(domain)
+			ipv6, err = f.allocateIPv6(ctx, domain)
+			if err != nil {
+				return nil, err
+			}
 			if !ipv6.Is6() {
 				f.allocationFailed(ctx, "IPv6", domain)
 				return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
@@ -313,7 +359,10 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 			}
 		}
 
-		ip := f.allocateIPv6(domain)
+		ip, err := f.allocateIPv6(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is6() {
 			f.allocationFailed(ctx, "IPv6", domain)
 			return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
@@ -341,7 +390,10 @@ func (f *FakeDNS) raw(ctx context.Context, req netapi.DNSQuestion, lookup netapi
 			}
 		}
 
-		ip := f.allocateIPv4(domain)
+		ip, err := f.allocateIPv4(ctx, domain)
+		if err != nil {
+			return nil, err
+		}
 		if !ip.Is4() {
 			f.allocationFailed(ctx, "IPv4", domain)
 			return f.newAnswerMessage(req, dns.RcodeServerFailure), nil
@@ -432,15 +484,26 @@ const (
 )
 
 func RetrieveIPFromPtr(name string) (net.IP, error) {
-	if strings.HasSuffix(name, arpaV6Suffix) && len(name)-arpaV6SuffixLen == arpaV6MaxIPLen {
+	if len(name) == arpaV6MaxIPLen+arpaV6SuffixLen && strings.EqualFold(name[arpaV6MaxIPLen:], arpaV6Suffix) {
 		var ip [16]byte
-		for i := range ip {
-			ip[i] = fromHexByte(name[62-i*4])*16 + fromHexByte(name[62-i*4-2])
+		for i := range arpaV6MaxIPLen {
+			if i%2 == 1 {
+				if name[i] != '.' {
+					return nil, fmt.Errorf("invalid ipv6 ptr: %s", name)
+				}
+				continue
+			}
+			nibble := fromHexByte(name[i])
+			if nibble == 0xff {
+				return nil, fmt.Errorf("invalid ipv6 ptr: %s", name)
+			}
+			// The least significant nibble comes first.
+			ip[15-i/4] |= nibble << (i % 4 * 2)
 		}
 		return ip[:], nil
 	}
 
-	if !strings.HasSuffix(name, arpaV4Suffix) {
+	if len(name) < arpaV4SuffixLen || !strings.EqualFold(name[len(name)-arpaV4SuffixLen:], arpaV4Suffix) {
 		return nil, fmt.Errorf("retrieve ip from ptr failed: %s", name)
 	}
 
@@ -493,20 +556,12 @@ func (f *FakeDNS) LookupPtr(ip net.IP) (string, error) {
 // response shared with the upstream DNS cache. Preserve unrelated SvcParams
 // such as ALPN, ECH, port and mandatory. A changed RRset cannot retain its
 // upstream DNSSEC signatures or an authenticated-data assertion.
+//
+// Real addresses in the additional section would let clients bypass FakeIP, so
+// they are always removed.
 func rewriteHTTPSHints(msg *dns.Msg, origin string, ipv4, ipv6 netip.Addr) {
-	// A CNAME changes the owner's name without changing its A/AAAA result.
-	// HTTPS AliasMode redirects service discovery independently of A/AAAA and
-	// must not make its target eligible for the queried origin's FakeIP.
-	cnames := make(map[string]string)
-	for _, rr := range msg.Answer {
-		if cname, ok := rr.(*dns.CNAME); ok {
-			cnames[strings.ToLower(cname.Hdr.Name)] = strings.ToLower(cname.Target)
-		}
-	}
-	originNames := make(map[string]bool)
-	for name := strings.ToLower(origin); name != "" && !originNames[name]; name = cnames[name] {
-		originNames[name] = true
-	}
+	msg.Extra = discardAddresses(msg.Extra)
+	originNames := httpsOriginNames(msg.Answer, origin)
 	answer := make([]dns.RR, 0, len(msg.Answer))
 	changed := false
 	for _, rr := range msg.Answer {
@@ -520,11 +575,7 @@ func rewriteHTTPSHints(msg *dns.Msg, origin string, ipv4, ipv6 netip.Addr) {
 		// IP hints describe TargetName, not necessarily the queried origin.
 		// For alternate targets, remove real hints and let clients resolve the
 		// target's A/AAAA via FakeDNS rather than giving them an origin FakeIP.
-		target := https.Target
-		if target == "." {
-			target = https.Hdr.Name
-		}
-		sameTarget := originNames[strings.ToLower(target)]
+		sameTarget := originNames[httpsTarget(https)]
 		write4, write6 := sameTarget && ipv4.Is4(), sameTarget && ipv6.Is6()
 		var requires4, requires6 bool
 		for _, value := range https.Value {
@@ -563,6 +614,70 @@ func rewriteHTTPSHints(msg *dns.Msg, origin string, ipv4, ipv6 netip.Addr) {
 	msg.Answer = discardHTTPSSignatures(answer)
 	msg.Ns = discardHTTPSSignatures(msg.Ns)
 	msg.Extra = discardHTTPSSignatures(msg.Extra)
+}
+
+// httpsOriginNames returns the names that share the origin's addresses.
+func httpsOriginNames(answer []dns.RR, origin string) map[string]bool {
+	// A CNAME changes the owner's name without changing its A/AAAA result.
+	// HTTPS AliasMode redirects service discovery independently of A/AAAA and
+	// must not make its target eligible for the queried origin's FakeIP.
+	cnames := make(map[string]string)
+	for _, rr := range answer {
+		if cname, ok := rr.(*dns.CNAME); ok {
+			cnames[strings.ToLower(cname.Hdr.Name)] = strings.ToLower(cname.Target)
+		}
+	}
+	names := make(map[string]bool)
+	for name := strings.ToLower(origin); name != "" && !names[name]; name = cnames[name] {
+		names[name] = true
+	}
+	return names
+}
+
+// httpsTarget returns the lowercase name whose addresses serve the record.
+func httpsTarget(rr *dns.HTTPS) string {
+	if rr.Target == "." {
+		return strings.ToLower(rr.Hdr.Name)
+	}
+	return strings.ToLower(rr.Target)
+}
+
+// httpsServiceRecords reports whether answer has ServiceMode records, and
+// whether any of them is served from the origin's own addresses.
+func httpsServiceRecords(answer []dns.RR, origin string) (hasService, sameTarget bool) {
+	var names map[string]bool
+	for _, rr := range answer {
+		https, ok := rr.(*dns.HTTPS)
+		if !ok || https.Priority == 0 {
+			continue
+		}
+		if names == nil {
+			names = httpsOriginNames(answer, origin)
+		}
+		hasService = true
+		if names[httpsTarget(https)] {
+			return true, true
+		}
+	}
+	return hasService, false
+}
+
+// discardAddresses removes A and AAAA records and their signatures. It returns
+// rrs itself when there are none, and never modifies it.
+func discardAddresses(rrs []dns.RR) []dns.RR {
+	isAddress := func(rr dns.RR) bool {
+		switch rr := rr.(type) {
+		case *dns.A, *dns.AAAA:
+			return true
+		case *dns.RRSIG:
+			return rr.TypeCovered == dns.TypeA || rr.TypeCovered == dns.TypeAAAA
+		}
+		return false
+	}
+	if !slices.ContainsFunc(rrs, isAddress) {
+		return rrs
+	}
+	return slices.DeleteFunc(slices.Clone(rrs), isAddress)
 }
 
 func svcbPairKey(p svcb.Pair) uint16 {

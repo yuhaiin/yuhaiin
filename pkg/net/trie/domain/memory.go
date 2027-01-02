@@ -123,7 +123,7 @@ func remove[T comparable](node *trie[T], domain *fqdnReader, mark T) {
 	}
 
 	if index := slices.Index(node.Value, mark); index != -1 {
-		node.Value = append(node.Value[:index], node.Value[index+1:]...)
+		node.Value = slices.Delete(node.Value, index, index+1)
 	}
 
 	for i := len(nodes) - 1; i >= 1; i-- {

@@ -39,8 +39,10 @@ type Cache interface {
 // immutable.
 type hostMatcher struct {
 	lists *set.Set[string]
-	index hostIndex
-	add   func(iter.Seq2[string, string]) error
+	// ipLists holds the lists with at least one IP or CIDR rule.
+	ipLists map[string]struct{}
+	index   hostIndex
+	add     func(iter.Seq2[string, string]) error
 	// builder and dir are only set when the index is kept on disk.
 	builder *disk.Builder
 	dir     string
@@ -54,7 +56,7 @@ type hostIndex interface {
 }
 
 func newHostTrie(path string, useDisk bool) *hostMatcher {
-	h := &hostMatcher{lists: set.NewSet[string]()}
+	h := &hostMatcher{lists: set.NewSet[string](), ipLists: make(map[string]struct{})}
 	if !useDisk {
 		memory := trie.NewTrie[string]()
 		h.index, h.add = memory, memory.Batch
@@ -100,13 +102,25 @@ func (h *hostMatcher) Optimize() error {
 
 func (h *hostMatcher) Add(host iter.Seq[string], list string) error {
 	h.lists.Push(list)
+	_, hasIP := h.ipLists[list]
 	return h.add(func(yield func(string, string) bool) {
 		for str := range host {
+			if !hasIP {
+				if _, hasIP = trie.ParsePrefix(str); hasIP {
+					h.ipLists[list] = struct{}{}
+				}
+			}
 			if !yield(str, list) {
 				return
 			}
 		}
 	})
+}
+
+// HasIPRules reports whether an address can match list.
+func (h *hostMatcher) HasIPRules(list string) bool {
+	_, ok := h.ipLists[list]
+	return ok
 }
 
 func (h *hostMatcher) Include(list string) bool {
@@ -740,29 +754,28 @@ func (s *Lists) HostTrie() *hostMatcher {
 	return s.hostTrie
 }
 
-// SearchHost holds the trie read lock for the whole lookup so a concurrent
-// refresh cannot close an mmap while it is being queried. The result may be
-// shared and must not be modified.
-func (s *Lists) SearchHost(ctx context.Context, addr netapi.Address) []string {
-	s.hostTrieMu.RLock()
-	matches := s.hostTrie.index.SearchFqdn(addr)
-	s.hostTrieMu.RUnlock()
-	if len(matches) > 0 || !addr.IsFqdn() {
-		return matches
-	}
-	ips, err := netapi.GetContext(ctx).ConnOptions().RouteIPs(ctx, addr)
-	if err != nil {
-		return nil
-	}
+// SearchHost returns the lists matching the domain or the IP of addr itself. It
+// never resolves a domain, see SearchIPs.
+//
+// It holds the trie read lock for the whole lookup so a concurrent refresh
+// cannot close an mmap while it is being queried. The result may be shared and
+// must not be modified.
+func (s *Lists) SearchHost(addr netapi.Address) []string {
 	s.hostTrieMu.RLock()
 	defer s.hostTrieMu.RUnlock()
+	return s.hostTrie.index.SearchFqdn(addr)
+}
+
+// SearchIPs returns the lists matching any address a domain resolved to. A list
+// can occur more than once.
+func (s *Lists) SearchIPs(ips *netapi.IPs) []string {
+	s.hostTrieMu.RLock()
+	defer s.hostTrieMu.RUnlock()
+	var matches []string
 	for ip := range ips.Iter() {
-		matched := s.hostTrie.index.SearchFqdn(netapi.ParseIPAddr(addr.Network(), ip, addr.Port()))
-		if len(matched) > 0 {
-			return matched
-		}
+		matches = append(matches, s.hostTrie.index.SearchFqdn(netapi.ParseIPAddr("", ip, 0))...)
 	}
-	return nil
+	return matches
 }
 
 // refreshProcessTrie rebuilds the process index from the current content of
@@ -808,31 +821,37 @@ func trimRuleIter(strs iter.Seq[string]) iter.Seq[string] {
 	}
 }
 
-func ScannerIter(scanner *bufio.Scanner) iter.Seq[string] {
+// maxRuleLine bounds the memory one line of a downloaded list can take.
+const maxRuleLine = 1 << 20
+
+func (l *Lists) getLocalCacheTrimRuleIter(rules []string) iter.Seq[string] {
 	return func(yield func(string) bool) {
-		for scanner.Scan() {
-			if !yield(scanner.Text()) {
-				break
+		for i, v := range rules {
+			if !l.yieldLocalCache(i, v, yield) {
+				return
 			}
 		}
 	}
 }
 
-func (l *Lists) getLocalCacheTrimRuleIter(rules []string) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for i, v := range rules {
-			r, er := l.downloader.GetReader(v)
-			if er != nil {
-				log.Warn("get local cache failed", "err", er, "source", i+1)
-				continue
-			}
-			defer r.Close()
+// yieldLocalCache reports whether yield wants more rules.
+func (l *Lists) yieldLocalCache(index int, url string, yield func(string) bool) bool {
+	r, err := l.downloader.GetReader(url)
+	if err != nil {
+		log.Warn("get local cache failed", "err", err, "source", index+1)
+		return true
+	}
+	defer r.Close()
 
-			for str := range trimRuleIter(ScannerIter(bufio.NewScanner(r))) {
-				if !yield(str) {
-					return
-				}
-			}
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, maxRuleLine)
+	for scanner.Scan() {
+		if rule := trimRule(scanner.Text()); rule != "" && !yield(rule) {
+			return false
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		log.Warn("read local cache failed, the rest of the source is ignored", "err", err, "source", index+1)
+	}
+	return true
 }
