@@ -267,8 +267,8 @@ func (s *Stack) shutdown() {
 func (s *Stack) Close() error {
 	s.shutdown()
 	s.wg.Wait()
-	s.injectMu.Lock() // inject refuses further packets
-	s.injectMu.Unlock()
+	s.injectMu.Lock()   // Wait for packets being injected; later ones are refused.
+	s.injectMu.Unlock() //nolint:staticcheck // Nothing else needs the lock.
 	for _, p := range s.output.Drain() {
 		p.release()
 	}

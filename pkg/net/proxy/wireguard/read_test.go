@@ -90,7 +90,7 @@ func TestReceiveSlab(t *testing.T) {
 }
 
 func TestClientBindAllocatesNoAddresses(t *testing.T) {
-	pc := &addrPortTestConn{receiveTestConn: receiveTestConn{payload: make([]byte, 64), addr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 51820}}}
+	pc := &addrPortTestConn{payload: make([]byte, 64), addr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 51820}}
 	bind := &ClientBind{conn: pc, reserved: []byte{7, 8, 9}}
 	receivers, _, err := bind.Open(0)
 	if err != nil {

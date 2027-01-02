@@ -188,7 +188,7 @@ func (h *Server) connect(w http.ResponseWriter, req *http.Request) error {
 	}
 	// CONNECT may arrive in the same packet as ClientHello or application data.
 	// Hijack's reader owns those bytes; replay them before reading the socket.
-	pending, _ := buffered.Reader.Peek(buffered.Reader.Buffered())
+	pending, _ := buffered.Peek(buffered.Reader.Buffered())
 	client = pool.NewBytesConn(client, bytes.Clone(pending))
 
 	sm := &netapi.StreamMeta{
