@@ -1,8 +1,7 @@
 # Managed encrypted recovery backups
 
-The existing **Configuration → Backup** page now distinguishes full encrypted
-deployment archives from the legacy S3 configuration snapshot. It uses the
-existing Backup owner, settings, SQLite migrations and S3 client. It does not
+The **Configuration → Backup** page manages full encrypted deployment archives.
+It uses the existing Backup owner, settings, SQLite migrations and S3 client. It does not
 introduce another scheduling service or copy the entire data directory.
 
 ## Configure and run
@@ -49,8 +48,7 @@ is daily, with a 30-minute per-job deadline; the maximum deadline is 24 hours.
 Schedules are disabled by default. Optional traffic/connection history increases
 storage; required identity, quota, accounting and measurement-budget state is
 always included. Existing manual Selector behavior and probe defaults do not
-change. The legacy configuration snapshot interval is labeled in **minutes**,
-matching the existing backend semantics.
+change.
 
 ## Maintenance and transfer lifecycle
 

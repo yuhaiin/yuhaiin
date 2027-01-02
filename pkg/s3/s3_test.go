@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"os"
 	"testing"
@@ -43,8 +44,9 @@ func TestS3(t *testing.T) {
 
 		assert.NoError(t, s3.Put(t.Context(), []byte("test"), "test.json"))
 
-		data, err = s3.Get(t.Context(), "test.json")
+		var stored bytes.Buffer
+		_, err = s3.Download(t.Context(), &stored, "test.json", 1<<20)
 		assert.NoError(t, err)
-		assert.Equal(t, "test", string(data))
+		assert.Equal(t, "test", stored.String())
 	})
 }

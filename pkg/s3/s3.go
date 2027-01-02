@@ -24,8 +24,6 @@ import (
 
 const (
 	MaxObjectBytes = int64(100 << 30)
-	// Get is the legacy byte-slice API. Large archives use Download instead.
-	MaxLegacyBytes = int64(64 << 20)
 	partBytes      = int64(16 << 20)
 )
 
@@ -191,12 +189,4 @@ func (s *S3) Download(ctx context.Context, dst io.Writer, file string, limit int
 		return n, fmt.Errorf("finish S3 download: %w", err)
 	}
 	return n, nil
-}
-func (s *S3) Get(ctx context.Context, file string) ([]byte, error) {
-	var data bytes.Buffer
-	_, err := s.Download(ctx, &data, file, MaxLegacyBytes)
-	if err != nil {
-		return nil, err
-	}
-	return data.Bytes(), nil
 }

@@ -53,7 +53,6 @@ func rewriteRecoveryConfiguration(ctx context.Context, stage, instanceID string,
 		if err != nil {
 			return err
 		}
-		options.InstanceName, options.LastBackupHash, options.Interval = instanceID, "", 0
 		options.S3.Enabled, options.S3.AccessKey, options.S3.SecretKey = false, "", ""
 		if options.Recovery != nil {
 			options.Recovery.Enabled, options.Recovery.AllowMaintenance = false, false

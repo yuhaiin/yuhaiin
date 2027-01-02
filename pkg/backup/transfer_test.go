@@ -38,7 +38,7 @@ func recoveryTransferBackup(t *testing.T, handler http.HandlerFunc) (*Backup, *b
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	owner := backupstore.New(db.DB())
-	if err := owner.Save(t.Context(), contract.Option{InstanceName: "fixture", S3: contract.S3{Enabled: true, EndpointURL: server.URL, Bucket: "backups", AccessKey: "access", SecretKey: "secret"}}); err != nil {
+	if err := owner.Save(t.Context(), contract.Option{S3: contract.S3{Enabled: true, EndpointURL: server.URL, Bucket: "backups", AccessKey: "access", SecretKey: "secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	return &Backup{store: owner, dir: directory, proxy: direct.Default}, owner
@@ -241,7 +241,7 @@ func TestRecoveryDownloadAdmissionIsBoundedAndReleasesExactlyOnce(t *testing.T) 
 	}
 }
 
-func TestUnusedRecoveryWorkerDoesNotCompeteWithManualConfigurationBackup(t *testing.T) {
+func TestUnusedRecoveryWorkerDoesNotCompeteWithManualBackup(t *testing.T) {
 	b, _ := recoveryTransferBackup(t, func(http.ResponseWriter, *http.Request) { t.Error("idle worker used network") })
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -28,8 +28,6 @@ type SettingsController interface {
 type BackupController interface {
 	Get(context.Context) (contractbackup.Option, error)
 	Save(context.Context, contractbackup.Option) (contractbackup.Option, error)
-	Run(context.Context) error
-	Restore(context.Context, contractbackup.RestoreOption) error
 }
 
 type RecoveryBackupController interface {

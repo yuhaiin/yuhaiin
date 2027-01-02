@@ -1,8 +1,6 @@
 package configbackup
 
 import (
-	"context"
-	"database/sql"
 	"errors"
 	"slices"
 )
@@ -74,38 +72,4 @@ func ValidateSourceURLRow(table string, columns []string, values []any) error {
 		}
 	}
 	return SourceDocument(document)
-}
-
-func ValidateSnapshotSourceURLs(ctx context.Context, tx *sql.Tx) error {
-	for _, table := range sourceURLTables {
-		if err := validateSnapshotSourceTable(ctx, tx, table); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateSnapshotSourceTable(ctx context.Context, tx *sql.Tx, table string) error {
-	rows, err := tx.QueryContext(ctx, "SELECT * FROM "+table)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	columns, err := rows.Columns()
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		values, pointers := make([]any, len(columns)), make([]any, len(columns))
-		for i := range values {
-			pointers[i] = &values[i]
-		}
-		if err := rows.Scan(pointers...); err != nil {
-			return err
-		}
-		if err := ValidateSourceURLRow(table, columns, values); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
 }

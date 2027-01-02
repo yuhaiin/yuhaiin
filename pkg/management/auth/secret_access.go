@@ -83,7 +83,7 @@ func (s *Server) secretCapabilities(w http.ResponseWriter, r *http.Request, patt
 }
 
 func rawSecretAccess(r *http.Request, pattern string) bool {
-	return strings.HasPrefix(r.URL.Path, "/debug/") || (strings.Contains(pattern, "tools.logs") || strings.HasPrefix(r.URL.Path, "/api/v2/tools/logs") || r.URL.Path == "/api/v2/logs") || secretOperation(pattern, "backup.run")
+	return strings.HasPrefix(r.URL.Path, "/debug/") || (strings.Contains(pattern, "tools.logs") || strings.HasPrefix(r.URL.Path, "/api/v2/tools/logs") || r.URL.Path == "/api/v2/logs")
 }
 
 // The private audit records authorization before writing another SQLite store.
@@ -119,5 +119,5 @@ func secretOperation(pattern, endpoint string) bool {
 // Both restore entry points replace executable and secret configuration. The
 // recovery API added on main must retain the existing auth restore boundary.
 func restoreSecretAccess(pattern string) bool {
-	return secretOperation(pattern, "backup.restore") || secretOperation(pattern, "backup.recovery.import.activate") || pattern == "POST /api/v2/backup/recovery/imports/{id}/activate"
+	return secretOperation(pattern, "backup.recovery.import.activate") || pattern == "POST /api/v2/backup/recovery/imports/{id}/activate"
 }

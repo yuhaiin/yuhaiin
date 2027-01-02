@@ -81,8 +81,6 @@ const (
 	endpointUpdateHistory                endpointID = "update.history"
 	endpointUpdateRollback               endpointID = "update.rollback"
 	endpointUpdateCancel                 endpointID = "update.cancel"
-	endpointBackupRun                    endpointID = "backup.run"
-	endpointBackupRestore                endpointID = "backup.restore"
 	endpointRecoveryBackupStatus         endpointID = "backup.recovery.status"
 	endpointRecoveryBackupCreate         endpointID = "backup.recovery.create"
 	endpointRecoveryBackupDownload       endpointID = "backup.recovery.download"
@@ -280,8 +278,6 @@ var endpointRoutes = []endpointRoute{
 	{endpointSettingsPut, "PUT /api/v2/settings"},
 	{endpointBackupConfigGet, "GET /api/v2/backup/config"},
 	{endpointBackupConfigPut, "PUT /api/v2/backup/config"},
-	{endpointBackupRun, "POST /api/v2/backup/run"},
-	{endpointBackupRestore, "POST /api/v2/backup/restore"},
 	{endpointRecoveryBackupStatus, "GET /api/v2/backup/recovery"},
 	{endpointRecoveryBackupCreate, "POST /api/v2/backup/recovery"},
 	{endpointRecoveryBackupDownload, "GET /api/v2/backup/recovery/{id}/download"},

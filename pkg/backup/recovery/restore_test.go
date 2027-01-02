@@ -417,7 +417,7 @@ func TestOfflineRecoveryCloneResetsIdentityCredentialsAndListeners(t *testing.T)
 		t.Fatal("clone activated source VPN nodes")
 	}
 	backups, err := backupstore.New(sqldb.Single(db)).Get(t.Context())
-	if err != nil || backups.S3.Enabled || backups.Interval != 0 || backups.S3.AccessKey != "" || backups.S3.SecretKey != "" || backups.InstanceName != result.InstanceID {
+	if err != nil || backups.S3.Enabled || backups.S3.AccessKey != "" || backups.S3.SecretKey != "" {
 		t.Fatal("clone can overwrite the source instance's scheduled S3 backups", err)
 	}
 	if err := db.Close(); err != nil {

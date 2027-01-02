@@ -36,10 +36,6 @@ func TestConfigurationExportOmitsUnusedLegacyRootDocument(t *testing.T) {
 	if err := source.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM settings_json`).Scan(&unchanged); err != nil || unchanged != legacy {
 		t.Fatal("live historical configuration was changed", err)
 	}
-	local, err := ExportConfigForLocalRestore(t.Context(), source.DB().Write())
-	if err != nil || !bytes.Contains(local, []byte("legacy-root-private-marker")) {
-		t.Fatal("private historical import no longer retains its legacy document", err)
-	}
 	target, err := Open(t.Context(), filepath.Join(t.TempDir(), "restored.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +47,6 @@ func TestConfigurationExportOmitsUnusedLegacyRootDocument(t *testing.T) {
 	var value string
 	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='general' AND key='ipv6'`).Scan(&value); err != nil || value != "true" {
 		t.Fatal("current settings were lost during configuration migration", err)
-	}
-	if err := RestoreConfig(t.Context(), target.DB().Write(), local); err != nil {
-		t.Fatal("historical local projection could not be restored", err)
-	}
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM settings_json`).Scan(&value); err != nil || value != legacy {
-		t.Fatal("local historical recovery lost its legacy root document", err)
 	}
 }
 
@@ -510,20 +500,6 @@ func TestConfigurationExportOmitsInactiveLegacyEndpointCopies(t *testing.T) {
 		if err := source.DB().Read().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 1 {
 			t.Fatal("export changed the live legacy table", table, count, err)
 		}
-	}
-	local, err := ExportConfigForLocalRestore(t.Context(), source.DB().Write())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := RestoreConfig(t.Context(), target.DB().Write(), local); err != nil {
-		t.Fatal("historical local projection could not be restored", err)
-	}
-	var raw string
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM nodes WHERE hash='legacy'`).Scan(&raw); err != nil || !strings.Contains(raw, "legacy-node-opaque-marker") || strings.Contains(raw, "legacy-node-key-marker") {
-		t.Fatal("local legacy node compatibility changed", err)
-	}
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM inbounds WHERE name='legacy-inbound'`).Scan(&raw); err != nil || !strings.Contains(raw, "legacy-inbound-opaque-marker") || strings.Contains(raw, "legacy-inbound-password-marker") {
-		t.Fatal("local legacy inbound compatibility changed", err)
 	}
 }
 

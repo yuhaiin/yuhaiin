@@ -76,8 +76,8 @@ func TestWebActivationPersistsConsentAndDoesNotReplaceActiveOwners(t *testing.T)
 	if err != nil || status.PendingPreviewID != request.ConfirmPreviewID || status.Result != nil {
 		t.Fatal("admission was described as completed restoration", err)
 	}
-	if err := b.Run(t.Context()); !errors.Is(err, contract.ErrBusy) {
-		t.Fatal("a new configuration backup competed with restore admission", err)
+	if _, err := b.Save(t.Context(), contract.Option{}); !errors.Is(err, contract.ErrBusy) {
+		t.Fatal("changed backup settings competed with restore admission", err)
 	}
 }
 

@@ -2,18 +2,13 @@ package backup
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,28 +25,15 @@ import (
 	"go.uber.org/goleak"
 )
 
-func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.T) {
-	var object []byte
-	b, backups := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			object, _ = io.ReadAll(r.Body)
-			return
-		}
-		_, _ = w.Write(object)
-	})
-	config, err := backups.Runtime(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	config.S3.AccessKey, config.S3.SecretKey = "s3-access-key-marker", "s3-secret-key-marker"
-	if err := backups.Save(t.Context(), config); err != nil {
-		t.Fatal(err)
-	}
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
+func TestConfigurationExportDoesNotContainPrivateRuntimeMaterial(t *testing.T) {
+	db, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := backupstore.New(db.DB()).Save(t.Context(), contractbackup.Option{S3: contractbackup.S3{Enabled: true, AccessKey: "s3-access-key-marker", SecretKey: "s3-secret-key-marker"}}); err != nil {
+		t.Fatal(err)
+	}
 	activeNodes := []contractnode.Node{
 		{ID: "current-direct", Name: "Current direct", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "direct", Direct: &contractnode.Direct{}}}},
 		{ID: "current-set", Name: "Current set", Origin: "manual", Enabled: true, Chain: []contractnode.Protocol{{Type: "set", Set: &contractnode.Set{Nodes: []string{"current-direct"}}}}},
@@ -124,11 +106,6 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"condition-secret-marker", "query-secret-marker", "rewrite-secret-marker", "response-secret-marker"} {
-		if bytes.Contains(jsonExport, []byte(marker)) {
-			t.Fatalf("JSON configuration export contains %s", marker)
-		}
-	}
 	importTarget, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "import.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -185,12 +162,9 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if err != nil || !saved.Gateways[0].Enabled || saved.Gateways[0].RejectWhenDisabled {
 		t.Fatal("explicitly enabling the reviewed Gateway did not release its guard", saved, err)
 	}
-	if err := b.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	for _, marker := range []string{"legacy-root-private-marker", "legacy-root-credential-marker", "legacy-node-opaque-marker", "legacy-inbound-opaque-marker", "legacy-tag-marker", "site-private-key-marker", "acme-private-key-marker", "dns-provider-token-marker", "gateway-ca-private-key-marker", "private-runtime-marker", "s3-access-key-marker", "s3-secret-key-marker", "wire-private-marker", "wire-preshared-marker", "inbound-password-marker", "legacy-search-secret-marker", "legacy-wire-key-marker", "legacy-password-marker", "subscription-path-marker", "share-token-marker", "condition-secret-marker", "query-secret-marker", "rewrite-secret-marker", "response-secret-marker"} {
-		if bytes.Contains(object, []byte(marker)) {
-			t.Errorf("configuration S3 object contains %s", marker)
+		if bytes.Contains(jsonExport, []byte(marker)) {
+			t.Errorf("configuration export contains %s", marker)
 		}
 	}
 	var count int
@@ -213,193 +187,32 @@ func TestConfigurationS3SnapshotDoesNotContainPrivateRuntimeMaterial(t *testing.
 	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT json_extract(data_json,'$.gateways[0].enabled') FROM gateway_configuration WHERE id=1`).Scan(&liveEnabled); err != nil || liveEnabled != 1 {
 		t.Fatal("sanitizing the export changed the live gateway", liveEnabled, err)
 	}
-	path := filepath.Join(t.TempDir(), "snapshot.db")
-	if err := os.WriteFile(path, object, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := storagesqlite.InspectBackupSnapshot(t.Context(), path, "configuration"); err != nil {
-		t.Fatal("sanitized snapshot cannot be inspected", err)
-	}
-	snapshot, err := testfixture.OpenState(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	checkActiveResources(snapshot)
 	for _, table := range []string{"settings_json", "nodes", "inbounds", "node_tags", "nodes_fts"} {
-		if err := snapshot.DB().Read().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 0 {
-			t.Fatal("S3 snapshot retained inactive historical data", table, count, err)
+		if err := importTarget.DB().Read().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 0 {
+			t.Fatal("export retained inactive historical data", table, count, err)
 		}
 	}
-	configuration, err := store.NewGatewayStore(snapshot.DB()).Load(t.Context())
-	if err != nil {
-		t.Fatal("redacted gateway configuration is unreadable", err)
-	}
-	if len(configuration.Gateways) != 2 || configuration.Gateways[0].Enabled || !configuration.Gateways[1].Enabled || len(configuration.Rules) != 1 || configuration.Rules[0].Enabled {
-		t.Fatalf("unsafe or unrelated gateway activation changed: %+v", configuration)
-	}
-	if _, err := gateway.CompilePolicy(configuration.Rules, configuration.Gateways[0].Default); err != nil {
-		t.Fatal("redacted gateway policy cannot be compiled", err)
-	}
-	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&count); err != nil || count != 0 {
-		t.Fatal("S3 snapshot retained subscription URL", count, err)
+	if err := importTarget.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM subscriptions`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("export retained subscription URL", count, err)
 	}
 	var publication string
-	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM share_feeds WHERE id='publication'`).Scan(&publication); err != nil || bytes.Contains([]byte(publication), []byte(`share-token-marker`)) {
-		t.Fatal("S3 snapshot retained the share feed token", publication, err)
+	if err := importTarget.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM share_feeds WHERE id='publication'`).Scan(&publication); err != nil || bytes.Contains([]byte(publication), []byte(`share-token-marker`)) {
+		t.Fatal("export retained the share feed token", publication, err)
 	}
-	if _, _, ok, err := store.NewSubscriptionStore(snapshot.DB()).ResolveShareFeed(t.Context(), ""); err != nil || ok {
+	if _, _, ok, err := store.NewSubscriptionStore(importTarget.DB()).ResolveShareFeed(t.Context(), ""); err != nil || ok {
 		t.Fatal("redacted share feed exposes nodes with an empty token", ok, err)
 	}
 	var exportedEnabled int
-	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM nodes_v2 WHERE id='wg'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
-		t.Fatal("redacted node remained enabled in S3 snapshot", exportedEnabled, err)
+	if err := importTarget.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM nodes_v2 WHERE id='wg'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
+		t.Fatal("redacted node remained enabled in export", exportedEnabled, err)
 	}
-	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM inbounds_v2 WHERE id='inbound'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
-		t.Fatal("redacted inbound remained enabled in S3 snapshot", exportedEnabled, err)
-	}
-}
-
-func TestConfigurationS3SnapshotRejectsUnknownVirtualTables(t *testing.T) {
-	var calls atomic.Int32
-	b, _ := streamingBackup(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) })
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.DB().Write().ExecContext(t.Context(), `CREATE VIRTUAL TABLE unknown_private_index USING fts5(value)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO unknown_private_index(value) VALUES('private index content')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Run(t.Context()); err == nil {
-		t.Fatal("an unknown virtual index was uploaded without a safe sanitizer")
-	}
-	if calls.Load() != 0 {
-		t.Fatal("unsafe configuration snapshot reached S3")
-	}
-}
-
-func TestConfigurationS3SnapshotRejectsUnknownTables(t *testing.T) {
-	var calls atomic.Int32
-	b, _ := streamingBackup(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) })
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.DB().Write().ExecContext(t.Context(), `CREATE TABLE future_private_state (value TEXT NOT NULL); INSERT INTO future_private_state VALUES('future-private-table-marker')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Run(t.Context()); err == nil {
-		t.Fatal("unclassified table was accepted")
-	}
-	if calls.Load() != 0 {
-		t.Fatal("unclassified configuration snapshot reached S3")
-	}
-}
-
-func TestConfigurationS3SnapshotDropsUnknownGatewayFields(t *testing.T) {
-	var object []byte
-	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			object, _ = io.ReadAll(r.Body)
-			return
-		}
-		_, _ = w.Write(object)
-	})
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,'{"version":2,"revision":1,"gateways":[{"id":"g","name":"Gateway","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[],"fallback":{"type":"forward"}}],"futureCredentials":"sensitive-marker"}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(object) == 0 || bytes.Contains(object, []byte("sensitive-marker")) || bytes.Contains(object, []byte("futureCredentials")) {
-		t.Fatal("S3 snapshot retained an unknown gateway member")
-	}
-	path := filepath.Join(t.TempDir(), "s3.db")
-	if err := os.WriteFile(path, object, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := testfixture.OpenState(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	var enabled int
-	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT json_extract(data_json,'$.gateways[0].enabled') FROM gateway_configuration WHERE id=1`).Scan(&enabled); err != nil || enabled != 0 {
-		t.Fatal("gateway with dropped members remained enabled", enabled, err)
-	}
-}
-
-func TestConfigurationS3SnapshotDropsUnknownEndpointFields(t *testing.T) {
-	for _, tc := range []struct {
-		name, query, document, table, id string
-	}{
-		{"node", `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('n','Node','','manual',1,'[]',0,?)`, `{"id":"n","name":"Node","enabled":true,"chain":[{"type":"ssh","ssh":{"user":"a","host_key":"public","futureVerifier":"sensitive-marker"}}]}`, "nodes_v2", "n"},
-		{"unknown sibling after cleared aliases", `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('n','Node','','manual',1,'[]',0,?)`, `{"id":"n","name":"Node","enabled":true,"chain":[{"type":"wireguard","wireguard":{"Private_Key":"sensitive-marker","Pre_Shared_Key":"sensitive-marker","futureVerifier":"sensitive-marker"}}]}`, "nodes_v2", "n"},
-		{"removed protocol", `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('n','Node','','manual',1,'[]',0,?)`, `{"id":"n","name":"Node","enabled":true,"chain":[{"type":"direct","direct":{}},{"type":"http_termination","http_termination":{"headers":{"Authorization":"sensitive-marker"}}}]}`, "nodes_v2", "n"},
-		{"inbound", `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('i','Inbound',1,'tcp','http','[]',0,?)`, `{"id":"i","name":"Inbound","enabled":true,"protocol":{"type":"http","http":{"username":"a","futureVerifier":"sensitive-marker"}}}`, "inbounds_v2", "i"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var object []byte
-			b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPut {
-					object, _ = io.ReadAll(r.Body)
-					return
-				}
-				_, _ = w.Write(object)
-			})
-			db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			if _, err := db.DB().Write().ExecContext(t.Context(), tc.query, tc.document); err != nil {
-				t.Fatal(err)
-			}
-			if err := b.Run(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if len(object) == 0 || bytes.Contains(object, []byte("sensitive-marker")) || bytes.Contains(object, []byte("futureVerifier")) {
-				t.Fatal("S3 snapshot retained an unknown endpoint member")
-			}
-			path := filepath.Join(t.TempDir(), "s3.db")
-			if err := os.WriteFile(path, object, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			snapshot, err := testfixture.OpenState(t.Context(), path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer snapshot.Close()
-			var enabled int
-			if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM `+tc.table+` WHERE id=?`, tc.id).Scan(&enabled); err != nil || enabled != 0 {
-				t.Fatal("endpoint with dropped members remained enabled", enabled, err)
-			}
-		})
+	if err := importTarget.DB().Read().QueryRowContext(t.Context(), `SELECT enabled FROM inbounds_v2 WHERE id='inbound'`).Scan(&exportedEnabled); err != nil || exportedEnabled != 0 {
+		t.Fatal("redacted inbound remained enabled in export", exportedEnabled, err)
 	}
 }
 
 func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
-	var object []byte
-	var uploads atomic.Int32
-	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			object, _ = io.ReadAll(r.Body)
-			uploads.Add(1)
-			return
-		}
-		_, _ = w.Write(object)
-	})
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
+	db, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,15 +233,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
-		if err := b.Run(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if uploads.Load() != 1 {
-		t.Fatal("unchanged sanitized configuration was uploaded repeatedly")
-	}
-	for _, data := range [][]byte{jsonExport, object} {
+	for _, data := range [][]byte{jsonExport} {
 		for _, marker := range []string{"legacy-secret-marker", "old-token-marker", "refresh-secret-marker", "geoip-secret-marker"} {
 			if bytes.Contains(data, []byte(marker)) {
 				t.Fatal("configuration backup retained a route refresh error")
@@ -443,16 +248,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 	if err := storagesqlite.RestoreConfig(t.Context(), jsonTarget.DB().Write(), jsonExport); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "s3.db")
-	if err := os.WriteFile(path, object, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := testfixture.OpenState(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	for i, restored := range []*storagesqlite.Store{jsonTarget, snapshot} {
+	for _, restored := range []*storagesqlite.Store{jsonTarget} {
 		var list, refresh, geo, unrelated, lastError string
 		var interval, lastRefresh int
 		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM route_lists_v2 WHERE id='list'`).Scan(&list); err != nil {
@@ -470,11 +266,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 		if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT refresh_interval,last_refresh_time,last_error FROM route_list_refresh WHERE name='legacy'`).Scan(&interval, &lastRefresh, &lastError); err != nil {
 			t.Fatal(err)
 		}
-		wantLastRefresh := 42
-		if i == 1 {
-			wantLastRefresh = 0 // S3 snapshots already reset runtime refresh time.
-		}
-		if !strings.Contains(list, "https://public.example/list") || !strings.Contains(refresh, `"refresh_interval":3600`) || !strings.Contains(geo, "https://public.example/geoip") || !strings.Contains(unrelated, "keep-unrelated-value") || interval != 3600 || lastRefresh != wantLastRefresh || lastError != "" {
+		if !strings.Contains(list, "https://public.example/list") || !strings.Contains(refresh, `"refresh_interval":3600`) || !strings.Contains(geo, "https://public.example/geoip") || !strings.Contains(unrelated, "keep-unrelated-value") || interval != 3600 || lastRefresh != 42 || lastError != "" {
 			t.Fatalf("route settings changed: list=%t refresh=%t geo=%t unrelated=%t interval=%d lastRefresh=%d cleared=%t", strings.Contains(list, "https://public.example/list"), strings.Contains(refresh, `"refresh_interval":3600`), strings.Contains(geo, "https://public.example/geoip"), strings.Contains(unrelated, "keep-unrelated-value"), interval, lastRefresh, lastError == "")
 		}
 	}
@@ -495,9 +287,7 @@ func TestConfigurationBackupsOmitRouteRefreshErrors(t *testing.T) {
 }
 
 func TestConfigurationBackupsRejectAmbiguousRouteRefreshErrors(t *testing.T) {
-	var calls atomic.Int32
-	b, _ := streamingBackup(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) })
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
+	db, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,9 +297,6 @@ func TestConfigurationBackupsRejectAmbiguousRouteRefreshErrors(t *testing.T) {
 	}
 	if data, err := storagesqlite.ExportConfig(t.Context(), db.DB().Write()); err == nil || len(data) != 0 {
 		t.Fatal("ambiguous route errors were exported")
-	}
-	if err := b.Run(t.Context()); err == nil || calls.Load() != 0 {
-		t.Fatal("ambiguous route errors reached S3")
 	}
 }
 
@@ -537,9 +324,7 @@ func TestConfigurationBackupsRejectCredentialBearingSourceURLs(t *testing.T) {
 		{"global upload", `INSERT INTO node_monitoring_settings(id,data_json) VALUES(1,?)`, `{"uploadSpeed":{"enabled":true,"test":{"direction":"upload","allowUpload":true,"url":"https://example.org/upload?token=private-source-marker"}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var calls atomic.Int32
-			b, _ := streamingBackup(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) })
-			db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
+			db, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -555,189 +340,7 @@ func TestConfigurationBackupsRejectCredentialBearingSourceURLs(t *testing.T) {
 			} else if strings.Contains(err.Error(), "private-source-marker") {
 				t.Fatal("backup refusal exposed a private source URL")
 			}
-			if snapshot, err := b.snapshotStateDB(t.Context()); err == nil {
-				_ = snapshot.Close()
-				t.Fatal("credential-bearing source URL entered a configuration snapshot")
-			} else if strings.Contains(err.Error(), "private-source-marker") {
-				t.Fatal("snapshot refusal exposed a private source URL")
-			}
-			if err := b.Run(t.Context()); err == nil || strings.Contains(err.Error(), "private-source-marker") {
-				t.Fatal("unsafe source must be refused without revealing credentials")
-			}
-			if calls.Load() != 0 {
-				t.Fatal("private source URL reached S3")
-			}
-			local, err := storagesqlite.ExportConfigForLocalRestore(t.Context(), db.DB().Write())
-			if err != nil || !bytes.Contains(local, []byte("private-source-marker")) {
-				t.Fatal("refusing a public backup changed the live source or broke local restoration", err)
-			}
-			target, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "restored.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer target.Close()
-			if err := storagesqlite.RestoreConfig(t.Context(), target.DB().Write(), local); err != nil {
-				t.Fatal("historical private configuration could not be restored", err)
-			}
-			restored, err := storagesqlite.ExportConfigForLocalRestore(t.Context(), target.DB().Write())
-			if err != nil || !bytes.Contains(restored, []byte("private-source-marker")) {
-				t.Fatal("historical private configuration lost its source URL", err)
-			}
 		})
-	}
-}
-
-func TestConfigurationS3SnapshotRedactsHTTPMockPayloads(t *testing.T) {
-	const payload = "c2VjcmV0LW1vY2stbWFya2Vy"
-	var object []byte
-	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			object, _ = io.ReadAll(r.Body)
-			return
-		}
-		_, _ = w.Write(object)
-	})
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	node := `{"id":"mock-node","name":"Mock","enabled":true,"chain":[{"type":"http_mock","http_mock":{"data":"` + payload + `"}}]}`
-	inbound := `{"id":"mock-inbound","name":"Mock","enabled":true,"transports":[{"type":"http_mock","http_mock":{"dataBase64":"` + payload + `"}}]}`
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('mock-node','Mock','','manual',1,'[]',0,?)`, node); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('mock-inbound','Mock',1,'tcp','http','[]',0,?)`, inbound); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(object, []byte(payload)) {
-		t.Fatal("S3 snapshot retained an HTTP Mock payload")
-	}
-	path := filepath.Join(t.TempDir(), "s3-snapshot.db")
-	if err := os.WriteFile(path, object, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := testfixture.OpenState(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	for _, table := range []string{"nodes_v2", "inbounds_v2"} {
-		var enabled int
-		var data string
-		if err := snapshot.DB().Read().QueryRowContext(t.Context(), "SELECT enabled,data_json FROM "+table).Scan(&enabled, &data); err != nil || enabled != 0 || !strings.Contains(data, `"enabled":false`) {
-			t.Fatal("redacted endpoint remained enabled", table, err)
-		}
-	}
-	for table, original := range map[string]string{"nodes_v2": node, "inbounds_v2": inbound} {
-		var live string
-		if err := db.DB().Read().QueryRowContext(t.Context(), "SELECT data_json FROM "+table).Scan(&live); err != nil || live != original {
-			t.Fatal("snapshot changed live configuration", table, err)
-		}
-	}
-}
-
-func TestConfigurationS3SnapshotRedactsShadowsocksRParameters(t *testing.T) {
-	var object []byte
-	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			object, _ = io.ReadAll(r.Body)
-			return
-		}
-		_, _ = w.Write(object)
-	})
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	doc := `{"id":"ssr","name":"SSR","origin":"manual","enabled":true,"chain":[{"type":"shadowsocksr","shadowsocksr":{"protocol":"auth_chain_a","protoparam":"42:ssr-protocol-secret-marker","obfs":"http_simple","obfsparam":"vpn.example#Authorization: ssr-header-secret-marker"}}]}`
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('ssr','SSR','','manual',1,'["shadowsocksr"]',0,?)`, doc); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	for _, marker := range []string{"ssr-protocol-secret-marker", "ssr-header-secret-marker"} {
-		if bytes.Contains(object, []byte(marker)) {
-			t.Fatal("S3 snapshot retained a ShadowsocksR credential")
-		}
-	}
-	path := filepath.Join(t.TempDir(), "s3-snapshot.db")
-	if err := os.WriteFile(path, object, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := testfixture.OpenState(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	var enabled int
-	var sanitized string
-	if err := snapshot.DB().Read().QueryRowContext(t.Context(), `SELECT enabled,data_json FROM nodes_v2 WHERE id='ssr'`).Scan(&enabled, &sanitized); err != nil || enabled != 0 || !strings.Contains(sanitized, `"enabled":false`) {
-		t.Fatal("redacted ShadowsocksR node was not disabled", err)
-	}
-	var source string
-	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM nodes_v2 WHERE id='ssr'`).Scan(&source); err != nil || source != doc {
-		t.Fatal("snapshot changed the live ShadowsocksR node", err)
-	}
-}
-
-func TestConfigurationS3SnapshotRedactsGatewayURLCredentials(t *testing.T) {
-	var object []byte
-	var uploads atomic.Int32
-	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			object, _ = io.ReadAll(r.Body)
-			uploads.Add(1)
-			return
-		}
-		_, _ = w.Write(object)
-	})
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	doc := `{"version":2,"revision":1,"gateways":[{"id":"g","name":"Gateway","enabled":true,"revision":1,"policies":[],"backendPools":[],"filters":[{"id":"filter","gatewayId":"g","enabled":true,"url":"https://example.org/list?token=s3-filter-secret-marker","text":""}],"fallback":{"type":"redirect","status":302,"location":"?token=s3-redirect-secret-marker","rewrite":{}}}]}`
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO gateway_configuration(id,revision,data_json) VALUES(1,1,?)`, doc); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		if err := b.Run(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if uploads.Load() != 1 {
-		t.Fatalf("unchanged sanitized Gateway uploaded %d times", uploads.Load())
-	}
-	for _, marker := range []string{"s3-filter-secret-marker", "s3-redirect-secret-marker"} {
-		if bytes.Contains(object, []byte(marker)) {
-			t.Fatalf("S3 object contains %s", marker)
-		}
-	}
-	path := filepath.Join(t.TempDir(), "s3-snapshot.db")
-	if err := os.WriteFile(path, object, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := testfixture.OpenState(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	config, err := store.NewGatewayStore(snapshot.DB()).Load(t.Context())
-	if err != nil || len(config.Gateways) != 1 || config.Gateways[0].Enabled || config.Gateways[0].Default.Location != "/" {
-		t.Fatal("redacted relative redirect is invalid", config, err)
-	}
-	if _, err := gateway.CompilePolicy(config.Rules, config.Gateways[0].Default); err != nil {
-		t.Fatal("redacted fallback cannot be compiled", err)
-	}
-	var source string
-	if err := db.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM gateway_configuration WHERE id=1`).Scan(&source); err != nil || source != doc {
-		t.Fatal("snapshot changed live Gateway configuration", err)
 	}
 }
 
@@ -752,140 +355,12 @@ func streamingBackup(t *testing.T, handler http.HandlerFunc) (*Backup, *backupst
 	store := backupstore.New(db.DB())
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	if err := store.Save(t.Context(), contractbackup.Option{InstanceName: "fixture", S3: contractbackup.S3{Enabled: true, EndpointURL: server.URL, Bucket: "backups", AccessKey: "access", SecretKey: "secret"}}); err != nil {
+	if err := store.Save(t.Context(), contractbackup.Option{S3: contractbackup.S3{Enabled: true, EndpointURL: server.URL, Bucket: "backups", AccessKey: "access", SecretKey: "secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	b := New(store, directory, nil, direct.Default)
 	t.Cleanup(func() { _ = b.Close() })
 	return b, store
-}
-
-func TestBackupDownloadVerificationAndSkipUnchanged(t *testing.T) {
-	var mu sync.Mutex
-	var data []byte
-	var corrupt atomic.Bool
-	var uploads atomic.Int32
-	b, store := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		if r.Method == http.MethodPut {
-			data, _ = io.ReadAll(r.Body)
-			uploads.Add(1)
-			return
-		}
-		if corrupt.Load() {
-			_, _ = w.Write([]byte("corrupt"))
-			return
-		}
-		_, _ = w.Write(data)
-	})
-	db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO nodes_v2(id,name,group_name,origin,enabled,chain_types_json,updated_at,data_json) VALUES('node','Node','','manual',1,'["ssh"]',1,'{"id":"node","name":"Node","enabled":true,"origin":"manual","chain":[{"type":"simple","simple":{"host":"host.example"}},{"type":"ssh","ssh":{"user":"admin","password":"private","hostKey":"public"}}]}')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO share_feeds(id,updated_at,data_json) VALUES('publication',1,'{"name":"publication","enabled":true,"token":"private","entries":[{"kind":"node","value":"node"}]}')`); err != nil {
-		t.Fatal(err)
-	}
-	corrupt.Store(true)
-	if err := b.Run(t.Context()); err == nil {
-		t.Fatal("corrupt downloaded verification was accepted")
-	}
-	opt, err := store.Get(t.Context())
-	if err != nil || opt.LastBackupHash != "" {
-		t.Fatal("unverified upload marked successful")
-	}
-	corrupt.Store(false)
-	for range 4 {
-		if err := b.Run(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	opt, err = store.Get(t.Context())
-	if err != nil || opt.LastBackupHash == "" {
-		t.Fatal("verified backup hash not recorded")
-	}
-	if err := b.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if uploads.Load() != 2 {
-		t.Fatalf("unchanged backup uploaded again: %d", uploads.Load())
-	}
-	leftovers, err := filepath.Glob(filepath.Join(b.dir, ".state-backup-*"))
-	if err != nil || len(leftovers) != 0 {
-		t.Fatalf("snapshot leaked: %v, %v", leftovers, err)
-	}
-}
-
-func TestBackupSettingsAreNotOverwrittenByCompletedUpload(t *testing.T) {
-	uploaded := make(chan struct{})
-	release := make(chan struct{})
-	var data []byte
-	b, store := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			data, _ = io.ReadAll(r.Body)
-			return
-		}
-		close(uploaded)
-		<-release
-		_, _ = w.Write(data)
-	})
-	result := make(chan error, 1)
-	go func() { result <- b.Run(t.Context()) }()
-	select {
-	case <-uploaded:
-	case err := <-result:
-		t.Fatal("backup returned before readback", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("upload did not finish")
-	}
-	opt, err := b.Get(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	opt.InstanceName = "changed"
-	if _, err := b.Save(t.Context(), opt); err != nil {
-		t.Fatal(err)
-	}
-	close(release)
-	if err := <-result; err != nil {
-		t.Fatal(err)
-	}
-	got, err := store.Get(t.Context())
-	if err != nil || got.InstanceName != "changed" || got.LastBackupHash != "" {
-		t.Fatalf("concurrent settings overwritten: %+v, %v", got, err)
-	}
-}
-
-func TestBackupCloseCancelsManualTransfer(t *testing.T) {
-	started := make(chan struct{}, 1)
-	b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		started <- struct{}{}
-		select {
-		case <-r.Context().Done():
-		case <-t.Context().Done():
-		}
-	})
-	result := make(chan error, 1)
-	go func() { result <- b.Run(t.Context()) }()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("backup did not start")
-	}
-	if err := b.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Fatalf("close did not cancel manual work: %v", err)
-	}
-	if err := b.Run(t.Context()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("closed backup accepted work: %v", err)
-	}
 }
 
 func TestBackupRepeatedScheduleChangesDoNotLeak(t *testing.T) {
@@ -900,46 +375,11 @@ func TestBackupRepeatedScheduleChangesDoNotLeak(t *testing.T) {
 	store := backupstore.New(db.DB())
 	b := New(store, dir, nil, direct.Default)
 	for i := range 100 {
-		if _, err := b.Save(t.Context(), contractbackup.Option{InstanceName: "fixture", Interval: uint64(i % 2), S3: contractbackup.S3{Enabled: true}}); err != nil {
+		if _, err := b.Save(t.Context(), contractbackup.Option{S3: contractbackup.S3{Enabled: i%2 == 0}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.Save(t.Context(), contractbackup.Option{Interval: ^uint64(0)}); err == nil {
-		t.Fatal("overflowing interval accepted")
-	}
 	if err := b.Close(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestBackupSnapshotIsPrivateAndCancelled(t *testing.T) {
-	b, _ := streamingBackup(t, func(http.ResponseWriter, *http.Request) {})
-	snapshot, err := b.snapshotStateDB(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := snapshot.Name()
-	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("snapshot permissions: %v, %v", info, err)
-	}
-	dir, err := os.Stat(filepath.Dir(path))
-	if err != nil || dir.Mode().Perm()&0o077 != 0 {
-		t.Fatal("snapshot directory is public")
-	}
-	if err := snapshot.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("closed snapshot remains")
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := b.snapshotStateDB(ctx); err == nil {
-		t.Fatal("cancelled SQLite snapshot accepted")
-	}
-	leftovers, _ := filepath.Glob(filepath.Join(b.dir, ".state-backup-*"))
-	if len(leftovers) != 0 {
-		t.Fatal("cancelled snapshot leaked")
 	}
 }

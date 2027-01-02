@@ -61,58 +61,49 @@ func TestRecoveryPendingWorkRechecksAfterBusyWithoutAnotherConfigEvent(t *testin
 	})
 }
 
-func TestConfigurationScheduleStopsAndResetsWhenChanged(t *testing.T) {
-	directory := t.TempDir()
+func TestRecoveryScheduleStopsAndResetsWhenChanged(t *testing.T) {
+	directory, key := testfixture.Deployment(t)
 	db, err := testfixture.OpenState(t.Context(), filepath.Join(directory, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	owner := backupstore.New(db.DB())
-	synctest.Test(t, func(t *testing.T) {
-		calls := make(chan struct{}, 4)
-		ctx, cancel := context.WithCancel(context.Background())
-		b := &Backup{store: owner, dir: directory, proxy: recoveryRetryDialer{called: calls}, ctx: ctx, cancel: cancel, done: make(chan struct{}), changed: make(chan struct{}, 1)}
-		go b.schedule()
-		defer b.Close()
-		option := contractbackup.Option{InstanceName: "fixture", Interval: 1, S3: contractbackup.S3{Enabled: true, EndpointURL: "https://s3.invalid", Bucket: "bucket", AccessKey: "access", SecretKey: "secret"}}
-		if _, err := b.Save(t.Context(), option); err != nil {
+	previous := backupstore.RecoveryJob{ID: uuid.New().String(), State: "queued", Target: "local", CreatedAt: time.Now().Add(-90 * time.Minute)}
+	if err := owner.EnqueueRecovery(t.Context(), previous); err != nil {
+		t.Fatal(err)
+	}
+	previous.State = "failed"
+	if err := owner.SaveRecoveryJob(t.Context(), previous, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	manager := &scheduledRecoveryTest{requests: make(chan string, 4)}
+	backup := New(owner, directory, manager, nil)
+	defer backup.Close()
+	save := func(enabled bool, minutes uint64) {
+		t.Helper()
+		policy := &contractrecovery.Policy{Enabled: enabled, Target: "local", Recipient: key.Recipient().String(), AllowMaintenance: true, IntervalMinutes: minutes}
+		if _, err := backup.Save(t.Context(), contractbackup.Option{Recovery: policy}); err != nil {
 			t.Fatal(err)
 		}
-		synctest.Wait()
-		time.Sleep(30 * time.Second)
-		option.Interval = 2
-		if _, err := b.Save(t.Context(), option); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Wait()
-		time.Sleep(31 * time.Second)
-		synctest.Wait()
+	}
+	for _, schedule := range []struct {
+		enabled bool
+		minutes uint64
+	}{{true, 120}, {false, 60}, {true, 120}} {
+		save(schedule.enabled, schedule.minutes)
 		select {
-		case <-calls:
-			t.Fatal("replaced schedule still ran")
-		default:
+		case <-manager.requests:
+			t.Fatal("a schedule that is disabled or not due ran", schedule)
+		case <-time.After(50 * time.Millisecond):
 		}
-		time.Sleep(89 * time.Second)
-		synctest.Wait()
-		select {
-		case <-calls:
-		default:
-			t.Fatal("updated schedule did not run")
-		}
-		option.S3.Enabled = false
-		if _, err := b.Save(t.Context(), option); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Wait()
-		time.Sleep(3 * time.Minute)
-		synctest.Wait()
-		select {
-		case <-calls:
-			t.Fatal("disabled S3 retained a schedule")
-		default:
-		}
-	})
+	}
+	save(true, 60)
+	select {
+	case <-manager.requests:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the shorter schedule did not take effect")
+	}
 }
 
 func (s *scheduledRecoveryTest) Supported() (bool, string) { s.calls.Add(1); return true, "" }
@@ -135,7 +126,7 @@ func TestRecoveryScheduleUsesPersistedDueTimeAndRejectsInvalidImportedPolicy(t *
 			if err != nil {
 				t.Fatal(err)
 			}
-			options.Interval, options.S3.Enabled = 0, false
+			options.S3.Enabled = false
 			options.Recovery = &contractrecovery.Policy{Enabled: true, Target: "local", Recipient: key.Recipient().String(), AllowMaintenance: true, IntervalMinutes: 60}
 			if invalid {
 				options.Recovery.IntervalMinutes = math.MaxUint64

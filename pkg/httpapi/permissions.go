@@ -33,8 +33,6 @@ var endpointPermissions = map[endpointID]managementpermission.Permission{
 	endpointUpdateHistory:              managementpermission.UpdateManage,
 	endpointUpdateCancel:               managementpermission.UpdateManage,
 	endpointUpdateRollback:             managementpermission.UpdateManage,
-	endpointBackupRun:                  managementpermission.BackupManage,
-	endpointBackupRestore:              managementpermission.BackupManage,
 	endpointBackupConfigGet:            managementpermission.BackupManage,
 	endpointBackupConfigPut:            managementpermission.BackupManage,
 	endpointRecoveryBackupStatus:       managementpermission.BackupManage,

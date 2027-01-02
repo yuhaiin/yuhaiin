@@ -67,133 +67,6 @@ var deviceBackupTables = []string{
 // backupTables returns every table a backup may contain, in restore order.
 func backupTables() []string { return slices.Concat(configBackupTables, deviceBackupTables) }
 
-// ConfigurationBackupTables returns the tables used by configuration export.
-// Callers sanitizing a private SQLite snapshot must separately filter metadata.
-func ConfigurationBackupTables() []string { return slices.Clone(configBackupTables) }
-
-// SanitizeConfigurationSnapshotContent applies the configuration export
-// projections to a private snapshot without accumulating documents in memory.
-func SanitizeConfigurationSnapshotContent(ctx context.Context, tx *sql.Tx) error {
-	var routeState int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM route_configuration_state WHERE id=1`).Scan(&routeState); err != nil {
-		return fmt.Errorf("read route activation state: %w", err)
-	}
-	if routeState != 1 {
-		return errors.New("configuration backup requires route activation state")
-	}
-	for _, table := range retiredConfigBackupTables {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
-			return err
-		}
-	}
-	// Subscription URLs can carry bearer credentials in an arbitrary path.
-	// They must be re-entered explicitly rather than guessed from URL syntax.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM subscriptions`); err != nil {
-		return err
-	}
-	for _, key := range []string{"refresh_config", "maxminddb_geoip"} {
-		var data string
-		err := tx.QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section='route_extra' AND key=?`, key).Scan(&data)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		cleaned, changed, err := configbackup.RouteRefreshErrors(data, "error")
-		if err != nil {
-			return err
-		}
-		if changed {
-			if _, err := tx.ExecContext(ctx, `UPDATE settings_kv SET value_json=? WHERE section='route_extra' AND key=?`, cleaned, key); err != nil {
-				return err
-			}
-		}
-	}
-	for _, spec := range []struct{ table, key, disable string }{
-		{"nodes_v2", "id", "enabled=0"},
-		{"inbounds_v2", "id", "enabled=0"},
-	} {
-		if err := sanitizeSnapshotDocuments(ctx, tx, spec.table, spec.key, spec.disable); err != nil {
-			return err
-		}
-	}
-	for _, spec := range []struct{ table, key string }{{"share_feeds", "id"}, {"gateway_configuration", "id"}, {"route_lists_v2", "id"}} {
-		if err := sanitizeSnapshotDocuments(ctx, tx, spec.table, spec.key, ""); err != nil {
-			return err
-		}
-	}
-	return configbackup.ValidateSnapshotSourceURLs(ctx, tx)
-}
-
-func sanitizeSnapshotDocuments(ctx context.Context, tx *sql.Tx, table, key, disable string) error {
-	last, first := "", true
-	for {
-		query := `SELECT ` + key + `,data_json FROM ` + table
-		var args []any
-		if !first {
-			query += ` WHERE ` + key + `>?`
-			args = []any{last}
-		}
-		rows, err := tx.QueryContext(ctx, query+` ORDER BY `+key+` LIMIT 128`, args...)
-		if err != nil {
-			return err
-		}
-		type replacement struct{ id, data string }
-		var replacements []replacement
-		count, bytes := 0, 0
-		for rows.Next() {
-			var id, raw string
-			if err := rows.Scan(&id, &raw); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			var redacted string
-			var changed bool
-			switch table {
-			case "route_lists_v2":
-				redacted, changed, err = configbackup.RouteRefreshErrors(raw, "errorMsgs")
-			case "share_feeds":
-				redacted, changed, err = configbackup.ShareFeed(raw)
-			case "gateway_configuration":
-				redacted, changed, _, err = configbackup.Gateway(raw)
-			default:
-				redacted, changed, err = sanitizeEndpointDocument(table, raw)
-			}
-			if err != nil {
-				_ = rows.Close()
-				return err
-			}
-			count++
-			last, first = id, false
-			if changed {
-				replacements = append(replacements, replacement{id, redacted})
-				bytes += len(id) + len(redacted)
-			}
-			// One exceptionally large document can exceed this cap, but the
-			// pending set never retains more than one beyond the 1 MiB budget.
-			if bytes >= 1<<20 {
-				break
-			}
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
-		for _, item := range replacements {
-			prefix := ""
-			if disable != "" {
-				prefix = disable + ","
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET `+prefix+`data_json=? WHERE `+key+`=?`, item.data, item.id); err != nil {
-				return err
-			}
-		}
-		if count == 0 {
-			return nil
-		}
-	}
-}
-
 func sanitizeEndpointDocument(table, raw string) (string, bool, error) {
 	switch table {
 	case "nodes_v2":
@@ -223,7 +96,6 @@ func ConfigurationBackupSettings(data string) (string, error) {
 	if err := json.Unmarshal([]byte(data), &options); err != nil {
 		return "", errors.New("invalid configuration backup settings")
 	}
-	options.LastBackupHash = ""
 	options.S3.AccessKey, options.S3.SecretKey, options.S3.Enabled = "", "", false
 	if options.Recovery != nil {
 		options.Recovery.Enabled, options.Recovery.AllowMaintenance = false, false
@@ -252,8 +124,6 @@ const (
 	// exportShareable removes credentials and disables changed endpoints, so
 	// the file can be handed to someone else.
 	exportShareable exportMode = iota
-	// exportLocalRestore feeds the private offline importer.
-	exportLocalRestore
 	// exportDevice is a complete backup for the same user: credentials,
 	// enabled state, share feed tokens, gateway policy and subscriptions are kept so a
 	// restore works without re-entering anything.
@@ -270,13 +140,6 @@ func ExportConfig(ctx context.Context, db *sql.DB) ([]byte, error) {
 // the device owner.
 func ExportDeviceBackup(ctx context.Context, db *sql.DB) ([]byte, error) {
 	return exportConfig(ctx, db, exportDevice)
-}
-
-// ExportConfigForLocalRestore projects a historical SQLite object for the
-// private, offline configuration importer. It preserves existing source URLs;
-// never use it for an external plaintext export or upload.
-func ExportConfigForLocalRestore(ctx context.Context, db *sql.DB) ([]byte, error) {
-	return exportConfig(ctx, db, exportLocalRestore)
 }
 
 func exportConfig(ctx context.Context, db *sql.DB, mode exportMode) ([]byte, error) {
@@ -324,7 +187,7 @@ func exportConfig(ctx context.Context, db *sql.DB, mode exportMode) ([]byte, err
 }
 
 func readConfigTable(ctx context.Context, tx *sql.Tx, table string, mode exportMode) (ConfigBackupTable, error) {
-	localRestore, device := mode == exportLocalRestore, mode == exportDevice
+	device := mode == exportDevice
 	if table == "inbound_traffic_control" {
 		var exists bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_traffic_control')`).Scan(&exists); err != nil {
@@ -337,7 +200,7 @@ func readConfigTable(ctx context.Context, tx *sql.Tx, table string, mode exportM
 	filter := configBackupFilter(table)
 	// Restore clears subscriptions, so only a device backup may carry them;
 	// their URLs can hold bearer credentials.
-	if table == "subscriptions" && !device || !localRestore && slices.Contains(retiredConfigBackupTables, table) {
+	if table == "subscriptions" && !device || slices.Contains(retiredConfigBackupTables, table) {
 		filter = " WHERE 0"
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT * FROM "+table+filter)
@@ -474,7 +337,7 @@ func readConfigTable(ctx context.Context, tx *sql.Tx, table string, mode exportM
 				return out, err
 			}
 		}
-		if mode == exportShareable {
+		if !device {
 			if err := configbackup.ValidateSourceURLRow(table, columns, values); err != nil {
 				return out, err
 			}

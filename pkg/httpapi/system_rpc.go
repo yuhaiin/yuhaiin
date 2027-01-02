@@ -14,7 +14,6 @@ import (
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 	contractupdate "github.com/Asutorufa/yuhaiin/pkg/contract/update"
-	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite/configbackup"
 	"github.com/Asutorufa/yuhaiin/pkg/diagnostics"
 	"github.com/Asutorufa/yuhaiin/pkg/frontend"
 	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
@@ -40,8 +39,6 @@ func addFacadeRPCRoutes(handlers *handlerSet, services Services) {
 	addRPCRoute(handlers, endpointSettingsPut, api.saveSettings)
 	addRPCRoute(handlers, endpointBackupConfigGet, api.backupConfig)
 	addRPCRoute(handlers, endpointBackupConfigPut, api.saveBackupConfig)
-	addRPCRoute(handlers, endpointBackupRun, api.runBackup)
-	addRPCRoute(handlers, endpointBackupRestore, api.restoreBackup)
 	addRPCRoute(handlers, endpointRecoveryBackupStatus, api.recoveryBackups)
 	addRPCRoute(handlers, endpointRecoveryBackupCreate, api.createRecoveryBackup)
 	handlers.add(endpointRecoveryBackupDownload, recoveryBackupDownload(services))
@@ -229,29 +226,6 @@ func (a rpcAPI) saveBackupConfig(ctx context.Context, request *contractbackup.Op
 		return nil, badRequest(err)
 	}
 	return &value, nil
-}
-
-func (a rpcAPI) runBackup(ctx context.Context, _ *emptyRequest) (*emptyResponse, error) {
-	if a.services.Backup == nil {
-		return nil, unavailable("backup controller is unavailable")
-	}
-	if err := a.services.Backup.Run(ctx); err != nil {
-		if errors.Is(err, configbackup.ErrPrivateSourceURL) {
-			return nil, &rpcError{status: http.StatusConflict, code: "private_configuration_url", message: configbackup.ErrPrivateSourceURL.Error()}
-		}
-		return nil, err
-	}
-	return &emptyResponse{}, nil
-}
-
-func (a rpcAPI) restoreBackup(ctx context.Context, request *contractbackup.RestoreOption) (*emptyResponse, error) {
-	if a.services.Backup == nil {
-		return nil, unavailable("backup controller is unavailable")
-	}
-	if err := a.services.Backup.Restore(ctx, *request); err != nil {
-		return nil, badRequest(err)
-	}
-	return &emptyResponse{}, nil
 }
 
 func (a rpcAPI) interfaces(ctx context.Context, _ *emptyRequest) (*contracttools.Interfaces, error) {

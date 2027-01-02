@@ -141,7 +141,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := contract.Option{InstanceName: "isolated-systemd-fixture", Recovery: &contractrecovery.Policy{Target: "s3", Recipient: identity.Recipient().String(), AllowMaintenance: true, KeepCount: 3, KeepDays: 30}}
+	options := contract.Option{Recovery: &contractrecovery.Policy{Target: "s3", Recipient: identity.Recipient().String(), AllowMaintenance: true, KeepCount: 3, KeepDays: 30}}
 	// The object server survives stopping the yuhaiin unit and stores bounded
 	// fixture objects on disk, rather than holding an archive-sized byte slice.
 	objectDirectory := t.TempDir()
@@ -619,7 +619,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if err := rpc(t.Context(), "backup.config.get", struct{}{}, &changed); err != nil {
 		t.Fatal(err)
 	}
-	changed.InstanceName = "must-be-replaced-by-recovery"
+	changed.Recovery.KeepDays = 31 // must be replaced by recovery
 	if err := rpc(t.Context(), "backup.config.put", changed, &changed); err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +676,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 		t.Fatal("restore did not actually stop/restart the installed service")
 	}
 	var restored contract.Option
-	if err := rpc(t.Context(), "backup.config.get", struct{}{}, &restored); err != nil || restored.InstanceName != "isolated-systemd-fixture" {
+	if err := rpc(t.Context(), "backup.config.get", struct{}{}, &restored); err != nil || restored.Recovery == nil || restored.Recovery.KeepDays != 30 {
 		t.Fatal("reopened configuration did not come from the archive", err)
 	}
 	wait("committed restore staging cleanup", func() bool {
@@ -694,7 +694,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 		})
 		measureOfflineRecovery(t, assetMiB, directory, web, identity, run, func() bool {
 			var value contract.Option
-			return rpc(t.Context(), "backup.config.get", struct{}{}, &value) == nil && value.InstanceName == "isolated-systemd-fixture"
+			return rpc(t.Context(), "backup.config.get", struct{}{}, &value) == nil && value.Recovery != nil && value.Recovery.KeepDays == 30
 		})
 	}
 
