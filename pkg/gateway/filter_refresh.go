@@ -12,18 +12,12 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config, error) {
 	config := m.Config()
-	var gatewayID string
-	var list *contract.FilterList
-	for _, g := range config.Gateways {
-		if n := slices.IndexFunc(g.Filters, func(f contract.FilterList) bool { return f.ID == id }); n >= 0 {
-			gatewayID, list = g.ID, &g.Filters[n]
-			break
-		}
-	}
+	gatewayID, list := findFilter(config, id)
 	if list == nil {
 		return config, errors.New("filter list not found")
 	}
@@ -87,6 +81,26 @@ func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config
 	if len(parsed.reports) == 0 || parsed.reports[0].Accepted == 0 {
 		return config, errors.New("filter source contains no supported rules")
 	}
-	// Only the list changed, in a configuration read from the manager itself.
-	return m.save(ctx, func(contract.Config) (contract.Config, error) { return config, nil })
+	// The download took a while, so the list goes into the configuration of now.
+	return m.save(ctx, func(current contract.Config) (contract.Config, error) {
+		_, target := findFilter(current, id)
+		if target == nil {
+			return current, store.ErrNotFound
+		}
+		if target.URL != list.URL {
+			return current, store.ErrConflict
+		}
+		target.Text, target.UpdatedAt = list.Text, list.UpdatedAt
+		return current, nil
+	})
+}
+
+// findFilter returns the gateway of a filter list and the list inside config.
+func findFilter(config contract.Config, id string) (string, *contract.FilterList) {
+	for _, g := range config.Gateways {
+		if n := slices.IndexFunc(g.Filters, func(f contract.FilterList) bool { return f.ID == id }); n >= 0 {
+			return g.ID, &g.Filters[n]
+		}
+	}
+	return "", nil
 }

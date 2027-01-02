@@ -1,10 +1,18 @@
 package gateway
 
 import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
+	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func TestURLFilterSubsetAndErrorStatistics(t *testing.T) {
@@ -70,5 +78,52 @@ func TestUpstreamBalancingAndLimits(t *testing.T) {
 	u.recordHealth(b, false)
 	if b.unavailableUntil.Load() != 0 {
 		t.Fatal("healthy backend did not recover")
+	}
+}
+
+func TestRefreshFilterKeepsConcurrentChanges(t *testing.T) {
+	var during func()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		during()
+		_, _ = io.WriteString(w, "||ads.example^\n")
+	}))
+	t.Cleanup(server.Close)
+	m, _ := newTestManager(t, contract.Config{Gateways: []contract.Gateway{{
+		ID: "g", Name: "before", Enabled: true, Fallback: contract.Action{Type: "forward"},
+		Filters: []contract.FilterList{{ID: "first", Name: "first"}, {ID: "ads", Name: "ads", URL: server.URL}},
+	}}}, func(_ context.Context, destination netapi.Address, _ route.Target) (Selection, error) {
+		return Selection{Identity: "direct", Proxy: direct.Default, Destination: destination}, nil
+	})
+	edit := func(change func(*contract.Gateway)) func() {
+		return func() {
+			config := m.Config()
+			change(&config.Gateways[0])
+			if _, err := m.Save(t.Context(), config); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+
+	// The list moves to another index while it is being downloaded.
+	during = edit(func(g *contract.Gateway) { g.Name, g.Filters = "after", g.Filters[1:] })
+	saved, err := m.RefreshFilter(t.Context(), "ads")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := saved.Gateways[0]
+	if g.Name != "after" || len(g.Filters) != 1 || g.Filters[0].Text != "||ads.example^\n" || g.Filters[0].UpdatedAt.IsZero() {
+		t.Fatalf("a concurrent change was lost: %+v", g)
+	}
+
+	during = edit(func(g *contract.Gateway) { g.Filters[0].URL += "/other" })
+	if _, err := m.RefreshFilter(t.Context(), "ads"); !errors.Is(err, store.ErrConflict) {
+		t.Fatal("the text of the previous source was stored for a new one", err)
+	}
+	during = edit(func(g *contract.Gateway) { g.Filters = nil })
+	if _, err := m.RefreshFilter(t.Context(), "ads"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("a deleted list was refreshed", err)
+	}
+	if got := m.Config().Gateways[0].Filters; len(got) != 0 {
+		t.Fatalf("a deleted list returned: %+v", got)
 	}
 }
