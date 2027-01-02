@@ -322,6 +322,9 @@ func (p Policy) wait(ctx context.Context, d Direction, bytes int, split bool, de
 }
 
 func (p Policy) Enabled(d Direction) bool {
+	if p.manager != nil && p.unmanaged(p.manager.active.Load()) {
+		return false
+	}
 	if plan, err := p.QuotaPlan(); plan != nil || err != nil {
 		return true
 	}

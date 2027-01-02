@@ -9,6 +9,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
 // WrapConn charges the client-facing stream once, before either ordinary relay
@@ -29,14 +31,24 @@ func wrapConn(ctx context.Context, conn net.Conn, resolve func() Policy, read Di
 	ctx, cancel := context.WithCancel(ctx)
 	c := &shapedConn{Conn: conn, ctx: ctx, resolve: resolve, cancel: cancel, readDirection: read, onWait: onWait}
 	c.stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
+	c.limited = true // until the first read resolves the policy
+	// Only advertise buffered reads when the underlying connection supports
+	// them. Others would borrow the relay buffer before blocking anyway, and
+	// pay for its bookkeeping on every chunk.
+	if reader, ok := conn.(netapi.BufferReader); ok {
+		return &bufferedShapedConn{shapedConn: c, reader: reader}
+	}
 	return c
 }
 
 type shapedConn struct {
-	onWait                      func()
-	readDirection               Direction
-	cancel                      context.CancelFunc
-	readMu                      sync.Mutex
+	onWait        func()
+	readDirection Direction
+	cancel        context.CancelFunc
+	readMu        sync.Mutex
+	// limited is the outcome of the last read's policy. It only bounds the size
+	// of the next read; the policy that charges it is resolved afterwards.
+	limited                     bool
 	pending                     []byte
 	pendingErr                  error
 	readDeadline, writeDeadline streamDeadline
@@ -58,7 +70,7 @@ func (c *shapedConn) read(p []byte) (int, error) {
 	if len(c.pending) > 0 {
 		return c.readPending(p)
 	}
-	if c.resolve().Enabled(c.readDirection) {
+	if c.limited {
 		p = p[:min(len(p), 16<<10)]
 	}
 	n, err := c.Conn.Read(p)
@@ -92,7 +104,8 @@ func (c *shapedConn) readPending(p []byte) (int, error) {
 
 func (c *shapedConn) paceRead(data []byte, readErr error) (int, error) {
 	policy := c.resolve()
-	if !policy.Enabled(c.readDirection) {
+	c.limited = policy.Enabled(c.readDirection)
+	if !c.limited {
 		policy.admitted(c.readDirection, len(data))
 		return len(data), readErr
 	}
@@ -103,9 +116,15 @@ func (c *shapedConn) paceRead(data []byte, readErr error) (int, error) {
 	return n, readErr
 }
 
-// Preserve buffer lending from protocol/stack connections: idle streams must
-// not pin an extra copy buffer merely because shaping is configured later.
-func (c *shapedConn) ReadWithBuffer(getBuffer func() []byte) ([]byte, error) {
+// bufferedShapedConn preserves buffer lending from protocol/stack connections:
+// idle streams must not pin an extra copy buffer merely because shaping is
+// configured later.
+type bufferedShapedConn struct {
+	*shapedConn
+	reader netapi.BufferReader
+}
+
+func (c *bufferedShapedConn) ReadWithBuffer(getBuffer func() []byte) ([]byte, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 	if len(c.pending) > 0 {
@@ -113,19 +132,12 @@ func (c *shapedConn) ReadWithBuffer(getBuffer func() []byte) ([]byte, error) {
 		n, err := c.readPending(data)
 		return data[:n], err
 	}
-	if reader, ok := c.Conn.(interface {
-		ReadWithBuffer(func() []byte) ([]byte, error)
-	}); ok {
-		get := getBuffer
-		if c.resolve().Enabled(c.readDirection) {
-			get = func() []byte { data := getBuffer(); return data[:min(len(data), 16<<10)] }
-		}
-		data, err := reader.ReadWithBuffer(get)
-		n, err := c.finishRead(data, err)
-		return data[:n], err
+	get := getBuffer
+	if c.limited {
+		get = func() []byte { data := getBuffer(); return data[:min(len(data), 16<<10)] }
 	}
-	data := getBuffer()
-	n, err := c.read(data)
+	data, err := c.reader.ReadWithBuffer(get)
+	n, err := c.finishRead(data, err)
 	return data[:n], err
 }
 

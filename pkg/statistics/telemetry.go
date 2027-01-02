@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -239,36 +238,31 @@ func (r *telemetryRecorder) flush() {
 	}
 }
 
+// dimensionsForConnection returns the non-empty dimensions ordered by kind.
 func dimensionsForConnection(info contractconnection.Connection) []telemetryDimension {
-	values := map[string]string{
-		"protocol":    info.Network.ConnType,
-		"inbound":     cmp.Or(info.InboundName, info.Inbound),
-		"source":      normalizeTelemetrySource(info.Source),
-		"addr":        telemetryAddr(info),
-		"outbound":    cmp.Or(info.NodeName, info.NodeID, info.Outbound),
-		"process":     info.Process,
-		"selector":    info.SelectorName,
-		"destination": telemetryDestination(info),
-		// ISO country codes from the GeoIP database; empty when it is not set.
-		"geo":         info.Geo,
-		"outboundGeo": info.OutboundGeo,
-	}
+	rule := ""
 	for _, match := range info.MatchHistory {
-		if match.RuleName != "" {
-			values["rule"] = match.RuleName
-		}
+		rule = cmp.Or(match.RuleName, rule)
 	}
-
-	keys := make([]string, 0, len(values))
-	for key, value := range values {
-		if value != "" {
-			keys = append(keys, key)
-		}
+	all := [...]telemetryDimension{
+		{kind: "addr", value: telemetryAddr(info)},
+		{kind: "destination", value: telemetryDestination(info)},
+		// ISO country codes from the GeoIP database; empty when it is not set.
+		{kind: "geo", value: info.Geo},
+		{kind: "inbound", value: cmp.Or(info.InboundName, info.Inbound)},
+		{kind: "outbound", value: cmp.Or(info.NodeName, info.NodeID, info.Outbound)},
+		{kind: "outboundGeo", value: info.OutboundGeo},
+		{kind: "process", value: info.Process},
+		{kind: "protocol", value: info.Network.ConnType},
+		{kind: "rule", value: rule},
+		{kind: "selector", value: info.SelectorName},
+		{kind: "source", value: normalizeTelemetrySource(info.Source)},
 	}
-	slices.Sort(keys)
-	result := make([]telemetryDimension, 0, len(keys))
-	for _, key := range keys {
-		result = append(result, telemetryDimension{kind: key, value: values[key]})
+	result := make([]telemetryDimension, 0, len(all))
+	for _, dimension := range all {
+		if dimension.value != "" {
+			result = append(result, dimension)
+		}
 	}
 	return result
 }

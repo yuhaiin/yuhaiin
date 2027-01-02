@@ -1,6 +1,8 @@
 package statistics
 
 import (
+	"golang.org/x/sys/cpu"
+
 	"context"
 	"database/sql"
 	"fmt"
@@ -33,10 +35,16 @@ type TotalCache struct {
 	lastUpload       atomic.Uint64
 	download         atomic.Uint64
 	upload           atomic.Uint64
-	notSyncDownload  atomic.Int64
-	notSyncUpload    atomic.Int64
 	triggerdDownload atomic.Bool
 	triggerdUpload   atomic.Bool
+
+	// Every read and write of every connection updates one of these. Separate
+	// them so that the two directions do not contend for one cache line.
+	_               cpu.CacheLinePad
+	notSyncDownload atomic.Int64
+	_               cpu.CacheLinePad
+	notSyncUpload   atomic.Int64
+	_               cpu.CacheLinePad
 }
 
 func NewSQLiteTotalCache(path string) *TotalCache {
