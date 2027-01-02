@@ -67,7 +67,7 @@ func TestNetworkRecoveryPreservesHoppingQUICAndActiveTCP(t *testing.T) {
 	go func() { defer close(done); m.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	parent := &networkHopProxy{manager: m}
-	proxy, err := NewClient(contractnode.Hysteria2{Host: host, HopAddresses: []string{host}, HopIntervalSeconds: 600, Auth: "secret", TLS: contractnode.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}}}, parent)
+	proxy, err := NewClient(contractnode.Hysteria2{Host: host, HopAddresses: []string{host}, HopIntervalSeconds: 600, Auth: "secret", TLS: contractnode.TLS{CACert: ca, ServerNames: []string{"test.example"}}}, parent)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,7 +139,7 @@ func TestAddressHoppingKeepsTCPAndUDPSessions(t *testing.T) {
 			}
 			config := node.Hysteria2{
 				Host: relays[0].front.LocalAddr().String(), HopAddresses: []string{relays[1].front.LocalAddr().String()},
-				Auth: "secret", TLS: node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}},
+				Auth: "secret", TLS: node.TLS{CACert: ca, ServerNames: []string{"test.example"}},
 				SalamanderPassword: tc.password, HopIntervalSeconds: 5,
 			}
 			var dnsLookups atomic.Int32

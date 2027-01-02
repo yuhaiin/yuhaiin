@@ -845,21 +845,15 @@ type RealityTransport struct {
 
 func (RealityTransport) TransportType() string { return TransportReality }
 
-type TLSAutoCA struct {
-	ID           string `json:"id,omitzero"`
-	Algorithm    string `json:"algorithm,omitzero"`
-	CACertBase64 []byte `json:"caCertBase64,omitzero"`
-	CAKeyBase64  []byte `json:"caKeyBase64,omitzero" secret:"true"`
-}
-
+// TLSAutoTransport issues server certificates from one local CA. Saving it
+// without a CA generates an ECDSA one. Members of earlier versions (cas,
+// caAlgorithm, pqMode and ech.pq) are ignored.
 type TLSAutoTransport struct {
-	ServerNames  []string    `json:"serverNames"`
-	NextProtos   []string    `json:"nextProtos"`
-	CACertBase64 []byte      `json:"caCertBase64"`
-	CAKeyBase64  []byte      `json:"caKeyBase64" secret:"true"`
-	CAAlgorithm  string      `json:"caAlgorithm,omitzero"`
-	CAs          []TLSAutoCA `json:"cas,omitzero"`
-	ECH          *ECHConfig  `json:"ech,omitzero"`
+	ServerNames  []string   `json:"serverNames"`
+	NextProtos   []string   `json:"nextProtos,omitzero"`
+	CACertBase64 []byte     `json:"caCertBase64,omitzero"`
+	CAKeyBase64  []byte     `json:"caKeyBase64,omitzero" secret:"true"`
+	ECH          *ECHConfig `json:"ech,omitzero"`
 }
 
 func (TLSAutoTransport) TransportType() string { return TransportTLSAuto }
@@ -869,7 +863,6 @@ type ECHConfig struct {
 	ConfigBase64     []byte `json:"configBase64"`
 	PrivateKeyBase64 []byte `json:"privateKeyBase64" secret:"true"`
 	OuterSNI         string `json:"outerSni"`
-	PQ               bool   `json:"pq,omitzero"`
 }
 
 type HTTPMockTransport struct {

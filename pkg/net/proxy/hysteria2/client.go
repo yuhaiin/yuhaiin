@@ -170,7 +170,7 @@ func (c *Client) connect(ctx context.Context, preferred *net.UDPAddr) (*nativeCl
 		return nil, nil, err
 	}
 	cfg := c.config.TLS
-	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig})
+	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig})
 	// Chrome's ClientHello does not support VerifyConnection, which
 	// ParseTLSConfig sets only to log a classical fallback. runSetup logs it
 	// instead when the native TLS stack reports the group; Chrome's does not.
@@ -348,24 +348,21 @@ func shouldDisableChromeParrot(cfg contractnode.TLS) bool {
 	if len(cfg.ECHConfig) > 0 {
 		return true
 	}
-	for _, raw := range cfg.CACert {
-		rest := raw
-		for len(rest) > 0 {
-			var block *pem.Block
-			block, rest = pem.Decode(rest)
-			if block == nil {
-				break
-			}
-			if block.Type != "CERTIFICATE" {
-				continue
-			}
-			parsed, err := x509.ParseCertificate(block.Bytes)
-			if err != nil {
-				continue
-			}
-			if strings.HasPrefix(cert.DetectKeyAlgorithm(parsed.PublicKey), "mldsa") {
-				return true
-			}
+	for rest := cfg.CACert; len(rest) > 0; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		parsed, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(cert.DetectKeyAlgorithm(parsed.PublicKey), "mldsa") {
+			return true
 		}
 	}
 	return false

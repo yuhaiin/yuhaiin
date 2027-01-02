@@ -89,7 +89,7 @@ func newTestServerWithHandler(t *testing.T, host, password string, config inboun
 
 func testClient(t *testing.T, host string, ca []byte, password string) netapi.Proxy {
 	t.Helper()
-	client, err := NewClient(node.Hysteria2{Host: host, Auth: "secret", TLS: node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}}, SalamanderPassword: password}, nil)
+	client, err := NewClient(node.Hysteria2{Host: host, Auth: "secret", TLS: node.TLS{CACert: ca, ServerNames: []string{"test.example"}}, SalamanderPassword: password}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestTLSAndAuthenticationFailures(t *testing.T) {
 		ca              []byte
 	}{{"wrong password", "wrong", "test.example", ca}, {"untrusted CA", "secret", "test.example", nil}, {"wrong SNI", "secret", "other.example", ca}} {
 		t.Run(test.name, func(t *testing.T) {
-			c, err := NewClient(node.Hysteria2{Host: host, Auth: test.auth, TLS: node.TLS{ServerNames: []string{test.sni}, CACert: [][]byte{test.ca}}}, nil)
+			c, err := NewClient(node.Hysteria2{Host: host, Auth: test.auth, TLS: node.TLS{ServerNames: []string{test.sni}, CACert: test.ca}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

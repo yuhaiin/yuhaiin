@@ -451,10 +451,11 @@ type Reality struct {
 	Debug         bool   `json:"debug,omitzero"`
 }
 
+// TLS configures a TLS client. Its presence enables TLS.
 type TLS struct {
-	Enable             bool     `json:"enable"`
-	ServerNames        []string `json:"servernames,omitzero"`
-	CACert             [][]byte `json:"ca_cert,omitzero"`
+	ServerNames []string `json:"servernames,omitzero"`
+	// CACert is a PEM bundle of trusted CAs, added to the system roots.
+	CACert             []byte   `json:"ca_cert,omitzero"`
 	InsecureSkipVerify bool     `json:"insecure_skip_verify,omitzero"`
 	NextProtos         []string `json:"next_protos,omitzero"`
 	ECHConfig          []byte   `json:"ech_config,omitzero"`

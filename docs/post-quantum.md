@@ -49,6 +49,25 @@ disappears from a configuration the next time that is saved. `prefer` was alread
 the default. `require` is no longer enforced: such a connection now falls back to
 a classical exchange and logs it, instead of failing.
 
+## Upgrade `tls_auto` and client TLS settings
+
+These fields are also gone. Configurations that still carry them keep loading,
+and the next save drops them.
+
+- `tls_auto` uses one CA, `caCertBase64` and `caKeyBase64`. `cas` and
+  `caAlgorithm` are ignored, and a new CA is always ECDSA. A saved RSA, ECDSA,
+  Ed25519 or ML-DSA CA keeps working. Clients that trust only a CA from `cas`
+  must trust the remaining one instead. An inbound that has only `cas` does not
+  start until it is saved again, which generates a CA.
+- `ech.pq` is ignored. A new ECH key uses X25519, because clients without the
+  hybrid KEM cannot connect with a hybrid one. A saved hybrid key keeps working.
+- A client `tls` layer is always on, so `enable` is gone. A layer saved with
+  `"enable": false` passed traffic through unchanged; it is read as a `none`
+  layer, which does the same.
+- The client `ca_cert` is one PEM bundle instead of a list. A saved list is
+  joined into one bundle. Earlier versions cannot read the new form, for example
+  from a share link.
+
 ## REALITY
 
 A new REALITY inbound generates an ML-DSA-65 seed along with its X25519 key.

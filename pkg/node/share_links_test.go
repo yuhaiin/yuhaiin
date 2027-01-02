@@ -72,3 +72,18 @@ func TestParserErrorsDoNotLeakPasswords(t *testing.T) {
 		t.Fatalf("unexpected parse result: %+v, %v", result, err)
 	}
 }
+
+func TestSharedTLSOfEarlierVersions(t *testing.T) {
+	for data, want := range map[string]string{
+		`{"enable":true,"ca_cert":["AAE="]}`: "tls",
+		`{"enable":false}`:                   "none",
+	} {
+		protocol, err := decodeSharedProtocol("tls", []byte(data))
+		if err != nil || protocol.Type != want || protocol.Validate() != nil {
+			t.Errorf("%s: %+v, %v", data, protocol, err)
+		}
+	}
+	if _, err := decodeSharedProtocol("tls", []byte(`{"ca_cert":"private-marker"}`)); err == nil || strings.Contains(err.Error(), "private-marker") {
+		t.Errorf("invalid payload: %v", err)
+	}
+}

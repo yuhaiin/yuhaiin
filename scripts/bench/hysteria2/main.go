@@ -220,13 +220,13 @@ func runClient(ctx context.Context) error {
 	}
 	proxy := direct.Default
 	if *implementation == "native" {
-		var roots [][]byte
+		var roots []byte
 		if *caFile != "" {
 			ca, err := os.ReadFile(*caFile)
 			if err != nil {
 				return err
 			}
-			roots = [][]byte{ca}
+			roots = ca
 		}
 		var err error
 		proxy, err = hysteria2.NewClient(cn.Hysteria2{Host: *serverAddr, Auth: *auth, SalamanderPassword: *salamander, UploadBPS: *bandwidth, DownloadBPS: *bandwidth, HopIntervalSeconds: uint32(*hopInterval), TLS: cn.TLS{ServerNames: []string{"bench.example"}, CACert: roots}}, nil)

@@ -83,7 +83,6 @@ func TestConn(t *testing.T) {
 		qc, err := NewClient(Config{
 			Host: s.Addr().String(),
 			TLS: ytls.TLSConfig{
-				Enable:             true,
 				InsecureSkipVerify: true,
 			},
 		}, nil)
@@ -135,7 +134,6 @@ func TestConn(t *testing.T) {
 		qc, err := NewClient(Config{
 			Host: s.Addr().String(),
 			TLS: ytls.TLSConfig{
-				Enable:             true,
 				InsecureSkipVerify: true,
 			},
 		}, nil)
@@ -183,7 +181,6 @@ func TestConn(t *testing.T) {
 			qc, err := NewClient(Config{
 				Host: s.Addr().String(),
 				TLS: ytls.TLSConfig{
-					Enable:             true,
 					InsecureSkipVerify: true,
 				},
 			}, nil)
@@ -245,7 +242,6 @@ func TestQuic(t *testing.T) {
 	qc, err := NewClient(Config{
 		Host: s.Addr().String(),
 		TLS: ytls.TLSConfig{
-			Enable:             true,
 			InsecureSkipVerify: true,
 		},
 	}, nil)

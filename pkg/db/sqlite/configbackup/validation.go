@@ -12,7 +12,7 @@ import (
 // Validation decodes against the current schema and returns the document that
 // may be exported. Old documents can contain a known credential alias outside
 // the current schema; Endpoint has already cleared its value, so those empty
-// aliases are removed silently, as is the retired post-quantum mode. Any other unrecognized member (a removed
+// aliases are removed silently, as are retired settings. Any other unrecognized member (a removed
 // protocol, a field from a newer version) is dropped from the export: it may
 // hold a secret this exporter cannot recognize, and the current version cannot
 // use it anyway. pruned reports that such content was discarded.
@@ -38,6 +38,10 @@ func validateEndpoint(data string, target any) (jsontext.Value, bool, error) {
 			updated, removed = removeValidationMember(value, tokens, emptyMember)
 		} else if len(tokens) > 0 && normalizeField(tokens[len(tokens)-1]) == "pqmode" {
 			updated, removed = removeValidationMember(value, tokens, retiredPQMode)
+		} else if len(tokens) >= 2 {
+			if allowed := retiredTLSAutoMember(tokens[len(tokens)-2], tokens[len(tokens)-1]); allowed != nil {
+				updated, removed = removeValidationMember(value, tokens, allowed)
+			}
 		}
 		if !removed {
 			if updated, removed = removeValidationMember(value, tokens, nil); !removed {
@@ -62,6 +66,32 @@ func retiredPQMode(value jsontext.Value) bool {
 		return false
 	}
 	return slices.Contains([]string{"", "prefer", "require"}, strings.ToLower(strings.TrimSpace(mode)))
+}
+
+// retiredTLSAutoMember returns the check for the values that a removed tls_auto
+// setting could hold, or nil if key is not one. The endpoint works without the
+// setting, so it must not be disabled. Endpoint has already cleared the keys.
+func retiredTLSAutoMember(parent, key string) func(jsontext.Value) bool {
+	switch normalizeField(parent) + "." + normalizeField(key) {
+	case "tlsauto.caalgorithm":
+		return decodes[string]
+	case "ech.pq":
+		return decodes[bool]
+	case "tlsauto.cas":
+		return decodes[[]struct {
+			ID           string `json:"id"`
+			Algorithm    string `json:"algorithm"`
+			CACertBase64 []byte `json:"caCertBase64"`
+			CAKeyBase64  []byte `json:"caKeyBase64"`
+		}]
+	default:
+		return nil
+	}
+}
+
+func decodes[T any](value jsontext.Value) bool {
+	var out T
+	return json.Unmarshal(value, &out, json.RejectUnknownMembers(true), json.MatchCaseInsensitiveNames(true)) == nil
 }
 
 // removeValidationMember removes the member at path. A non-nil allowed limits

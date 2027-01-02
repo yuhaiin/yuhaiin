@@ -337,12 +337,11 @@ func contractTransport(config contract.Transport, lis netapi.Listener) (netapi.L
 			}
 		}
 		return ytls.NewTlsAutoServer(ytls.TlsAutoServerConfig{
-			CACert:        tlsAuto.CACertBase64,
-			CAKey:         tlsAuto.CAKeyBase64,
-			AdditionalCAs: tlsAutoAdditionalCAs(tlsAuto.CAs),
-			NextProtos:    tlsAuto.NextProtos,
-			ServerNames:   tlsAuto.ServerNames,
-			ECH:           ech,
+			CACert:      tlsAuto.CACertBase64,
+			CAKey:       tlsAuto.CAKeyBase64,
+			NextProtos:  tlsAuto.NextProtos,
+			ServerNames: tlsAuto.ServerNames,
+			ECH:         ech,
 		}, lis)
 	case contract.TransportHTTPMock:
 		return mock.NewServer(mock.ServerConfig{}, lis)
@@ -425,17 +424,6 @@ func contractProtocol(config contract.Protocol, lis netapi.Listener, handler net
 	default:
 		return nil, fmt.Errorf("unsupported contract inbound protocol %q", config.Type)
 	}
-}
-
-func tlsAutoAdditionalCAs(cas []contract.TLSAutoCA) []ytls.TlsAutoCA {
-	if len(cas) == 0 {
-		return nil
-	}
-	out := make([]ytls.TlsAutoCA, 0, len(cas))
-	for _, ca := range cas {
-		out = append(out, ytls.TlsAutoCA{CACert: ca.CACertBase64, CAKey: ca.CAKeyBase64})
-	}
-	return out
 }
 
 func serverTLSConfig(config contract.ServerTLSConfig) ytls.ServerConfig {
@@ -536,7 +524,7 @@ func listenHysteria2(config contract.Inbound, handler netapi.Handler, verifiers 
 			if len(auto.ServerNames) == 0 {
 				return nil, errors.New("hysteria2 TLS-auto requires serverNames")
 			}
-			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, AdditionalCAs: tlsAutoAdditionalCAs(auto.CAs), ServerNames: auto.ServerNames}
+			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, ServerNames: auto.ServerNames}
 			if auto.ECH != nil {
 				options.ECH = ytls.TlsAutoECH{Enable: auto.ECH.Enabled, Config: auto.ECH.ConfigBase64, PrivateKey: auto.ECH.PrivateKeyBase64}
 			}

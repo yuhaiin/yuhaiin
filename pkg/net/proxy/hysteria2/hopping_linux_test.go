@@ -51,7 +51,7 @@ func TestPortHoppingKeepsTCPAndUDPSessions(t *testing.T) {
 			t.Parallel()
 			_, ca, server, handler := newTestServerWithConfig(t, tc.bind, tc.password, inbound.Hysteria2Protocol{HopPorts: tc.ports})
 			parent := &hoppingTestDialer{}
-			client, err := NewClient(node.Hysteria2{Host: net.JoinHostPort(tc.ip, tc.ports), Auth: "secret", TLS: node.TLS{CACert: [][]byte{ca}, ServerNames: []string{"test.example"}}, SalamanderPassword: tc.password, HopIntervalSeconds: 5}, parent)
+			client, err := NewClient(node.Hysteria2{Host: net.JoinHostPort(tc.ip, tc.ports), Auth: "secret", TLS: node.TLS{CACert: ca, ServerNames: []string{"test.example"}}, SalamanderPassword: tc.password, HopIntervalSeconds: 5}, parent)
 			if err != nil {
 				t.Fatal(err)
 			}

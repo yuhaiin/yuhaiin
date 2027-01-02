@@ -2,6 +2,7 @@ package tls
 
 import (
 	"bytes"
+	"crypto/hpke"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -57,80 +58,77 @@ func runTLSHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) (tls.Connec
 	return cli.ConnectionState(), nil
 }
 
-func TestMultiCATLSAutoSelection(t *testing.T) {
-	ecdsaCA, err := cert.GenerateCaWithAlgorithm(cert.KeyAlgorithmECDSA)
-	if err != nil {
-		t.Fatalf("GenerateCaWithAlgorithm(ecdsa): %v", err)
-	}
-	mldsaCA, err := cert.GenerateCaWithAlgorithm(cert.KeyAlgorithmMLDSA65)
-	if err != nil {
-		t.Fatalf("GenerateCaWithAlgorithm(mldsa65): %v", err)
-	}
-
-	ecdsaCert, _ := ecdsaCA.CertBytes()
-	ecdsaKey, _ := ecdsaCA.PrivateKeyBytes()
-	mldsaCert, _ := mldsaCA.CertBytes()
-	mldsaKey, _ := mldsaCA.PrivateKeyBytes()
-
-	srvCfg, err := NewTLSAutoConfig(TlsAutoServerConfig{
-		CACert: ecdsaCert,
-		CAKey:  ecdsaKey,
-		AdditionalCAs: []TlsAutoCA{
-			{CACert: mldsaCert, CAKey: mldsaKey},
-		},
-		ServerNames: []string{"dual.example.com"},
-	})
-	if err != nil {
-		t.Fatalf("NewTLSAutoConfig: %v", err)
-	}
-
-	// Client advertising MLDSA65 gets ML-DSA-65 certificate.
-	pqCert, err := srvCfg.GetCertificate(&tls.ClientHelloInfo{
-		ServerName:       "dual.example.com",
-		SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.MLDSA65},
-	})
-	if err != nil {
-		t.Fatalf("GetCertificate(PQ): %v", err)
-	}
-	if got := cert.DetectKeyAlgorithm(pqCert.Leaf.PublicKey); got != cert.KeyAlgorithmMLDSA65 {
-		t.Fatalf("expected ML-DSA-65 leaf for PQ client, got %s", got)
-	}
-
-	// Legacy client advertising only ECDSA gets ECDSA certificate.
-	legacyCert, err := srvCfg.GetCertificate(&tls.ClientHelloInfo{
-		ServerName:       "dual.example.com",
-		SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
-	})
-	if err != nil {
-		t.Fatalf("GetCertificate(legacy): %v", err)
-	}
-	if got := cert.DetectKeyAlgorithm(legacyCert.Leaf.PublicKey); got != cert.KeyAlgorithmECDSA {
-		t.Fatalf("expected ECDSA leaf for legacy client, got %s", got)
-	}
-
-	// End-to-end handshake trusting both CAs works cleanly.
-	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM(ecdsaCert)
-	roots.AppendCertsFromPEM(mldsaCert)
-	if _, err := runTLSHandshake(t, srvCfg, &tls.Config{
-		ServerName: "dual.example.com",
-		RootCAs:    roots,
-	}); err != nil {
-		t.Fatalf("dual-CA handshake failed: %v", err)
+// A saved ML-DSA CA keeps working, and issues ML-DSA leaves even when the
+// caller prefers another leaf algorithm.
+func TestTLSAutoLeafAlgorithm(t *testing.T) {
+	for _, tt := range []struct {
+		ca, want string
+		leaf     x509.PublicKeyAlgorithm
+	}{
+		{ca: cert.KeyAlgorithmRSA, want: cert.KeyAlgorithmRSA},
+		{ca: cert.KeyAlgorithmRSA, leaf: x509.ECDSA, want: cert.KeyAlgorithmECDSA},
+		{ca: cert.KeyAlgorithmECDSA, want: cert.KeyAlgorithmECDSA},
+		{ca: cert.KeyAlgorithmMLDSA65, leaf: x509.ECDSA, want: cert.KeyAlgorithmMLDSA65},
+	} {
+		ca, err := cert.GenerateCaWithAlgorithm(tt.ca)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caPEM, _ := ca.CertBytes()
+		caKey, _ := ca.PrivateKeyBytes()
+		server, err := NewTLSAutoConfig(TlsAutoServerConfig{CACert: caPEM, CAKey: caKey, LeafAlgorithm: tt.leaf, ServerNames: []string{"a.example"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err := runTLSHandshake(t, server, ParseTLSConfig(TLSConfig{ServerNames: []string{"a.example"}, CACert: caPEM}))
+		if err != nil {
+			t.Fatalf("%s: %v", tt.ca, err)
+		}
+		if got := cert.DetectKeyAlgorithm(state.PeerCertificates[0].PublicKey); got != tt.want {
+			t.Errorf("%s CA with leaf %v issued %s, want %s", tt.ca, tt.leaf, got, tt.want)
+		}
 	}
 }
 
-func TestNewECHConfigWithPQLandmark(t *testing.T) {
-	privBytes, echCfg, err := NewECHConfigWithKEM(7, []byte("outer.example.com"), true)
-	if err != nil {
-		t.Fatalf("NewECHConfigWithKEM(pq=true): %v", err)
+// One ca_cert bundle trusts both the old and the new CA during a rotation.
+func TestClientCABundle(t *testing.T) {
+	var bundle []byte
+	var servers []*tls.Config
+	for range 2 {
+		ca, err := cert.GenerateCa()
+		if err != nil {
+			t.Fatal(err)
+		}
+		caPEM, _ := ca.CertBytes()
+		bundle = append(bundle, caPEM...)
+		servers = append(servers, TlsAutoConfig(ca, nil, []string{"a.example"}))
 	}
-	spec, err := echCfg.Spec()
-	if err != nil {
-		t.Fatalf("echCfg.Spec: %v", err)
+	for _, server := range servers {
+		if _, err := runTLSHandshake(t, server, ParseTLSConfig(TLSConfig{ServerNames: []string{"a.example"}, CACert: bundle})); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if spec.KEM != 0x647a {
-		t.Fatalf("expected MLKEM768-X25519 KEM 0x647a, got 0x%04x", spec.KEM)
+}
+
+// Earlier versions could generate an ECH key with the hybrid KEM. A saved one
+// keeps working.
+func TestSavedHybridECHConfig(t *testing.T) {
+	kem := hpke.MLKEM768X25519()
+	key, err := kem.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	privBytes, err := key.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	echCfg, err := ECHConfigSpec{
+		Version: 0xfe0d, ID: 7, KEM: kem.ID(), PublicKey: key.PublicKey().Bytes(),
+		CipherSuites:      []CipherSuite{{KDF: 0x0001, AEAD: 0x0003}},
+		MaximumNameLength: 32, PublicName: []byte("outer.example.com"),
+	}.Bytes()
+	if err != nil {
+		t.Fatal(err)
 	}
 	echList, err := ECHConfigList([]ECHConfig{echCfg})
 	if err != nil {
@@ -152,9 +150,8 @@ func TestNewECHConfigWithPQLandmark(t *testing.T) {
 		t.Fatalf("NewTLSAutoConfig(PQ ECH): %v", err)
 	}
 	cliCfg := ParseTLSConfig(TLSConfig{
-		Enable:      true,
 		ServerNames: []string{"inner.example.com"},
-		CACert:      [][]byte{caPEM},
+		CACert:      caPEM,
 		ECHConfig:   echList,
 	})
 	state, err := runTLSHandshake(t, srvCfg, cliCfg)
@@ -194,7 +191,7 @@ func TestHybridKeyExchangeWithFallback(t *testing.T) {
 			previous := slog.Default().Handler()
 			log.SetDefault(slog.NewTextHandler(&logs, nil))
 			t.Cleanup(func() { log.SetDefault(previous) })
-			client := ParseTLSConfig(TLSConfig{Enable: true, ServerNames: []string{"pq.example.com"}, CACert: [][]byte{caPEM}})
+			client := ParseTLSConfig(TLSConfig{ServerNames: []string{"pq.example.com"}, CACert: caPEM})
 			for range 2 {
 				state, err := runTLSHandshake(t, server, client)
 				if err != nil {

@@ -121,7 +121,7 @@ func TestCompatibilityOverTLS(t *testing.T) {
 			t.Cleanup(func() { srv.Close() })
 
 			tlsProxy, err := ytls.NewClient(ytls.TLSConfig{
-				Enable: true, CACert: [][]byte{caCert},
+				CACert:      caCert,
 				ServerNames: []string{"*.example.com"}, NextProtos: tc.alpn,
 			}, &addressDialer{addr: listener.Addr().String()})
 			assert.NoError(t, err)

@@ -56,7 +56,6 @@ func main() {
 				Port: 443,
 			}),
 			protocol(contractnode.TLS{
-				Enable:             true,
 				InsecureSkipVerify: true,
 				ServerNames:        []string{"ip.sb"},
 			}),
