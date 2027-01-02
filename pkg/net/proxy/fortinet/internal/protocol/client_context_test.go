@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/internal/testutil/leaktest"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 func TestLoginContextResponseBodyReadErrors(t *testing.T) {
@@ -100,7 +99,7 @@ func TestRunClientContextCancellationClosesTransportAndTUN(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)
 	go func() {
-		_, err := RunClientContext(ctx, clientConn, Config{}, tun, vlog.Discard())
+		_, err := RunClientContext(ctx, clientConn, Config{}, tun)
 		result <- err
 	}()
 

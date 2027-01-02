@@ -10,13 +10,11 @@ package protocol
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net"
 	"sync"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/ppp"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 // maxInnerPacket bounds a packet read from the TUN.
@@ -24,9 +22,8 @@ const maxInnerPacket = 65535
 
 // pppLink couples a framed net.Conn to a PPP session and a TUN.
 type pppLink struct {
-	conn   net.Conn
-	tun    io.ReadWriteCloser
-	logger *vlog.Logger
+	conn net.Conn
+	tun  io.ReadWriteCloser
 	// datagram is true when the carrier is DTLS: each datagram holds exactly one
 	// framed record, so records are read whole rather than streamed. Over the TLS
 	// carrier records are a byte stream and this is false.
@@ -43,14 +40,6 @@ type pppLink struct {
 	done      chan struct{}
 	closeOnce sync.Once
 	err       error
-}
-
-// probe runs PPP's own liveness check over the link's current carrier.
-func (l *pppLink) probe(ctx context.Context) error {
-	if l.client == nil {
-		return errors.New("fortinet: only a client link probes")
-	}
-	return l.client.SendEcho(ctx)
 }
 
 // SendPPP writes one PPP frame to the tunnel, wrapped in the Fortinet header. It

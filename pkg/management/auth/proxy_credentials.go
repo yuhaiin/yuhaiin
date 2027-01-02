@@ -15,7 +15,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )

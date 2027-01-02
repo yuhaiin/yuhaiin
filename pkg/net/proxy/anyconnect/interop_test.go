@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"os"
 	"strconv"
@@ -44,11 +43,11 @@ func TestOcservAnyConnectRejectsBadPassword(t *testing.T) {
 		t.Skip("set ANYCONNECT_TEST_GATEWAY to run the ocserv integration test")
 	}
 	leaktest.VerifyNoGoroutineLeaks(t)
-	dev, unregister := registerAnyConnectTestTUN(t)
-	defer unregister()
+	dev := testutil.NewVirtualTUN()
+	defer dev.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	_, _, err := Dial(ctx, ocservConfig("wrong-password", dev.Name()))
+	_, _, err := Dial(ctx, ocservConfig("wrong-password", dev))
 	if !errors.Is(err, client.ErrAuth) {
 		t.Fatalf("Dial() error = %v, want client.ErrAuth", err)
 	}
@@ -114,17 +113,14 @@ func BenchmarkOcservAnyConnectConnect(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		dev, unregister := registerAnyConnectTestTUN(b)
-		sess, _, err := Dial(b.Context(), ocservConfig("test-password", dev.Name()))
+		dev := testutil.NewVirtualTUN()
+		sess, _, err := Dial(b.Context(), ocservConfig("test-password", dev))
 		if err != nil {
-			unregister()
 			b.Fatal(err)
 		}
 		if err := sess.Close(); err != nil {
-			unregister()
 			b.Fatal(err)
 		}
-		unregister()
 	}
 }
 
@@ -145,33 +141,22 @@ func BenchmarkOcservAnyConnectUDPEcho(b *testing.B) {
 	}
 }
 
-func registerAnyConnectTestTUN(tb testing.TB) (*testutil.VirtualTUN, func()) {
-	tb.Helper()
-	dev, unregister, err := testutil.NewVirtualTUN(fmt.Sprintf("ac-%d", time.Now().UnixNano()))
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return dev, unregister
-}
-
 func dialOcserv(tb testing.TB, password string) (*testutil.VirtualTUN, client.Session, client.Result) {
 	tb.Helper()
-	dev, unregister := registerAnyConnectTestTUN(tb)
+	dev := testutil.NewVirtualTUN()
 	ctx, cancel := context.WithTimeout(tb.Context(), 30*time.Second)
 	defer cancel()
-	sess, result, err := Dial(ctx, ocservConfig(password, dev.Name()))
+	sess, result, err := Dial(ctx, ocservConfig(password, dev))
 	if err != nil {
-		unregister()
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
 		_ = sess.Close()
-		unregister()
 	})
 	return dev, sess, result
 }
 
-func ocservConfig(password, tunName string) Config {
+func ocservConfig(password string, device io.ReadWriteCloser) Config {
 	port := 8443
 	if value := os.Getenv("ANYCONNECT_TEST_PORT"); value != "" {
 		parsed, err := strconv.Atoi(value)
@@ -187,8 +172,7 @@ func ocservConfig(password, tunName string) Config {
 		Password: password,
 		Insecure: true,
 		NoDTLS:   true,
-		TUNName:  tunName,
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Device:   device,
 	}
 }
 

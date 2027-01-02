@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )

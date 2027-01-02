@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"hash"
 	"slices"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // Inbound reject sentinels. Open runs on every datagram that reaches an SA,
@@ -78,11 +80,11 @@ func NewAESGCMESPCrypter(keyBits int, encKey []byte) (ESPCrypter, error) {
 // framing (8-octet IV, 16-octet tag, salt||IV nonce) matches AES-GCM-16, so it
 // reuses the same prepared-AEAD crypter.
 func NewChaCha20Poly1305ESPCrypter(encKey []byte) (ESPCrypter, error) {
-	const kl = ChaCha20Poly1305KeySize
+	const kl = chacha20poly1305.KeySize
 	if len(encKey) < kl+4 {
 		return nil, fmt.Errorf("cryptoutil: ChaCha20 key too short (%d, need %d)", len(encKey), kl+4)
 	}
-	aead, err := NewChaCha20Poly1305(encKey[:kl])
+	aead, err := chacha20poly1305.New(encKey[:kl])
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 )
 
 // ServerHandler receives events after the server has authenticated the peer.
@@ -248,9 +248,3 @@ func (s *ServerSession) ipcp(pkt cpPacket) error {
 	}
 	return nil
 }
-
-// ServerAddress returns the server's negotiated IPv4 address.
-func (s *ServerSession) ServerAddress() net.IP { return append(net.IP(nil), s.localIP...) }
-
-// ClientAddress returns the IPv4 address reserved for this session.
-func (s *ServerSession) ClientAddress() net.IP { return append(net.IP(nil), s.clientIP...) }

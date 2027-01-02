@@ -77,3 +77,14 @@ func ClientHLAKFromHash(passwordHash [16]byte, ntResponse [NTResponseLen]byte) [
 	copy(hlak[16:], recv)
 	return hlak
 }
+
+// EAPMSK derives the 64-octet EAP-MSCHAPv2 master session key: the receive and
+// send keys of the authenticator, zero-padded. This order follows strongSwan and
+// Windows.
+func EAPMSK(passwordHash [16]byte, ntResponse [NTResponseLen]byte) []byte {
+	masterKey := getMasterKey(ntPasswordHashHash(passwordHash), ntResponse)
+	msk := make([]byte, 64)
+	copy(msk[:16], getAsymmetricStartKey(masterKey, 16, false, true))
+	copy(msk[16:32], getAsymmetricStartKey(masterKey, 16, true, true))
+	return msk
+}

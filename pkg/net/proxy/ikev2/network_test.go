@@ -11,7 +11,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netstate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/ike"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/internal/testutil/leaktest"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 func TestIKEHandshakeCancellationAndOwnershipTransfer(t *testing.T) {
@@ -69,7 +68,7 @@ func TestNetworkRecoveryNeverInvokesUnnegotiatedMOBIKE(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	s := &session{ike: ike.NewClient(ike.ClientConfig{}), stopKA: make(chan struct{}), logger: vlog.Discard()}
+	s := &session{ike: ike.NewClient(ike.ClientConfig{}), stopKA: make(chan struct{})}
 	s.conn.Store(raw)
 	s.startNetworkRecovery()
 	defer s.networkRegistration.Close()
@@ -84,7 +83,7 @@ func TestNetworkRecoveryNeverInvokesUnnegotiatedMOBIKE(t *testing.T) {
 func TestIKERecoveryCoalescesInvalidationsAndStopsRetries(t *testing.T) {
 	leaktest.VerifyNoGoroutineLeaks(t)
 	old, fresh := new(net.UDPConn), new(net.UDPConn)
-	s := &session{stopKA: make(chan struct{}), networkWake: make(chan *net.UDPConn, 1), networkDone: make(chan struct{}), logger: vlog.Discard()}
+	s := &session{stopKA: make(chan struct{}), networkWake: make(chan *net.UDPConn, 1), networkDone: make(chan struct{})}
 	s.conn.Store(old)
 	initial := &networkAffinity{conn: old}
 	initial.invalid.Store(true)

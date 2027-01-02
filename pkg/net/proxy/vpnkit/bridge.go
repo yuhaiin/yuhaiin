@@ -5,11 +5,12 @@ package vpnkit
 import (
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"io"
 	"net"
 	"net/netip"
 	"sync"
+
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 
 	vpnclient "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
@@ -31,9 +32,6 @@ func newPacketBridge() *packetBridge {
 	return &packetBridge{ready: make(chan struct{})}
 }
 func (b *packetBridge) Attach(cfg vpnclient.Result) (*wireguard.LightweightNetTun, error) {
-	if cfg.Layer2 {
-		return nil, errors.New("vpnkit: layer 2 tunnels are unsupported")
-	}
 	var prefixes []netip.Prefix
 	for _, addr := range []struct {
 		ip   net.IP

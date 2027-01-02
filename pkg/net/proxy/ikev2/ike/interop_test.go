@@ -5,7 +5,6 @@ package ike
 import (
 	"bytes"
 	"errors"
-	"io"
 	"net"
 	"os"
 	"strconv"
@@ -15,7 +14,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/internal/testutil"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/internal/testutil/leaktest"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 func TestStrongSwanIKEv2UDP(t *testing.T) {
@@ -141,7 +139,6 @@ func strongSwanConfig(password string) ClientConfig {
 		RemoteID:    identityPointer(FQDNIdentity("vpn.test")),
 		EAPUsername: "alice",
 		EAPPassword: password,
-		Logger:      vlog.Text(io.Discard),
 	}
 }
 
@@ -169,7 +166,7 @@ func strongSwanUDPEchoPacket(client *Client, tunnel dataplane.Tunnel, src net.IP
 		return nil, errors.New("IKEV2_TEST_ECHO_IP must be an IPv4 address")
 	}
 	inner := testutil.IPv4UDP(src, echoIP.To4(), 40123, 4242, data)
-	packet, err := tunnel.Encapsulate(inner)
+	packet, err := tunnel.AppendEncapsulated(nil, inner)
 	if err != nil {
 		return nil, err
 	}

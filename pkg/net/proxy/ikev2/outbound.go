@@ -3,6 +3,8 @@ package ikev2
 import (
 	"context"
 	"errors"
+	"io"
+
 	"github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit"
@@ -28,9 +30,9 @@ func NewOutbound(c node.IKEv2, up netapi.Proxy) (netapi.Proxy, error) {
 	if c.LocalID == "" || c.PSK == "" {
 		return nil, errors.New("ikev2: local ID and PSK are required")
 	}
-	return vpnkit.NewOutbound("ikev2", int(c.MTU), func(ctx context.Context, tun string) (client.Session, client.Result, error) {
+	return vpnkit.NewOutbound("ikev2", int(c.MTU), func(ctx context.Context, device io.ReadWriteCloser) (client.Session, client.Result, error) {
 		return Dial(ctx, Config{Server: host, Port: p, LocalID: c.LocalID, ServerID: c.ServerID,
 			PSK: c.PSK, EAPUser: c.Username, EAPPassword: c.Password, TCP: c.TCP,
-			TUNName: tun, DialContext: vpnkit.EndpointDialer(up)})
+			Device: device, DialContext: vpnkit.EndpointDialer(up)})
 	}, c.TCPSettings)
 }

@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"fmt"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // SKCipher protects the encrypted (SK) payload. It handles both AEAD ciphers
@@ -76,7 +78,7 @@ func NewAESGCMSKCipher(keyBits int) (SKCipher, error) {
 // generic AEAD implementation; only the key is fixed at 256 bits and there is no
 // key-length attribute to negotiate.
 func NewChaCha20Poly1305SKCipher() (SKCipher, error) {
-	return &aeadCipher{keyLen: ChaCha20Poly1305KeySize, mkAEAD: NewChaCha20Poly1305}, nil
+	return &aeadCipher{keyLen: chacha20poly1305.KeySize, mkAEAD: chacha20poly1305.New}, nil
 }
 
 // newGCMAEAD builds an AES-GCM AEAD from a bare AES key (no salt).

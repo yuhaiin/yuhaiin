@@ -5,35 +5,12 @@ import (
 	"net/netip"
 )
 
-// routeTable maps an inner IP destination to the tunnel that carries it, by
-// longest-prefix match. Both address families are held side by side: a v4 trie
-// (32 bits) and a v6 trie (128 bits), selected per lookup by the address family,
-// so a dual-stack tunnel can own both a v4 and a v6 prefix.
+// routeTable maps an inner destination to the tunnel that carries it, by
+// longest-prefix match in an uncompressed binary trie per address family.
 //
-// A single-host route would do for IKEv2, where every client owns exactly one
-// assigned address per family, but WireGuard's cryptokey routing gives each peer
-// a set of prefixes (AllowedIPs) and picks the most specific match. Both fit
-// here: a /32 or /128 is just a full-length prefix, and a client's "everything
-// goes to the server" is 0.0.0.0/0 or ::/0.
-//
-// Each trie is an uncompressed binary trie over its address bits. Depth is
-// bounded by the prefix length, so the common shapes are cheap: a lone default
-// route resolves at the root, and the walk stops as soon as it runs out of
-// children.
-//
-// # Persistent, so a reader never takes a lock
-//
-// No node is ever modified once it is reachable. insert and removeOwned copy the
-// nodes along the one path they change and leave every other subtree shared,
-// so a routeTable value is a snapshot: the pump publishes one through an
-// atomic pointer and its packet path reads that snapshot with no lock at all,
-// while a writer builds the next. The cost lands on the writer, which pays at
-// most one node per prefix bit -- 33 for an IPv4 host route -- and writers run
-// at SA-lifetime rate, not packet rate.
-//
-// That property is what the code below has to preserve. Anything that writes
-// through a node pointer it did not just allocate corrupts a snapshot another
-// goroutine may be walking.
+// Nodes are never modified once they are reachable: insert and removeOwned copy
+// the nodes along the path they change. A routeTable value is therefore a
+// snapshot, which the packet path reads without a lock.
 type routeTable struct {
 	root4 *routeNode
 	root6 *routeNode
@@ -41,16 +18,11 @@ type routeTable struct {
 
 type routeNode struct {
 	child [2]*routeNode
-	val   bound
-	set   bool
+	val   Tunnel
 }
 
-// addrBits is an address read once into machine words, so a walk extracts each
-// bit with a shift rather than re-converting the address per bit. That
-// re-conversion -- As4 or As16 on every step of a walk up to 128 deep -- was a
-// tenth of the outbound path's CPU when it was profiled.
-//
-// IPv4 occupies the top 32 bits of hi; IPv6 fills hi and lo.
+// addrBits holds an address in machine words, so that a walk extracts each bit
+// with a shift. IPv4 occupies the top 32 bits of hi.
 type addrBits struct{ hi, lo uint64 }
 
 func bitsOf(a netip.Addr) addrBits {
@@ -79,42 +51,34 @@ func (t *routeTable) rootFor(a netip.Addr) **routeNode {
 }
 
 // insert adds or replaces the entry for p. The prefix's family selects the trie.
-func (t *routeTable) insert(p netip.Prefix, v bound) {
+func (t *routeTable) insert(p netip.Prefix, v Tunnel) {
 	p = p.Masked()
 	root := t.rootFor(p.Addr())
-	*root = withEntry(*root, bitsOf(p.Addr()), 0, p.Bits(), v, true)
+	*root = withEntry(*root, bitsOf(p.Addr()), 0, p.Bits(), v)
 }
 
-// withEntry returns a copy of n with the entry at depth `bits` along a's path
-// set to v (or cleared, when set is false). Only the path is copied.
-func withEntry(n *routeNode, a addrBits, depth, bits int, v bound, set bool) *routeNode {
+// withEntry returns a copy of n with the entry at depth bits along a's path set
+// to v, which may be nil. Only the path is copied.
+func withEntry(n *routeNode, a addrBits, depth, bits int, v Tunnel) *routeNode {
 	var cp routeNode
 	if n != nil {
 		cp = *n
 	}
 	if depth == bits {
-		cp.val, cp.set = v, set
-		if !set {
-			cp.val = bound{}
-		}
+		cp.val = v
 		return &cp
 	}
 	b := a.bit(depth)
-	cp.child[b] = withEntry(cp.child[b], a, depth+1, bits, v, set)
+	cp.child[b] = withEntry(cp.child[b], a, depth+1, bits, v)
 	return &cp
 }
 
 // removeOwned drops p's entry only while owner still holds it.
-//
-// Make-before-break SA replacement — install the new tunnel, then retire the old
-// — has both tunnels claiming the same prefix, and insert has already handed it
-// to the new one. An unconditional remove on the way past would tear out the
-// live route and black-hole every outbound packet from then on.
 func (t *routeTable) removeOwned(p netip.Prefix, owner Tunnel) {
 	p = p.Masked()
-	if n := t.node(p); n != nil && n.set && n.val.t == owner {
+	if n := t.node(p); n != nil && n.val == owner {
 		root := t.rootFor(p.Addr())
-		*root = withEntry(*root, bitsOf(p.Addr()), 0, p.Bits(), bound{}, false)
+		*root = withEntry(*root, bitsOf(p.Addr()), 0, p.Bits(), nil)
 	}
 }
 
@@ -129,16 +93,14 @@ func (t *routeTable) node(p netip.Prefix) *routeNode {
 	return n
 }
 
-// lookup returns the entry whose prefix matches a most specifically; its t is
-// nil when nothing does. The address family selects the trie; the walk length
-// is the family's bit width.
-func (t *routeTable) lookup(a netip.Addr) bound {
+// lookup returns the tunnel whose prefix matches a most specifically, or nil.
+func (t *routeTable) lookup(a netip.Addr) Tunnel {
 	n := *t.rootFor(a)
-	bits := a.BitLen() // 32 for v4, 128 for v6
+	bits := a.BitLen()
 	ab := bitsOf(a)
-	var best bound
+	var best Tunnel
 	for i := 0; n != nil; i++ {
-		if n.set {
+		if n.val != nil {
 			best = n.val
 		}
 		if i == bits {

@@ -7,41 +7,21 @@
 // the same TLS connection carries IP packets under an 8-octet framing. There is
 // no PPP layer — unlike SSTP, addressing is negotiated in HTTP headers.
 //
-// Like every protocol here, Dial installs no addresses, routes or DNS: it
-// returns the negotiated Result for the caller to apply. Importing this package
-// registers "anyconnect" with the client registry:
-//
-//	import _ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/anyconnect"
-//	sess, res, err := client.Dial(ctx, "anyconnect", opts)
+// Dial returns the negotiated Result for the caller to apply.
 package anyconnect
 
 import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"log/slog"
+	"io"
 	"net"
-	"os"
 	"strconv"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	engine "github.com/Asutorufa/yuhaiin/pkg/net/proxy/anyconnect/internal/protocol"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
-)
-
-func init() { client.Register("anyconnect", parseOptions) }
-
-// Option names for client.Dial.
-const (
-	OptServer   = "server"
-	OptPort     = "port"
-	OptUser     = "user"
-	OptPassword = "password"
-	OptInsecure = "insecure" // skip TLS certificate verification
-	OptNoDTLS   = "no-dtls"  // stay on the TLS data channel
-	OptTUNName  = "tun"
+	client "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
 )
 
 // defaultPort is the HTTPS port AnyConnect servers listen on.
@@ -64,9 +44,9 @@ type Config struct {
 	// NoDTLS keeps the tunnel on TLS even when the server offers a UDP channel.
 	NoDTLS bool
 	// MTU limits the inner path MTU reported to the server; zero uses the default.
-	MTU     int
-	TUNName string
-	Logger  *slog.Logger
+	MTU int
+	// Device exchanges inner packets with the tunnel. The session closes it.
+	Device io.ReadWriteCloser
 }
 
 func (c *Config) validate() error {
@@ -81,43 +61,11 @@ func (c *Config) validate() error {
 	return nil
 }
 
-func parseOptions(opts map[string]string) (client.Dialer, error) {
-	cfg := &Config{
-		// Whether the data channel ended up on UDP or fell back to TCP is
-		// operationally significant — it is the difference between a tunnel that
-		// performs and one that does not — so the engine's log is surfaced rather
-		// than discarded. The other client protocols predate this and stay quiet.
-		Logger:   slog.New(vlog.NewTextHandler(os.Stdout, slog.LevelInfo)),
-		Server:   opts[OptServer],
-		Username: opts[OptUser],
-		Password: opts[OptPassword],
-		Insecure: opts[OptInsecure] == "true",
-		NoDTLS:   opts[OptNoDTLS] == "true",
-		TUNName:  opts[OptTUNName],
-	}
-	if v := opts[OptPort]; v != "" {
-		p, err := strconv.Atoi(v)
-		if err != nil {
-			return nil, fmt.Errorf("anyconnect: invalid port %q", v)
-		}
-		cfg.Port = p
-	}
-	return dialer{cfg}, cfg.validate()
-}
-
-type dialer struct{ cfg *Config }
-
-func (d dialer) Dial(ctx context.Context) (client.Session, client.Result, error) {
-	return Dial(ctx, *d.cfg)
-}
-
-// Dial authenticates, opens the tunnel, brings up a TUN, and returns the
-// addressing the server assigned for the caller to apply.
+// Dial authenticates, opens the tunnel and returns the addressing that the server assigned.
 func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, client.Result{}, err
 	}
-	logger := vlog.From(cfg.Logger)
 	port := cfg.Port
 	if port == 0 {
 		port = defaultPort
@@ -156,21 +104,14 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 	if port != defaultPort {
 		host = addr
 	}
-	tun, err := dataplane.OpenTUN(cfg.TUNName)
-	if err != nil {
-		conn.Close()
-		return nil, client.Result{}, fmt.Errorf("anyconnect: open TUN: %w", err)
-	}
-
-	c := engine.NewClient(conn, tun, engine.ClientConfig{
+	c := engine.NewClient(conn, cfg.Device, engine.ClientConfig{
 		Host:     host,
-		Hostname: cfg.TUNName,
+		Hostname: "yuhaiin",
 		Username: cfg.Username,
 		Password: cfg.Password,
 		BaseMTU:  cfg.MTU,
 		NoDTLS:   cfg.NoDTLS,
 		DialUDP:  dtlsDialer(cfg.DialContext),
-		Logger:   logger,
 	})
 
 	// Handshake is synchronous; the context bounds it by closing the connection,
@@ -187,14 +128,13 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 
 	tcfg, err := c.Handshake()
 	if err != nil {
-		tun.Close()
 		conn.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, client.Result{}, fmt.Errorf("anyconnect: %w", ctxErr)
 		}
 		return nil, client.Result{}, client.WrapAuth(err, engine.ErrAuth)
 	}
-	logger.Printf("anyconnect: tunnel up on %s, address %s", tun.Name(), tcfg.Address)
+	log.Info("anyconnect tunnel is up", "address", tcfg.Address, "mtu", tcfg.MTU)
 
 	// Bring up the UDP data channel if the server offered one. This is best
 	// effort by design: the tunnel already works over TLS, and the protocol
@@ -203,62 +143,23 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 		c.StartDTLS()
 	}
 
-	sess := &session{engine: c, tun: tun, errc: make(chan error, 1)}
+	sess := &session{engine: c, device: cfg.Device, errc: make(chan error, 1)}
 	go func() { sess.errc <- c.Run(keepaliveInterval) }()
 
 	res := client.Result{
-		TUNName:    tun.Name(),
 		AssignedIP: tcfg.Address,
 		Netmask:    tcfg.Netmask,
-		// Gateway is the server's outer IP: the router pins a host route to it so
-		// the TLS carrier does not recurse into the tunnel.
-		Gateway: remoteIP(conn),
-		DNS:     tcfg.DNS,
-		MTU:     tcfg.MTU,
+		DNS:        tcfg.DNS,
+		MTU:        tcfg.MTU,
 	}
 	return sess, res, nil
-}
-
-// remoteIP is the server's outer address, taken from the established connection
-// so it reflects what DNS actually resolved to.
-func remoteIP(conn net.Conn) net.IP {
-	if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		return ta.IP
-	}
-	return nil
 }
 
 // session is a running AnyConnect tunnel implementing client.Session.
 type session struct {
 	engine *engine.Client
-	tun    *dataplane.TUN
+	device io.Closer
 	errc   chan error
-}
-
-// Probe implements client.Prober.
-//
-// client/liveness.go names AnyConnect's DTLS path as one that can black-hole
-// silently, and the reason it needs a probe rather than relying on the TLS
-// connection is that the two carriers fail differently: TLS surfaces a dead
-// peer through a read error, while a DTLS channel whose NAT binding has expired
-// simply stops delivering. Data goes over DTLS whenever it is up, so a healthy
-// idle TLS connection beside a dead UDP path is a tunnel that reports itself up
-// and carries nothing.
-//
-// The probe is sent on whichever carrier is currently moving data, which is the
-// only way it tests the path that matters.
-func (s *session) Probe(ctx context.Context) error { return s.engine.Probe(ctx) }
-
-// LivenessConfig implements client.LivenessTuner. A DPD round trip is one
-// datagram each way, so it is cheap enough to run often; the tolerance comes
-// from MaxFailures rather than from a long interval, because a single lost UDP
-// datagram must not be read as a dead peer.
-func (s *session) LivenessConfig() client.LivenessConfig {
-	return client.LivenessConfig{
-		Interval:    10 * time.Second,
-		Timeout:     3 * time.Second,
-		MaxFailures: 3,
-	}
 }
 
 func (s *session) Wait(ctx context.Context) error {
@@ -273,7 +174,7 @@ func (s *session) Wait(ctx context.Context) error {
 
 func (s *session) Close() error {
 	err := s.engine.Close()
-	s.tun.Close()
+	_ = s.device.Close()
 	return err
 }
 

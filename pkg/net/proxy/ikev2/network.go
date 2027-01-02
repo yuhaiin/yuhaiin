@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netstate"
 )
 
@@ -132,7 +133,7 @@ func (s *session) recoverNetwork(roam func(*net.UDPConn) error) {
 					break
 				} else {
 					netstate.RecoveryFailures.Inc()
-					s.logger.Warnf("ikev2: network recovery failed: %v", err)
+					log.Warn("ikev2 network recovery failed", "err", err)
 				}
 				timer := time.NewTimer(5 * time.Second)
 				select {

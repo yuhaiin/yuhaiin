@@ -2,11 +2,9 @@ package vpnkit
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+	"io"
 	"net"
 	"net/netip"
 	"strconv"
@@ -14,9 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
 	vpnclient "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
@@ -35,7 +33,9 @@ type Client struct {
 
 var _ netapi.Proxy = (*Client)(nil)
 
-type DialSession func(context.Context, string) (vpnclient.Session, vpnclient.Result, error)
+// DialSession starts a protocol engine, which exchanges inner packets with the
+// device and closes it with the session.
+type DialSession func(context.Context, io.ReadWriteCloser) (vpnclient.Session, vpnclient.Result, error)
 
 func NewOutbound(name string, mtu int, dial DialSession, tcp ...*transport.TCPSettings) (*Client, error) {
 	if mtu < 0 || mtu > 9000 || mtu > 0 && mtu < 576 {
@@ -48,27 +48,12 @@ func NewOutbound(name string, mtu int, dial DialSession, tcp ...*transport.TCPSe
 	if err := wireguard.ValidateTCPSettings(bridge.tcp); err != nil {
 		return nil, err
 	}
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return nil, err
-	}
-	tunName := "yuhaiin-" + hex.EncodeToString(id[:])
-	release, err := dataplane.RegisterVirtualTUN(tunName, bridge)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	session, assigned, err := dial(ctx, tunName)
+	session, assigned, err := dial(ctx, bridge)
 	if err != nil {
 		_ = bridge.Close()
 		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	if err := assigned.Validate(); err != nil {
-		_ = session.Close()
-		_ = bridge.Close()
-		return nil, fmt.Errorf("%s: invalid assigned tunnel configuration: %w", name, err)
 	}
 	if mtu > 0 {
 		if assigned.AssignedIP6 != nil && mtu < 1280 {

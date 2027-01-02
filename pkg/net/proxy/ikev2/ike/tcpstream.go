@@ -108,21 +108,6 @@ func (t *TCPStream) WriteESP(pkt []byte) error {
 	return err
 }
 
-// WriteESPBatch sends several ESP packets as one write. A stream has no
-// datagram boundary to preserve, so a burst off the GSO path becomes one
-// syscall carrying several frames -- the stream equivalent of the sendmmsg the
-// UDP path uses, and the reason the batch sender is not simply dropped here.
-func (t *TCPStream) WriteESPBatch(pkts [][]byte) error {
-	t.wmu.Lock()
-	defer t.wmu.Unlock()
-	t.wbuf = t.wbuf[:0]
-	for _, p := range pkts {
-		t.wbuf = appendTCPFrame(t.wbuf, p)
-	}
-	_, err := t.c.Write(t.wbuf)
-	return err
-}
-
 // ReadFrame returns the next frame's payload and whether it is an IKE message.
 // The slice borrows the reader's buffer and is valid only until the next call,
 // which is the same contract the datagram parsers keep.

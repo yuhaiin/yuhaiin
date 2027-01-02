@@ -1,17 +1,11 @@
-// Package mschap implements the MS-CHAPv2 authentication primitives (RFC 2759)
-// and the MPPE key derivation (RFC 3079) that a PPP client needs, plus the
-// higher-layer authentication key (HLAK) SSTP's crypto binding is built from.
-//
-// It is deliberately transport-agnostic: it computes challenge responses,
-// verifies the server's authenticator, and derives the MPPE master keys, but
-// knows nothing of PPP framing or SSTP. The IKEv2 EAP server has its own
-// MS-CHAPv2 path geared to deriving the IKEv2 MSK; this package instead derives
-// the MPPE send/receive keys, which is what SSTP binds to the TLS channel.
+// Package mschap implements MS-CHAPv2 (RFC 2759) and the key derivations built on
+// it (RFC 3079): the SSTP higher-layer authentication key and the EAP master
+// session key of IKEv2. It knows nothing of the protocols that carry it.
 //
 // The constructions are from RFC 2759 (NT hash, challenge hash, NT response,
 // authenticator response) and RFC 3079 section 3 (GetMasterKey,
 // GetAsymmetricStartKey). All are little used elsewhere and easy to get subtly
-// wrong, so each is covered by the RFCs' own test vectors.
+// wrong, so the tests use the RFCs' own vectors.
 package mschap
 
 import (
