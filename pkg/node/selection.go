@@ -29,16 +29,12 @@ type throughputRule struct {
 	minSamples int
 }
 
-func periodicThroughputRule(schedule contract.SpeedSchedule, override *contract.SpeedTestRequest) throughputRule {
+func periodicThroughputRule(schedule contract.SpeedSchedule) throughputRule {
 	if !schedule.Enabled {
 		return throughputRule{}
 	}
-	test := schedule.Test
-	if override != nil {
-		test = *override
-	}
 	// Two intervals tolerate one skipped run, including its maximum jitter.
-	return throughputRule{maxAgeMS: 2*schedule.IntervalMS + test.Effective().TimeoutMS, minSamples: 1}
+	return throughputRule{maxAgeMS: 2*schedule.IntervalMS + schedule.Test.Effective().TimeoutMS, minSamples: 1}
 }
 
 func (r throughputRule) apply(p contract.SelectorPolicy) contract.SelectorPolicy {

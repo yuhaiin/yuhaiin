@@ -13,7 +13,7 @@ func (s *ResolverConfigStore) ResponseRules(ctx context.Context) (contract.Respo
 	if s == nil || s.db == nil {
 		return out, errors.New("resolver config store database is nil")
 	}
-	err := NewSettingsStore(s.db).load(ctx, "dns", "response_rules", &out)
+	err := loadSettingsKV(ctx, s.db.Read(), "dns", "response_rules", &out)
 	return out, err
 }
 

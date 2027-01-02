@@ -154,31 +154,6 @@ func (p SelectorPolicy) Validate() error {
 			}
 		}
 	}
-	for _, entry := range []struct {
-		request           *SpeedTestRequest
-		target, direction string
-	}{
-		{p.SpeedTest, p.SpeedTarget, "download"}, {p.UploadTest, p.UploadTarget, "upload"},
-	} {
-		if entry.request == nil {
-			continue
-		}
-		request := *entry.request
-		if request.Direction == "" {
-			request.Direction = entry.direction
-		}
-		if request.Direction != entry.direction {
-			return errors.New("speed test direction does not match its configured slot")
-		}
-		if entry.target != "" {
-			request.URL = entry.target
-		}
-		if request.URL != "" {
-			if err := request.Validate(); err != nil {
-				return err
-			}
-		}
-	}
 	address, domain, ok := strings.Cut(p.UDPLatencyTarget, "/")
 	if !ok || validateProbeAddress(address) != nil || !validProbeDomain(domain) {
 		return errors.New("UDP latency target requires host:port/domain")
@@ -190,26 +165,29 @@ func (p SelectorPolicy) Validate() error {
 	}
 	for _, entry := range []struct {
 		schedule          *SpeedSchedule
-		request           *SpeedTestRequest
+		test              *SpeedTestRequest
 		target, direction string
 	}{
 		{p.PeriodicSpeed, p.SpeedTest, p.SpeedTarget, "download"}, {p.PeriodicUpload, p.UploadTest, p.UploadTarget, "upload"},
 	} {
-		if entry.schedule == nil {
+		if entry.schedule == nil && entry.test == nil {
 			continue
 		}
-		speed := entry.schedule.WithDirection(entry.direction)
-		if entry.request != nil {
-			speed.Test = *entry.request
-			speed = speed.WithDirection(entry.direction)
+		var schedule SpeedSchedule
+		if entry.schedule != nil {
+			schedule = *entry.schedule
 		}
-		if speed.Test.Direction != entry.direction {
-			return errors.New("speed schedule direction does not match its configured slot")
+		schedule = schedule.WithOverrides(entry.test, entry.target, entry.direction)
+		if schedule.Test.Direction != entry.direction {
+			return errors.New("speed test direction does not match its configured slot")
 		}
-		if entry.target != "" {
-			speed.Test.URL = entry.target
+		// Without a URL here, the instance schedule provides it.
+		if entry.test != nil && schedule.Test.URL != "" {
+			if err := schedule.Test.Validate(); err != nil {
+				return err
+			}
 		}
-		if err := speed.Validate(); err != nil {
+		if err := schedule.Validate(); err != nil {
 			return err
 		}
 	}

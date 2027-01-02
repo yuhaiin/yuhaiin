@@ -13,10 +13,11 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
+	"github.com/Asutorufa/yuhaiin/pkg/store/internal/conflict"
 )
 
 var (
-	ErrConflict = errors.New("certificate revision or issuance lease changed")
+	ErrConflict = conflict.Err
 	ErrInUse    = errors.New("certificate resource is referenced")
 )
 

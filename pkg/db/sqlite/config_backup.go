@@ -142,15 +142,6 @@ func exportConfig(ctx context.Context, db *sql.DB, mode exportMode) ([]byte, err
 
 func readConfigTable(ctx context.Context, tx *sql.Tx, table string, mode exportMode) (ConfigBackupTable, error) {
 	device := mode == exportDevice
-	if table == "inbound_traffic_control" {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_traffic_control')`).Scan(&exists); err != nil {
-			return ConfigBackupTable{}, err
-		}
-		if !exists {
-			return ConfigBackupTable{Columns: []string{"id", "config_json"}, Rows: [][]jsontext.Value{}}, nil
-		}
-	}
 	filter := configBackupFilter(table)
 	// Restore clears subscriptions, so only a device backup may carry them;
 	// their URLs can hold bearer credentials.
@@ -297,11 +288,6 @@ func ValidateConfig(ctx context.Context, db *sql.DB, data []byte) error {
 }
 
 func validateConfigTables(ctx context.Context, tx *sql.Tx, backup ConfigBackup) error {
-	// This table is lazily created by the existing inbound store. Restore must
-	// work even on an instance that has never used traffic control.
-	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS inbound_traffic_control (id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL)`); err != nil {
-		return err
-	}
 	tables := slices.Clone(configBackupTables)
 	for _, name := range deviceBackupTables {
 		if _, ok := backup.Tables[name]; !ok {

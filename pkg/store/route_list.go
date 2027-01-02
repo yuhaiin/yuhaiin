@@ -6,11 +6,11 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"strings"
 	"time"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/route/processpath"
 )
 
@@ -231,11 +231,9 @@ func decodeRouteListDetail(dataJSON string) (contractroute.RouteListDetail, erro
 	if err := json.Unmarshal([]byte(dataJSON), &detail); err != nil {
 		return contractroute.RouteListDetail{}, fmt.Errorf("decode route list contract failed: %w", err)
 	}
-	detail = normalizeRouteListDetail(detail)
-	if err := validateRouteListDetail(detail); err != nil {
-		return contractroute.RouteListDetail{}, err
-	}
-	return detail, nil
+	// Entries are checked when they are saved. One that this platform cannot
+	// use must not hide the list: applying it reports the entry instead.
+	return normalizeRouteListDetail(detail), nil
 }
 
 func normalizeRouteListDetail(detail contractroute.RouteListDetail) contractroute.RouteListDetail {

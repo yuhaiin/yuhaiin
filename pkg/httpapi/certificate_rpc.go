@@ -21,9 +21,6 @@ type CertificateController interface {
 }
 
 func certificateError(err error) error {
-	if errors.Is(err, certificates.ErrConflict) {
-		return &rpcError{status: http.StatusConflict, code: "conflict", message: err.Error()}
-	}
 	if errors.Is(err, certificates.ErrInUse) {
 		return &rpcError{status: http.StatusConflict, code: "resource_in_use", message: err.Error()}
 	}

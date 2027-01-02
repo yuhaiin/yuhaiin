@@ -190,21 +190,9 @@ func saveRouteListSettings(ctx context.Context, tx *sql.Tx, settings contractrou
 }
 
 func loadRefreshConfig(ctx context.Context, q routeQueryer, out *contractroute.ListConfig) error {
-	var data string
-	err := q.QueryRowContext(ctx, `
-		SELECT value_json
-		FROM settings_kv
-		WHERE section = 'route_extra' AND key = 'refresh_config'
-	`).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("query route refresh config failed: %w", err)
-	}
 	var refresh routeRefreshConfigJSON
-	if err := json.Unmarshal([]byte(data), &refresh); err != nil {
-		return fmt.Errorf("decode route refresh config failed: %w", err)
+	if err := loadSettingsKV(ctx, q, "route_extra", "refresh_config", &refresh); err != nil {
+		return err
 	}
 	out.RefreshInterval = refresh.RefreshInterval
 	out.Revision = refresh.Revision
@@ -217,24 +205,28 @@ func loadRefreshConfig(ctx context.Context, q routeQueryer, out *contractroute.L
 }
 
 func loadMaxMindDB(ctx context.Context, q routeQueryer, out *contractroute.ListConfig) error {
+	var geoip maxminddbGeoIPJSON
+	if err := loadSettingsKV(ctx, q, "route_extra", "maxminddb_geoip", &geoip); err != nil {
+		return err
+	}
+	out.MaxMindDBGeoIP.DownloadURL = geoip.DownloadURL
+	out.MaxMindDBGeoIP.Error = geoip.Error
+	return nil
+}
+
+// loadSettingsKV decodes a setting into value, which a missing one leaves as it is.
+func loadSettingsKV(ctx context.Context, q routeQueryer, section, key string, value any) error {
 	var data string
-	err := q.QueryRowContext(ctx, `
-		SELECT value_json
-		FROM settings_kv
-		WHERE section = 'route_extra' AND key = 'maxminddb_geoip'
-	`).Scan(&data)
+	err := q.QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section = ? AND key = ?`, section, key).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("query maxminddb geoip config failed: %w", err)
+		return fmt.Errorf("query settings %s.%s failed: %w", section, key, err)
 	}
-	var geoip maxminddbGeoIPJSON
-	if err := json.Unmarshal([]byte(data), &geoip); err != nil {
-		return fmt.Errorf("decode maxminddb geoip config failed: %w", err)
+	if err := json.Unmarshal([]byte(data), value); err != nil {
+		return fmt.Errorf("decode settings %s.%s failed: %w", section, key, err)
 	}
-	out.MaxMindDBGeoIP.DownloadURL = geoip.DownloadURL
-	out.MaxMindDBGeoIP.Error = geoip.Error
 	return nil
 }
 

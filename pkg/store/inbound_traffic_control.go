@@ -10,23 +10,11 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
-func (s *InboundStore) trafficControlTable(ctx context.Context) error {
-	if s == nil || s.db == nil {
-		return errors.New("inbound store database is nil")
-	}
-	_, err := s.db.Write().ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS inbound_traffic_control (
-			id INTEGER PRIMARY KEY CHECK(id=1),
-			config_json TEXT NOT NULL
-		)`)
-	return err
-}
-
 // TrafficControl returns an opt-in configuration. Missing rows preserve the
 // historical behavior: no bandwidth cap, no profile selection.
 func (s *InboundStore) TrafficControl(ctx context.Context) (trafficcontrol.Config, error) {
-	if err := s.trafficControlTable(ctx); err != nil {
-		return trafficcontrol.Config{}, err
+	if s == nil || s.db == nil {
+		return trafficcontrol.Config{}, errors.New("inbound store database is nil")
 	}
 	var raw string
 	err := s.db.Read().QueryRowContext(ctx, "SELECT config_json FROM inbound_traffic_control WHERE id=1").Scan(&raw)
@@ -51,8 +39,8 @@ func (s *InboundStore) SaveTrafficControl(ctx context.Context, cfg trafficcontro
 	if err := trafficcontrol.ValidateConfig(cfg); err != nil {
 		return err
 	}
-	if err := s.trafficControlTable(ctx); err != nil {
-		return err
+	if s == nil || s.db == nil {
+		return errors.New("inbound store database is nil")
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {

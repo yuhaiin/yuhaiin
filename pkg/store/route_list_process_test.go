@@ -56,3 +56,19 @@ func TestRouteListStoreValidatesProcessPatterns(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStoredProcessListWithUnusableEntriesStaysReadable(t *testing.T) {
+	db, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO route_lists_v2(id,name,list_type,source_type,updated_at,data_json)
+		VALUES('apps','Apps','process','local',1,'{"id":"apps","name":"Apps","type":"process","source":{"type":"local","local":{"lists":["foo**bar"]}}}')`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewRouteListStore(db.DB()).GetRouteList(t.Context(), "apps")
+	if err != nil || !slices.Equal(got.Source.Local.Lists, []string{"foo**bar"}) {
+		t.Fatalf("list %+v: %v", got, err)
+	}
+}

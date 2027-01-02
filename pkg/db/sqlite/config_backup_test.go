@@ -217,7 +217,7 @@ func TestLegacyConfigurationRestorePreservesNewSettingsAndResetsActivation(t *te
 		t.Fatal(err)
 	}
 	defer target.Close()
-	if _, err := target.DB().Write().ExecContext(t.Context(), `CREATE TABLE inbound_traffic_control(id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL);
+	if _, err := target.DB().Write().ExecContext(t.Context(), `
 		INSERT INTO inbound_traffic_control VALUES(1,'{"enabled":true}');
 		INSERT INTO user_usage_settings VALUES(1,'{"auditDays":42}');
 		UPDATE route_configuration_state SET applied_revision=123,applied_rules_json='[{"id":"stale"}]',applied_config_json='{"defaultMode":"direct"}' WHERE id=1`); err != nil {
@@ -239,27 +239,30 @@ func TestLegacyConfigurationRestorePreservesNewSettingsAndResetsActivation(t *te
 	}
 }
 
-func TestConfigurationPreviewDoesNotCreateLazyTrafficControlTable(t *testing.T) {
-	source, err := Open(t.Context(), filepath.Join(t.TempDir(), "source.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer source.Close()
-	data, err := ExportConfig(t.Context(), source.DB().Write())
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, err := Open(t.Context(), filepath.Join(t.TempDir(), "target.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer target.Close()
-	if err := ValidateConfig(t.Context(), target.DB().Write(), data); err != nil {
-		t.Fatal(err)
-	}
-	var exists bool
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_traffic_control')`).Scan(&exists); err != nil || exists {
-		t.Fatal("preview changed target database schema", exists, err)
+func TestTrafficControlMigrationKeepsTableOfEarlierVersions(t *testing.T) {
+	for _, used := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "state.db")
+		old := openBefore(t, "configuration", path, "inbound_traffic_control")
+		want := 0
+		if used {
+			want = 1
+			exec(t, old.DB().Write(),
+				`CREATE TABLE inbound_traffic_control (id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL)`,
+				`INSERT INTO inbound_traffic_control VALUES(1,'{"enabled":true}')`)
+		}
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got int
+		err = store.DB().Read().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM inbound_traffic_control`).Scan(&got)
+		_ = store.Close()
+		if err != nil || got != want {
+			t.Fatalf("used %v: %d rows, want %d: %v", used, got, want, err)
+		}
 	}
 }
 

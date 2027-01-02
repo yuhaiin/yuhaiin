@@ -90,8 +90,8 @@ func TestOpenBootstrapsEmptyDatabase(t *testing.T) {
 		}
 	}
 
-	if got := queryString(t, store.DB().Write(), `SELECT value FROM metadata WHERE key = 'schema_version'`); got != "29" {
-		t.Fatalf("metadata schema_version = %q, want 29", got)
+	if got := queryString(t, store.DB().Write(), `SELECT value FROM metadata WHERE key = 'schema_version'`); got != "30" {
+		t.Fatalf("metadata schema_version = %q, want 30", got)
 	}
 
 	if got := queryInt(t, store.DB().Write(), `SELECT COUNT(*) FROM migrate`); got != int64(len(migrations)) {

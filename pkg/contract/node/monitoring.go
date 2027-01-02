@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -165,6 +166,38 @@ func (s SpeedSchedule) WithDirection(direction string) SpeedSchedule {
 	}
 	return s
 }
+
+// WithOverrides is WithDirection with the test and the URL by which a selector
+// replaces those of the schedule.
+func (s SpeedSchedule) WithOverrides(test *SpeedTestRequest, url, direction string) SpeedSchedule {
+	s = s.WithDirection(direction)
+	if test != nil {
+		url = cmp.Or(url, test.URL, s.Test.URL)
+		s.Test = *test
+	}
+	s.Test.URL = cmp.Or(url, s.Test.URL)
+	return s.WithDirection(direction)
+}
+
+// SelectorSchedules returns the schedules which measure the candidates of a
+// selector: its own ones, or else those of c.
+func (c MonitoringConfig) SelectorSchedules(p SelectorPolicy) (probe ProbeSchedule, download, upload SpeedSchedule) {
+	probe, download = c.Probe, c.Speed
+	if p.Probe != nil {
+		probe = p.Probe.Effective()
+	}
+	if p.PeriodicSpeed != nil {
+		download = *p.PeriodicSpeed
+	}
+	if c.UploadSpeed != nil {
+		upload = *c.UploadSpeed
+	}
+	if p.PeriodicUpload != nil {
+		upload = *p.PeriodicUpload
+	}
+	return probe, download.WithOverrides(p.SpeedTest, p.SpeedTarget, "download"), upload.WithOverrides(p.UploadTest, p.UploadTarget, "upload")
+}
+
 func (s SpeedSchedule) Validate() error {
 	s = s.Effective()
 	if s.IntervalMS < 300_000 || s.IntervalMS > 7*86_400_000 || s.Concurrency < 1 || s.Concurrency > 2 {

@@ -57,7 +57,7 @@ func (s *NodeStore) Save(ctx context.Context, node contractnode.Node, updatedAt 
 	if err := SaveNode(ctx, tx, node, updatedAt); err != nil {
 		return err
 	}
-	if err := validateNodeDependencies(ctx, tx); err != nil {
+	if err := validateNodeDependencies(ctx, tx, node); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -136,7 +136,7 @@ func (s *NodeStore) ReplaceRemote(ctx context.Context, group string, nodes []con
 			return err
 		}
 	}
-	if err := validateNodeDependencies(ctx, tx); err != nil {
+	if err := validateNodeDependencies(ctx, tx, nodes...); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -166,7 +166,7 @@ func (s *NodeStore) Update(ctx context.Context, id string, updatedAt int64, edit
 		if err := writeNode(ctx, tx, next, updatedAt); err != nil {
 			return next, err
 		}
-		if err := validateNodeDependencies(ctx, tx); err != nil {
+		if err := validateNodeDependencies(ctx, tx, next); err != nil {
 			return next, err
 		}
 		return getNode(ctx, tx, next.ID)
