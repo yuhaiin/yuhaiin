@@ -78,7 +78,7 @@ func queuedArchiveFixture(t *testing.T, b *Backup, target string, created time.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	job.State, job.Verification = "local_ready", "ciphertext_sha256"
+	job.State = "local_ready"
 	job.ObjectKey = "recovery/" + job.InstanceID + "/" + job.BackupID + ".yhb"
 	if err := b.store.SaveRecoveryJob(t.Context(), job, "queued"); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestRecoveryUploadRequiresMatchingCiphertextReadback(t *testing.T) {
 				t.Fatal(readErr)
 			}
 			if fault == "none" {
-				if err != nil || current.State != "verified" || current.Verification != "s3_ciphertext_readback" {
+				if err != nil || current.State != "verified" {
 					t.Fatal("verified transfer not recorded", err, current.State)
 				}
 			} else if current.State == "verified" {

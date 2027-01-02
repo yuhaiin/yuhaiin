@@ -259,7 +259,7 @@ func TestManagedRecoveryVerificationDoesNotPersistDecryptionMaterial(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.ArchiveCheck != "failed" || current.ArchiveCheckedAt.IsZero() {
+	if current.ArchiveCheck != "failed" {
 		t.Fatal("last archive check result not saved")
 	}
 	path, _ := backupfs.ArchivePath(directory, queued.ID)

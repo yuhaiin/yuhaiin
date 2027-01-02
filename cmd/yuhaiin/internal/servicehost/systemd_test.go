@@ -380,7 +380,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if pid("yuhaiin.service") == before {
 		t.Fatal("capture did not actually restart the service")
 	}
-	if completed.Verification != "s3_ciphertext_readback" || completed.Size < 1 {
+	if completed.State != "verified" || completed.Size < 1 {
 		t.Fatal("readback was not recorded")
 	}
 	archivePath := filepath.Join(directory, ".recovery-archives", completed.ID+".yhb")
@@ -633,12 +633,10 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if previewed.Preview == nil || previewed.PreviewID == "" {
 		t.Fatal("restore preview has no immutable revision")
 	}
-	restoreRequest := contractrecovery.ImportActivateRequest{ID: imported.ID, ConfirmPreviewID: previewed.PreviewID, ConfirmBackupID: previewed.Preview.Manifest.ID,
-		ConfirmSourceInstanceID: previewed.Preview.Manifest.InstanceID, ConfirmTargetInstanceID: previewed.Preview.TargetInstanceID, ConfirmResultInstanceID: previewed.Preview.InstanceID,
-		ConfirmMaintenance: true, ConfirmStartupChanges: true, ConfirmSourceStopped: true, ConfirmCredentialRevival: true, ConfirmIdentityReplacement: true}
+	restoreRequest := contractrecovery.ImportActivateRequest{ID: imported.ID, PreviewID: previewed.PreviewID, Confirmed: true}
 	before = pid("yuhaiin.service")
 	invalid := restoreRequest
-	invalid.ConfirmCredentialRevival = false
+	invalid.Confirmed = false
 	if err := rpc(t.Context(), "backup.recovery.import.activate", invalid, nil); err == nil || pid("yuhaiin.service") != before {
 		t.Fatal("missing destructive consent restarted the service")
 	}
@@ -714,9 +712,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	if previewed.Preview == nil || previewed.Preview.InstanceID == completed.InstanceID {
 		t.Fatal("clone preview reused source identity")
 	}
-	cloneRequest := contractrecovery.ImportActivateRequest{ID: imported.ID, ConfirmPreviewID: previewed.PreviewID, ConfirmBackupID: previewed.Preview.Manifest.ID,
-		ConfirmSourceInstanceID: previewed.Preview.Manifest.InstanceID, ConfirmTargetInstanceID: previewed.Preview.TargetInstanceID, ConfirmResultInstanceID: previewed.Preview.InstanceID,
-		ConfirmMaintenance: true, ConfirmStartupChanges: true, ConfirmIdentityReplacement: true, ConfirmCloneEnrollment: true}
+	cloneRequest := contractrecovery.ImportActivateRequest{ID: imported.ID, PreviewID: previewed.PreviewID, Confirmed: true}
 	before = pid("yuhaiin.service")
 	if err := rpc(t.Context(), "backup.recovery.import.activate", cloneRequest, nil); err != nil {
 		if _, rejected := errors.AsType[*recoveryDrillHTTPError](err); rejected {
@@ -725,7 +721,7 @@ func TestInstalledRecoveryMaintenance(t *testing.T) {
 	}
 	wait("actual clone startup commit", func() bool {
 		status, err := recovery.RestoreStatus(t.Context(), directory)
-		return err == nil && status.Result != nil && status.Result.State == "committed" && status.Result.TransactionID == cloneRequest.ConfirmPreviewID && status.Result.InstanceID == cloneRequest.ConfirmResultInstanceID
+		return err == nil && status.Result != nil && status.Result.State == "committed" && status.Result.TransactionID == cloneRequest.PreviewID && status.Result.InstanceID == previewed.Preview.InstanceID
 	})
 	if pid("yuhaiin.service") == before {
 		t.Fatal("clone restore did not restart the service")

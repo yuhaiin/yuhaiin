@@ -51,7 +51,7 @@ func recoveryRestoreArchive(t *testing.T) ([]byte, contractrecovery.Manifest, *a
 func TestRecoveryCloneRotatesMachineKeys(t *testing.T) {
 	original := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
 	document := map[string]any{"type": "wireguard", "wireguard": map[string]any{"secretKey": original}}
-	if err := rebindRecoveryDocument(document, func(string) (string, error) { return "", errors.New("no file dependency") }, "clone"); err != nil {
+	if err := rebindRecoveryDocument(t.Context(), document, func(string) (string, error) { return "", errors.New("no file dependency") }, "clone"); err != nil {
 		t.Fatal(err)
 	}
 	encoded := document["wireguard"].(map[string]any)["secretKey"].(string)

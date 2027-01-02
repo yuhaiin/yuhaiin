@@ -120,57 +120,43 @@ func projectRecoveryTailnetIdentities(ctx context.Context, stage string, manifes
 	}
 	defer db.Close()
 	assigned := map[string]string{}
-	var walk func([]nodecontract.Protocol) error
-	walk = func(chain []nodecontract.Protocol) error {
-		for _, protocol := range chain {
-			if err := ctx.Err(); err != nil {
-				return err
+	project := func(protocol nodecontract.Protocol) error {
+		if protocol.Tailscale == nil {
+			return nil
+		}
+		input := *protocol.Tailscale
+		directory, err := tailscale.RecoveryDirectory(manifest.SourceDirectory, input)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(manifest.SourceDirectory, directory)
+		if err != nil || !filepath.IsLocal(relative) {
+			return errors.New("tailnet recovery namespace escaped deployment")
+		}
+		legacy := "tailscale"
+		if input.Hostname != "" {
+			if filepath.Base(input.Hostname) != input.Hostname || input.Hostname == "." || input.Hostname == ".." {
+				return errors.New("invalid legacy Tailnet recovery namespace")
 			}
-			if protocol.Tailscale != nil {
-				input := *protocol.Tailscale
-				directory, err := tailscale.RecoveryDirectory(manifest.SourceDirectory, input)
-				if err != nil {
-					return err
-				}
-				relative, err := filepath.Rel(manifest.SourceDirectory, directory)
-				if err != nil || !filepath.IsLocal(relative) {
-					return errors.New("tailnet recovery namespace escaped deployment")
-				}
-				legacy := "tailscale"
-				if input.Hostname != "" {
-					if filepath.Base(input.Hostname) != input.Hostname || input.Hostname == "." || input.Hostname == ".." {
-						return errors.New("invalid legacy Tailnet recovery namespace")
-					}
-					legacy = filepath.Join(legacy, input.Hostname)
-				}
-				for _, name := range []string{"lite.json", "tailscaled.state"} {
-					old := filepath.ToSlash(filepath.Join(legacy, name))
-					current := filepath.ToSlash(filepath.Join(relative, name))
-					if _, exists := projection.files[old]; !exists || old == current {
-						continue
-					}
-					if previous, exists := assigned[old]; exists && previous != current {
-						return errors.New("legacy Tailnet identity is ambiguous between configured nodes")
-					}
-					if _, exists := projection.files[current]; exists {
-						return errors.New("archive contains competing current and legacy Tailnet identities")
-					}
-					assigned[old] = current
-				}
+			legacy = filepath.Join(legacy, input.Hostname)
+		}
+		for _, name := range []string{"lite.json", "tailscaled.state"} {
+			old := filepath.ToSlash(filepath.Join(legacy, name))
+			current := filepath.ToSlash(filepath.Join(relative, name))
+			if _, exists := projection.files[old]; !exists || old == current {
+				continue
 			}
-			if protocol.NetworkSplit != nil {
-				for _, child := range []*nodecontract.Protocol{protocol.NetworkSplit.TCP, protocol.NetworkSplit.UDP} {
-					if child != nil {
-						if err := walk([]nodecontract.Protocol{*child}); err != nil {
-							return err
-						}
-					}
-				}
+			if previous, exists := assigned[old]; exists && previous != current {
+				return errors.New("legacy Tailnet identity is ambiguous between configured nodes")
 			}
+			if _, exists := projection.files[current]; exists {
+				return errors.New("archive contains competing current and legacy Tailnet identities")
+			}
+			assigned[old] = current
 		}
 		return nil
 	}
-	if err := store.NewNodeStore(sqldb.Single(db)).RangeForRecovery(ctx, func(node nodecontract.Node) error { return walk(node.Chain) }, func(store.UnsupportedResource) error { return nil }); err != nil {
+	if err := store.NewNodeStore(sqldb.Single(db)).RangeForRecovery(ctx, func(node nodecontract.Node) error { return eachProtocol(node.Chain, project) }, func(store.UnsupportedResource) error { return nil }); err != nil {
 		return err
 	}
 	for old, destination := range assigned {

@@ -30,8 +30,7 @@ The running executable, data directory and installed plist must match that
 job. Their paths must be root-owned, protected from group and public writes,
 and free of extended ACLs. Standalone, embedded, and other installations
 can use the offline CLI. Windows offline restoration
-requires elevated local NTFS volume access, including its first validation
-startup and rollback. See the [Windows recovery prerequisites](recovery-archive.md#windows-offline-recovery).
+needs a local NTFS volume. See the [Windows recovery prerequisites](recovery-archive.md#windows-offline-recovery).
 
 On Windows, backup snapshot and archive-preview staging directories, generated
 backup identity files and newly written archives use protected ACLs created
@@ -39,9 +38,8 @@ before writing content. Access is limited to the process account and Local
 System; descendants inherit the staging directory's ACL. The operation fails
 before writing secrets if the filesystem does not enforce persistent ACLs.
 Use a trusted parent directory; administrators and the account running the
-service can change its permissions. These ACL checks protect secrets; native
-volume flushing and the recovery journal provide the separate restoration
-durability mechanism.
+service can change its permissions. These ACLs protect secrets; file flushes
+and the recovery journal make the restoration durable.
 
 The full-backup interval is at least 60 minutes and at most one year. The default
 is daily, with a 30-minute per-job deadline; the maximum deadline is 24 hours.
@@ -262,22 +260,21 @@ Admission and backup-capture requests check each other's pending states in SQLit
 transactions. The existing scheduler pauses during a restore handoff; after an
 uncertain helper failure, its bounded recheck resumes work without a browser.
 
-On a supported system or lingering user `yuhaiin.service`, **Review and restore** requires typing
-the target instance ID and acknowledging service interruption/data replacement,
-restored TLS/authentication/listener inputs, and the selected identity semantics.
-Original recovery additionally requires stopped-source and revoked-credential/
-quota-rewind consent. Clone recovery requires fresh administrator enrollment,
-protocol re-enrollment and disabled outbounds/listeners/source schedules. Replacing
-a different resulting identity has its own acknowledgement. All IDs and consent
-are bound to an immutable preview ID; another preview invalidates old consent.
+On a supported system or lingering user `yuhaiin.service`, **Review and restore**
+lists what the previewed restore does: the backup and both instance IDs, the
+service interruption, the restored TLS/authentication/listener inputs, and
+whether the original identity or a new clone runs afterwards. One confirmation
+covers the listed consequences. It is bound to the immutable preview ID, so
+another preview invalidates it.
 The Web flow accepts the same application version/platform only. Reviewed version
 changes remain an explicit offline operation.
 
-Preview seals the **projected** plaintext files, including rewritten SQLite and
-clone identities, using streamed size/SHA-256 and observed schema versions. It
-stores no decryption key. The independent service helper takes the existing
+Preview records the size and SHA-256 of the **projected** plaintext files,
+including rewritten SQLite and clone identities, in `plan.json` beside them; the
+import record keeps the digest of that plan. No decryption key is stored. The
+independent service helper takes the existing
 maintenance lease, stops the service, excludes active SQLite/lifecycle owners,
-revalidates staged contents, target identity and protocol-file inventory, then
+checks staged contents, target identity and protocol-file inventory, then
 uses the existing activation journal/recovery point. A clean shutdown may remove
 WAL/SHM sidecars; their current originals are saved if present and never installed
 from an archive.
@@ -319,8 +316,7 @@ RSS or WAN throughput. The parent has no equivalent import operation.
 [Raw results](archive/benchmarks/recovery-2026-10-27/import-staging.txt) are retained;
 the benchmark is also run by the existing reliability workflow.
 
-The Web import publisher and retrieval owner use the same native durability
-operation on Windows and therefore require elevated local NTFS access. Their
+The Web import publisher and retrieval owner also work on Windows. Their
 publication support does not install a Windows service coordinator: automatic
 disruptive maintenance requires a qualified systemd or launchd installation. Use the
 documented offline CLI on other hosts. Native Windows qualification includes
@@ -496,10 +492,9 @@ this command is not a general directory cleaner. Clone restoration disables
 inherited cleanup consent as well as capture scheduling.
 
 Each invocation scans at most 16,384 root entries and removes at most 32 copies.
-It writes a private durable cleanup intent containing only the UUID and metadata
-digest, then renames to `.recovery-pruning-<uuid>`. Interrupted removal resumes on
-the next explicitly enabled invocation, including when metadata was already
-removed. Confined `os.Root` traversal does not follow symlinks outside a copy;
+It renames a copy to `.recovery-pruning-<uuid>` before removing it, so an
+interrupted removal never leaves a partial directory that looks usable. The next
+enabled invocation finishes it. Confined `os.Root` traversal does not follow symlinks outside a copy;
 open old SQLite owners prevent its deletion. Cancellation is checked between
 bounded directory batches and children; a filesystem syscall cannot be forcibly
 interrupted. The CLI startup uses a five-second cooperative deadline and logs a

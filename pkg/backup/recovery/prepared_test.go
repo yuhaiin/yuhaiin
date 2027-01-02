@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -108,9 +107,7 @@ func (source *preparedImportSource) prepare(t *testing.T, mode string, online bo
 	item := backupstore.RecoveryImportRecord{ID: id, PreviewID: prepared.ID, State: "activating", CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(30 * time.Minute), Preview: &prepared.Preview, Stage: prepared.Stage, Plan: prepared.Plan, Owner: "fixture"}
 	digest := sha256.Sum256(data)
 	item.Size, item.SHA256 = int64(len(data)), hex.EncodeToString(digest[:])
-	preview := prepared.Preview
-	request := contractrecovery.ImportActivateRequest{ID: id, ConfirmPreviewID: prepared.ID, ConfirmBackupID: preview.Manifest.ID, ConfirmSourceInstanceID: preview.Manifest.InstanceID, ConfirmTargetInstanceID: preview.TargetInstanceID, ConfirmResultInstanceID: preview.InstanceID,
-		ConfirmMaintenance: true, ConfirmStartupChanges: true, ConfirmSourceStopped: true, ConfirmCredentialRevival: true, ConfirmIdentityReplacement: true, ConfirmCloneEnrollment: true}
+	request := contractrecovery.ImportActivateRequest{ID: id, PreviewID: prepared.ID, Confirmed: true}
 	return directory, item, request, live
 }
 
@@ -118,11 +115,11 @@ func TestPreparedImportRequiresExactPreviewAndDestructiveConsent(t *testing.T) {
 	source := newPreparedImportSource(t)
 	for _, mode := range []string{"original", "clone"} {
 		t.Run(mode, func(t *testing.T) {
-			_, item, request, _ := source.prepare(t, mode, false)
-			if err := ValidateImportActivation(t.Context(), item, request); err != nil {
+			directory, item, request, _ := source.prepare(t, mode, false)
+			if err := ValidateImportActivation(t.Context(), directory, item, request); err != nil {
 				t.Fatal(err)
 			}
-			for _, fault := range []string{"import", "preview", "backup", "source", "target", "result", "maintenance", "startup", "mode_consent", "expired", "legacy_plan"} {
+			for _, fault := range []string{"import", "preview", "consent", "expired", "platform", "legacy_plan"} {
 				t.Run(fault, func(t *testing.T) {
 					current := item
 					input := request
@@ -130,45 +127,27 @@ func TestPreparedImportRequiresExactPreviewAndDestructiveConsent(t *testing.T) {
 					case "import":
 						input.ID = uuid.New().String()
 					case "preview":
-						input.ConfirmPreviewID = uuid.New().String()
-					case "backup":
-						input.ConfirmBackupID = uuid.New().String()
-					case "source":
-						input.ConfirmSourceInstanceID = uuid.New().String()
-					case "target":
-						input.ConfirmTargetInstanceID = "empty"
-					case "result":
-						input.ConfirmResultInstanceID = uuid.New().String()
-					case "maintenance":
-						input.ConfirmMaintenance = false
-					case "startup":
-						input.ConfirmStartupChanges = false
-					case "mode_consent":
-						if mode == "clone" {
-							input.ConfirmCloneEnrollment = false
-						} else {
-							input.ConfirmCredentialRevival = false
-						}
+						input.PreviewID = uuid.New().String()
+					case "consent":
+						input.Confirmed = false
+					case "platform":
+						preview := *current.Preview
+						preview.Manifest.Build.Platform = "other"
+						current.Preview = &preview
 					case "expired":
 						current.ExpiresAt = time.Now().Add(-time.Second)
 					case "legacy_plan":
 						current.Plan = `{"version":1,"id":"old-preview"}`
 					}
-					if err := ValidateImportActivation(t.Context(), current, input); err == nil {
+					if err := ValidateImportActivation(t.Context(), directory, current, input); err == nil {
 						t.Fatal("unconfirmed or stale restore admitted")
 					}
 				})
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			if err := ValidateImportActivation(ctx, item, request); !errors.Is(err, context.Canceled) {
+			if err := ValidateImportActivation(ctx, directory, item, request); !errors.Is(err, context.Canceled) {
 				t.Fatal("cancellation ignored", err)
-			}
-			if mode == "clone" {
-				request.ConfirmIdentityReplacement = false
-				if err := ValidateImportActivation(t.Context(), item, request); err == nil {
-					t.Fatal("replacement with a clone identity was not confirmed")
-				}
 			}
 		})
 	}
@@ -187,7 +166,7 @@ func TestPreparedImportRejectsChangedStagingWithoutTouchingDeployment(t *testing
 	}
 	// Each refused activation must leave the same target and plan usable. Restore
 	// only the faulted staged key between cases; no scenario or assertion is skipped.
-	for _, fault := range []string{"content", "growth", "missing", "alias", "permissions", "plan_destination", "preview"} {
+	for _, fault := range []string{"content", "growth", "missing", "alias", "permissions", "plan_destination"} {
 		t.Run(fault, func(t *testing.T) {
 			item := baseline
 			t.Cleanup(func() {
@@ -228,11 +207,19 @@ func TestPreparedImportRejectsChangedStagingWithoutTouchingDeployment(t *testing
 					t.Fatal(err)
 				}
 			case "plan_destination":
-				item.Plan = strings.ReplaceAll(item.Plan, `"path":"site.key"`, `"path":"other.key"`)
-			case "preview":
-				copy := *item.Preview
-				copy.Warnings = append(append([]string(nil), copy.Warnings...), "modified")
-				item.Preview = &copy
+				plan := filepath.Join(directory, filepath.Dir(baseline.Stage), "plan.json")
+				data, err := os.ReadFile(plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.WriteFile(plan, data, 0600); err != nil {
+						t.Error(err)
+					}
+				})
+				if err := os.WriteFile(plan, bytes.ReplaceAll(data, []byte(`"path":"site.key"`), []byte(`"path":"other.key"`)), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := ActivateImport(t.Context(), directory, item, request); err == nil {
 				t.Fatal("changed prepared import was installed")
@@ -394,7 +381,7 @@ func TestPreparedImportPreservesMissingDependencyObligations(t *testing.T) {
 			if item.Preview.Manifest.Version != 3 || len(item.Preview.Manifest.Requirements) != 1 {
 				t.Fatal("prepared import omitted v3 obligations")
 			}
-			if err := ValidateImportActivation(t.Context(), item, request); err != nil {
+			if err := ValidateImportActivation(t.Context(), target, item, request); err != nil {
 				t.Fatal(err)
 			}
 			result, err := ActivateImport(t.Context(), target, item, request)

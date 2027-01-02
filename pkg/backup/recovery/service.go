@@ -68,7 +68,7 @@ func RestoreImport(ctx context.Context, directory, id string, service Service) (
 	if item.State != "activating" || item.Activation == nil {
 		return errors.New("recovery import is not admitted for activation")
 	}
-	if err := ValidateImportActivation(ctx, item, *item.Activation); err != nil {
+	if err := ValidateImportActivation(ctx, directory, item, *item.Activation); err != nil {
 		return err
 	}
 	stopAttempted := false
@@ -266,6 +266,9 @@ func cleanupRecoveryImport(directory, id, stage string) error {
 			return errors.New("invalid private recovery staging location")
 		}
 		path = stage
+		if err := root.Remove(filepath.Join(parent, "plan.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	if err := root.RemoveAll(path); err != nil {
 		return err

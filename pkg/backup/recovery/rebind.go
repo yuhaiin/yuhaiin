@@ -181,7 +181,7 @@ func rewriteRecoveryTable(ctx context.Context, db *sql.DB, table string, resolve
 		if err := json.Unmarshal([]byte(raw), &document); err != nil {
 			return errors.New("invalid recovery configuration document")
 		}
-		if err := rebindRecoveryDocument(document, resolve, mode); err != nil {
+		if err := rebindRecoveryDocument(ctx, document, resolve, mode); err != nil {
 			return err
 		}
 		disableUnavailableRecoveryResources(document, unavailable)
@@ -212,49 +212,34 @@ func rewriteRecoveryTable(ctx context.Context, db *sql.DB, table string, resolve
 	return nil
 }
 
-func rebindRecoveryDocument(value any, resolve func(string) (string, error), mode string) error {
-	switch value := value.(type) {
-	case map[string]any:
-		for key, child := range value {
-			text, isString := child.(string)
-			if mode == "clone" && isString && key == "secretKey" {
-				// WireGuard/Amnezia local private keys identify a machine. A
-				// clone needs a distinct key and server-side peer enrollment.
-				var private [32]byte
-				if _, err := rand.Read(private[:]); err != nil {
-					return err
-				}
-				private[0] &= 248
-				private[31] = (private[31] & 127) | 64
-				value[key] = base64.StdEncoding.EncodeToString(private[:])
-			} else if isString && text != "" && isRecoveryFileReference(key) {
-				mapped, err := resolve(text)
-				if err != nil {
-					return err
-				}
-				value[key] = mapped
-			} else if isString && key == "config_yaml" {
-				mapped, err := nebula.RebindRecoveryFiles(text, resolve)
-				if err != nil {
-					return err
-				}
-				value[key] = mapped
-			}
-			if mode == "clone" && key == "enabled" {
-				value[key] = false
-			}
-			if err := rebindRecoveryDocument(child, resolve, mode); err != nil {
-				return err
-			}
+func rebindRecoveryDocument(ctx context.Context, document any, resolve func(string) (string, error), mode string) error {
+	return eachMember(ctx, document, func(object map[string]any, key string, value any) error {
+		if mode == "clone" && key == "enabled" {
+			object[key] = false
+			return nil
 		}
-	case []any:
-		for _, child := range value {
-			if err := rebindRecoveryDocument(child, resolve, mode); err != nil {
-				return err
-			}
+		text, ok := value.(string)
+		if !ok {
+			return nil
 		}
-	}
-	return nil
+		var err error
+		switch {
+		case mode == "clone" && key == "secretKey":
+			// WireGuard/Amnezia local private keys identify a machine. A
+			// clone needs a distinct key and server-side peer enrollment.
+			var private [32]byte
+			_, err = rand.Read(private[:])
+			private[0] &= 248
+			private[31] = (private[31] & 127) | 64
+			text = base64.StdEncoding.EncodeToString(private[:])
+		case text != "" && isRecoveryFileReference(key):
+			text, err = resolve(text)
+		case key == "config_yaml":
+			text, err = nebula.RebindRecoveryFiles(text, resolve)
+		}
+		object[key] = text
+		return err
+	})
 }
 
 func recoveryIdentityReplacements(ctx context.Context, stage, target string) ([]string, error) {
@@ -264,9 +249,8 @@ func recoveryIdentityReplacements(ctx context.Context, stage, target string) ([]
 	}
 	defer db.Close()
 	var removals []string
-	var walk func([]nodecontract.Protocol) error
-	walk = func(chain []nodecontract.Protocol) error {
-		for _, protocol := range chain {
+	err = store.NewNodeStore(sqldb.Single(db)).RangeForRecovery(ctx, func(node nodecontract.Node) error {
+		return eachProtocol(node.Chain, func(protocol nodecontract.Protocol) error {
 			var files []string
 			var err error
 			if protocol.Tailscale != nil {
@@ -287,19 +271,9 @@ func recoveryIdentityReplacements(ctx context.Context, stage, target string) ([]
 				}
 				removals = append(removals, filepath.ToSlash(relative))
 			}
-			if protocol.NetworkSplit != nil {
-				for _, child := range []*nodecontract.Protocol{protocol.NetworkSplit.TCP, protocol.NetworkSplit.UDP} {
-					if child != nil {
-						if err := walk([]nodecontract.Protocol{*child}); err != nil {
-							return err
-						}
-					}
-				}
-			}
-		}
-		return nil
-	}
-	err = store.NewNodeStore(sqldb.Single(db)).RangeForRecovery(ctx, func(node nodecontract.Node) error { return walk(node.Chain) }, func(store.UnsupportedResource) error { return nil })
+			return nil
+		})
+	}, func(store.UnsupportedResource) error { return nil })
 	return removals, err
 }
 

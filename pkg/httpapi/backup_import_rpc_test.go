@@ -100,7 +100,7 @@ func TestRecoveryImportPreviewRequestHasIndependentSecretBodyLimit(t *testing.T)
 
 func (s *recoveryImportHTTPStub) ActivateRecoveryImport(_ context.Context, request contractrecovery.ImportActivateRequest) (contractrecovery.Import, error) {
 	s.previews++
-	return contractrecovery.Import{ID: request.ID, PreviewID: request.ConfirmPreviewID, State: "activating"}, nil
+	return contractrecovery.Import{ID: request.ID, PreviewID: request.PreviewID, State: "activating"}, nil
 }
 
 func TestRecoveryActivationIsPermissionGatedBoundedAdmission(t *testing.T) {
@@ -109,7 +109,7 @@ func TestRecoveryActivationIsPermissionGatedBoundedAdmission(t *testing.T) {
 	}
 	owner := new(recoveryImportHTTPStub)
 	handlers := newHandlerSet(Services{Backup: owner})
-	for _, body := range []string{`{"id":"fixture","confirmPreviewId":"revision","confirmBackupId":"` + strings.Repeat("x", 17<<10) + `"}`, `{"id":"fixture","confirmPreviewId":"revision"}`} {
+	for _, body := range []string{`{"id":"fixture","confirmed":true,"previewId":"` + strings.Repeat("x", 17<<10) + `"}`, `{"id":"fixture","previewId":"revision"}`} {
 		request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/backup.recovery.import.activate", strings.NewReader(body))
 		response := httptest.NewRecorder()
 		if err := handlers.values[endpointRecoveryImportActivate](response, request); err != nil {

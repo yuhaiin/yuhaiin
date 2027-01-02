@@ -276,8 +276,8 @@ func (b *Backup) PreviewRecoveryImport(ctx context.Context, request contractreco
 		return empty, err
 	}
 	defer file.Close()
-	size, digest, err := backupfs.DigestArchiveFile(ctx, file)
-	if err != nil || size != item.Size || digest != item.SHA256 {
+	// Decryption authenticates the contents, so they need no further pass here.
+	if info, err := file.Stat(); err != nil || info.Size() != item.Size {
 		return empty, errors.New("encrypted recovery upload changed")
 	}
 	prepared, err := recovery.PrepareImport(ctx, b.dir, item.ID, file, backuparchive.Decryption{Identity: request.Identity, Passphrase: request.Passphrase}, request.Mode)

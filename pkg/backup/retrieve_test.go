@@ -28,7 +28,7 @@ import (
 func retrievableFixture(t *testing.T, b *Backup) (backupstore.RecoveryJob, string, []byte) {
 	t.Helper()
 	job := queuedArchiveFixture(t, b, "s3", time.Now())
-	job.State, job.Verification = "verified", "s3_ciphertext_readback"
+	job.State = "verified"
 	if err := b.store.SaveRecoveryJob(t.Context(), job, "local_ready"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,14 +121,14 @@ func TestRecoveryRetrievalPublishesOnlyRecordedCiphertext(t *testing.T) {
 			if readErr != nil {
 				t.Fatal(readErr)
 			}
-			if current.State != "verified" || current.Verification != job.Verification {
+			if current.State != "verified" {
 				t.Fatal("retrieval changed original upload evidence", current)
 			}
 			if current.ArchiveCheck != "" {
 				t.Fatal("ciphertext retrieval claimed decryption success")
 			}
 			if success {
-				if err != nil || got.Retrieval != "verified" || current.RetrievedAt.IsZero() || got.LocalState != "present" {
+				if err != nil || got.Retrieval != "verified" || got.LocalState != "present" {
 					t.Fatal("retrieval not recorded", err, got)
 				}
 				actual, err := os.ReadFile(path)
@@ -155,7 +155,7 @@ func TestRecoveryRetrievalPublishesOnlyRecordedCiphertext(t *testing.T) {
 				} else if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 					t.Fatal("failed retrieval published an archive", err)
 				}
-				if !current.RetrievedAt.IsZero() {
+				if current.Retrieval == "verified" {
 					t.Fatal("failed transfer recorded successful retrieval time")
 				}
 			}

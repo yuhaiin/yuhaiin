@@ -209,19 +209,17 @@ func (b *Backup) RetrieveRecoveryBackup(ctx context.Context, request contractrec
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	job.Retrieval, job.RetrievalErrorCode, job.LocalState = "running", "", ""
+	job.Retrieval, job.LocalState = "running", ""
 	if err := b.store.SaveRecoveryJob(ctx, job, job.State); err != nil {
 		return empty, err
 	}
 	transferErr := FetchArchive(ctx, path, options.S3, job.Backup, b.proxy, request.ConfirmReplace)
 	job.Retrieval = "verified"
 	if transferErr != nil {
-		job.Retrieval, job.RetrievalErrorCode = "failed", "retrieval_failed"
+		job.Retrieval = "failed"
 		if ctx.Err() != nil {
-			job.Retrieval, job.RetrievalErrorCode = "cancelled", "retrieval_cancelled"
+			job.Retrieval = "cancelled"
 		}
-	} else {
-		job.RetrievedAt = time.Now().UTC()
 	}
 	// This is ciphertext verification only. Never promote an earlier failed
 	// authenticated archive check or claim that a deployment can start.
@@ -286,7 +284,7 @@ func (b *Backup) recoverInterruptedRetrievals(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		job.Retrieval, job.RetrievalErrorCode = "interrupted", "retrieval_interrupted"
+		job.Retrieval = "interrupted"
 		if err := b.store.SaveRecoveryJob(ctx, job, job.State); err != nil {
 			return err
 		}

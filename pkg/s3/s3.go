@@ -3,6 +3,8 @@ package s3
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -105,9 +107,13 @@ func (s *S3) PutReader(ctx context.Context, data io.ReaderAt, size int64, file s
 		contentType = "application/json"
 	}
 	if size <= partBytes {
-		_, err := s.s3c.PutObject(ctx, &awss3.PutObjectInput{
+		digest, err := contentMD5(ctx, data, 0, size)
+		if err != nil {
+			return err
+		}
+		_, err = s.s3c.PutObject(ctx, &awss3.PutObjectInput{
 			Bucket: new(s.Bucket), Key: new(file), ContentType: new(contentType), StorageClass: types.StorageClass(s.StorageClass),
-			ContentLength: new(size), Body: &contextSection{ctx, io.NewSectionReader(data, 0, size)},
+			ContentLength: new(size), ContentMD5: digest, Body: &contextSection{ctx, io.NewSectionReader(data, 0, size)},
 		})
 		return err
 	}
@@ -131,9 +137,13 @@ func (s *S3) PutReader(ctx context.Context, data io.ReaderAt, size int64, file s
 	parts := make([]types.CompletedPart, 0, (size+partBytes-1)/partBytes)
 	for offset := int64(0); offset < size; offset += partBytes {
 		length, number := min(partBytes, size-offset), int32(len(parts)+1)
+		digest, err := contentMD5(ctx, data, offset, length)
+		if err != nil {
+			return err
+		}
 		part, err := s.s3c.UploadPart(ctx, &awss3.UploadPartInput{
 			Bucket: new(s.Bucket), Key: new(file), UploadId: created.UploadId, PartNumber: new(number), ContentLength: new(length),
-			Body: &contextSection{ctx, io.NewSectionReader(data, offset, length)},
+			ContentMD5: digest, Body: &contextSection{ctx, io.NewSectionReader(data, offset, length)},
 		})
 		if err != nil {
 			return err
@@ -148,6 +158,17 @@ func (s *S3) PutReader(ctx context.Context, data io.ReaderAt, size int64, file s
 	})
 	complete = err == nil
 	return err
+}
+
+// contentMD5 lets the server reject a section that was damaged on the way. Over
+// HTTPS the SDK signs no payload hash, and its newer trailing checksums are not
+// implemented by every S3-compatible provider, unlike this header.
+func contentMD5(ctx context.Context, data io.ReaderAt, offset, length int64) (*string, error) {
+	hash := md5.New()
+	if _, err := io.Copy(hash, &contextSection{ctx, io.NewSectionReader(data, offset, length)}); err != nil {
+		return nil, err
+	}
+	return new(base64.StdEncoding.EncodeToString(hash.Sum(nil))), nil
 }
 
 type contextSection struct {

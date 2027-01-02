@@ -24,8 +24,7 @@ func activateRecoverySet(ctx context.Context, directory string, tx *recoveryTran
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Qualify durability before creating a point, journal or replacement. In
-	// particular Windows requires elevated access to a local NTFS volume.
+	// Qualify durability before creating a point, journal or replacement.
 	if err := backupfs.SyncDirectory(directory); err != nil {
 		return err
 	}

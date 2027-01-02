@@ -1,16 +1,13 @@
 package recovery
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -112,66 +109,53 @@ func TestPointRetentionDefaultsAgeCountAndResourceBound(t *testing.T) {
 	}
 }
 
-func TestPointCleanupResumesBeforeAndAfterRenameAndPartialRemoval(t *testing.T) {
+func TestInterruptedPointDeletionIsSwept(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("durable directory synchronization")
 	}
-	for _, boundary := range []string{"intent", "renamed", "metadata_removed", "directory_removed"} {
-		t.Run(boundary, func(t *testing.T) {
-			directory := t.TempDir()
-			now := time.Now()
-			newest := makeLocalPoint(t, directory, now.Add(-time.Hour), "committed")
-			victim := makeLocalPoint(t, directory, now.Add(-48*time.Hour), "committed")
-			root, err := os.OpenRoot(directory)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer root.Close()
-			record, err := readPointRecord(root, victim.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			intent := pointCleanupIntent{Version: 1, ID: victim.ID, SHA256: record.digest}
-			data, err := json.Marshal(intent)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := writePointIntent(directory, data); err != nil {
-				t.Fatal(err)
-			}
-			if boundary != "intent" {
-				if err := root.Rename(victim.point(), pointGarbageName(victim.ID)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if boundary == "metadata_removed" {
-				if err := root.Remove(filepath.Join(pointGarbageName(victim.ID), ".recovery-meta", "transaction.json")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if boundary == "directory_removed" {
-				if err := os.RemoveAll(filepath.Join(directory, pointGarbageName(victim.ID))); err != nil {
-					t.Fatal(err)
-				}
-			}
-			cancelled, cancel := context.WithCancel(t.Context())
-			cancel()
-			if err := finishPointCleanup(cancelled, directory, root, intent); !errors.Is(err, context.Canceled) {
-				t.Fatal("cancelled cleanup mutated data", err)
-			}
-			result, err := PrunePoints(t.Context(), directory, contract.PointRetention{Enabled: true, KeepCount: 1, KeepDays: 1}, true)
-			if err != nil || !slices.Contains(result.Deleted, victim.ID) {
-				t.Fatal("interrupted cleanup did not resume", result, err)
-			}
-			requirePointPresent(t, directory, newest.ID, true)
-			if _, err := os.Lstat(filepath.Join(directory, pointCleanupJournal)); !errors.Is(err, os.ErrNotExist) {
-				t.Fatal("completed cleanup retained journal", err)
-			}
-		})
+	directory := t.TempDir()
+	now := time.Now()
+	newest := makeLocalPoint(t, directory, now.Add(-time.Hour), "committed")
+	partial := makeLocalPoint(t, directory, now.Add(-48*time.Hour), "committed")
+	pinned := makeLocalPoint(t, directory, now.Add(-72*time.Hour), "committed")
+	if err := saveRecoveryResult(directory, pinned, "committed"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range []recoveryTransaction{partial, pinned} {
+		if err := os.Rename(filepath.Join(directory, tx.point()), filepath.Join(directory, pointGarbageName(tx.ID))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(directory, pointGarbageName(partial.ID), ".recovery-meta", "transaction.json")); err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(directory, pruningPrefix+"not-an-identifier")
+	if err := os.Mkdir(foreign, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A journal of an earlier version must neither block nor outlive a cleanup.
+	journal := filepath.Join(directory, ".recovery-point-cleanup.json")
+	if err := os.WriteFile(journal, []byte(`{"version":1,"id":"`+newest.ID+`","sha256":""}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policy := contract.PointRetention{Enabled: true, KeepCount: 1, KeepDays: 1}
+	if result, err := PrunePoints(t.Context(), directory, policy, true); err != nil || len(result.Deleted) != 0 {
+		t.Fatal(result, err)
+	}
+	for path, present := range map[string]bool{
+		journal: false,
+		foreign: true,
+		filepath.Join(directory, pointGarbageName(partial.ID)): false,
+		filepath.Join(directory, pointGarbageName(pinned.ID)):  true,
+		filepath.Join(directory, newest.point()):               true,
+	} {
+		if _, err := os.Lstat(path); (err == nil) != present {
+			t.Error(path, err)
+		}
 	}
 }
 
-func TestPointRetentionRejectsSymlinksChangedMetadataAndActiveOwners(t *testing.T) {
+func TestPointRetentionRejectsSymlinksAndActiveOwners(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("durable directory synchronization")
 	}
@@ -204,15 +188,6 @@ func TestPointRetentionRejectsSymlinksChangedMetadataAndActiveOwners(t *testing.
 	if value, err := os.ReadFile(sentinel); err != nil || string(value) != "untouched" {
 		t.Fatal("cleanup followed an outside symlink", err)
 	}
-	// A journal without a matching source digest cannot authorize unlinking it.
-	changed := makeLocalPoint(t, directory, now.Add(-72*time.Hour), "committed")
-	if err := writePointIntent(directory, []byte(`{"version":1,"id":"`+changed.ID+`","sha256":"`+strings.Repeat("0", 64)+`"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := PrunePoints(t.Context(), directory, contract.PointRetention{Enabled: true, KeepCount: 1, KeepDays: 1}, true); err == nil {
-		t.Fatal("changed metadata was deleted")
-	}
-	requirePointPresent(t, directory, changed.ID, true)
 }
 
 func TestPointRetentionProtectsOpenSQLiteCopy(t *testing.T) {

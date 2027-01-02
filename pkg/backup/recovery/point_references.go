@@ -39,7 +39,7 @@ func pinConfiguredPoints(ctx context.Context, directory string, pins map[string]
 		workingDirectory = inputs.WorkingDirectory
 	}
 	mark := func(value string) {
-		for _, prefix := range []string{".recovery-point-", ".recovery-pruning-"} {
+		for _, prefix := range []string{pointPrefix, pruningPrefix} {
 			remaining := value
 			for {
 				_, rest, found := strings.Cut(remaining, prefix)
@@ -72,76 +72,37 @@ func pinConfiguredPoints(ctx context.Context, directory string, pins map[string]
 		markPath(inputs.KeyFile)
 		markPath(inputs.ExternalWebDirectory)
 	}
-	var walk func(any) error
-	walk = func(value any) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		switch value := value.(type) {
-		case map[string]any:
-			for key, child := range value {
-				if text, ok := child.(string); ok && isRecoveryFileReference(key) {
-					markPath(text)
-				}
-				if err := walk(child); err != nil {
-					return err
-				}
-			}
-		case []any:
-			for _, child := range value {
-				if err := walk(child); err != nil {
-					return err
-				}
-			}
-		case string:
-			mark(value)
-		}
-		return nil
-	}
 	document := func(value any) error {
+		// Any string can hold such a path, not only the known references.
 		data, err := json.Marshal(value)
 		if err != nil {
 			return err
 		}
-		var tree any
-		if err := json.Unmarshal(data, &tree); err != nil {
-			return err
-		}
-		return walk(tree)
+		mark(string(data))
+		return eachFileReference(ctx, value, func(_, path string) error {
+			markPath(path)
+			return nil
+		})
 	}
-	var protocols func([]nodecontract.Protocol) error
-	protocols = func(chain []nodecontract.Protocol) error {
-		for _, protocol := range chain {
-			if protocol.Nebula != nil {
-				files, err := nebula.RecoveryFiles(*protocol.Nebula)
-				if err != nil {
-					return err
-				}
-				for _, name := range files {
-					markPath(name)
-				}
-			}
-			if protocol.NetworkSplit != nil {
-				for _, child := range []*nodecontract.Protocol{protocol.NetworkSplit.TCP, protocol.NetworkSplit.UDP} {
-					if child != nil {
-						if err := protocols([]nodecontract.Protocol{*child}); err != nil {
-							return err
-						}
-					}
-				}
-			}
-		}
-		return nil
-	}
+	unsupported := func(resource store.UnsupportedResource) error { return document(resource.Document) }
 	if err := store.NewNodeStore(db).RangeForRecovery(ctx, func(node nodecontract.Node) error {
 		if err := document(node); err != nil {
 			return err
 		}
-		return protocols(node.Chain)
-	}, func(resource store.UnsupportedResource) error { return walk(resource.Document) }); err != nil {
+		return eachProtocol(node.Chain, func(protocol nodecontract.Protocol) error {
+			if protocol.Nebula == nil {
+				return nil
+			}
+			files, err := nebula.RecoveryFiles(*protocol.Nebula)
+			for _, name := range files {
+				markPath(name)
+			}
+			return err
+		})
+	}, unsupported); err != nil {
 		return err
 	}
-	if err := store.NewInboundStore(db).RangeForRecovery(ctx, func(inbound inboundcontract.Inbound) error { return document(inbound) }, func(resource store.UnsupportedResource) error { return walk(resource.Document) }); err != nil {
+	if err := store.NewInboundStore(db).RangeForRecovery(ctx, func(inbound inboundcontract.Inbound) error { return document(inbound) }, unsupported); err != nil {
 		return err
 	}
 	gateway, err := store.NewGatewayStore(db).Load(ctx)

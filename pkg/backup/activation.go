@@ -3,9 +3,10 @@ package backup
 import (
 	"context"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 	"path/filepath"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 
 	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
@@ -31,7 +32,7 @@ func (b *Backup) ActivateRecoveryImport(ctx context.Context, request contractrec
 	if item.Owner != recoveryImportOwner(ctx) {
 		return empty, errors.New("recovery import is unavailable")
 	}
-	if err := recovery.ValidateImportActivation(ctx, item, request); err != nil {
+	if err := recovery.ValidateImportActivation(ctx, b.dir, item, request); err != nil {
 		return empty, err
 	}
 	if item.State == "activating" {

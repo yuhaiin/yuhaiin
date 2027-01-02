@@ -295,7 +295,7 @@ func CaptureStopped(ctx context.Context, directory, id string, operation *os.Fil
 			job.Warnings = append(job.Warnings, item.Kind)
 		}
 	}
-	job.State, job.Verification, job.CompletedAt = "local_ready", "ciphertext_sha256", time.Now().UTC()
+	job.State, job.CompletedAt = "local_ready", time.Now().UTC()
 	job.ObjectKey = "recovery/" + manifest.InstanceID + "/" + manifest.ID + ".yhb"
 	return withOfflineBackupStore(ctx, directory, func(owner *backupstore.Store) error {
 		return owner.SaveRecoveryJob(ctx, job, "capturing")

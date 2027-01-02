@@ -16,21 +16,12 @@ type Import struct {
 	Preview   *RestorePreview `json:"preview,omitempty"`
 }
 
-// ImportActivateRequest binds destructive consent to one exact preview.
-// It contains no private decryption input; activation uses authenticated staging.
+// ImportActivateRequest accepts the consequences listed in one exact preview,
+// which names the backup, both instances and every replaced file.
 type ImportActivateRequest struct {
-	ID                         string `json:"id"`
-	ConfirmPreviewID           string `json:"confirmPreviewId"`
-	ConfirmBackupID            string `json:"confirmBackupId"`
-	ConfirmSourceInstanceID    string `json:"confirmSourceInstanceId"`
-	ConfirmTargetInstanceID    string `json:"confirmTargetInstanceId"`
-	ConfirmResultInstanceID    string `json:"confirmResultInstanceId"`
-	ConfirmMaintenance         bool   `json:"confirmMaintenance"`
-	ConfirmStartupChanges      bool   `json:"confirmStartupChanges"`
-	ConfirmSourceStopped       bool   `json:"confirmSourceStopped"`
-	ConfirmCredentialRevival   bool   `json:"confirmCredentialRevival"`
-	ConfirmIdentityReplacement bool   `json:"confirmIdentityReplacement"`
-	ConfirmCloneEnrollment     bool   `json:"confirmCloneEnrollment"`
+	ID        string `json:"id"`
+	PreviewID string `json:"previewId"`
+	Confirmed bool   `json:"confirmed"`
 }
 
 type ImportPreviewRequest struct {
