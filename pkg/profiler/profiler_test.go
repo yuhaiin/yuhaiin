@@ -87,6 +87,18 @@ func TestProfilerSnapshotAndOfficialViewer(t *testing.T) {
 	}
 }
 
+func TestCloseReleasesTheActiveService(t *testing.T) {
+	old, current := New(t.TempDir()), New(t.TempDir())
+	old.Close()
+	if active.Load() != current {
+		t.Fatal("closing a replaced service cleared the active one")
+	}
+	current.Close()
+	if active.Load() != nil {
+		t.Fatal("a closed service stays reachable")
+	}
+}
+
 func TestProfilerLimitsAndCancellation(t *testing.T) {
 	t.Setenv("DISABLED_PPROF", "")
 	SetEnabled(true)

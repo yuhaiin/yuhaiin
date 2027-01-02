@@ -98,6 +98,7 @@ func ParseNeighbor(packet []byte) (Neighbor, bool) {
 	if msg[1] != 0 || n.Target.IsMulticast() || n.Target.IsUnspecified() || n.Src.IsMulticast() || icmpv6Checksum(n.Src, n.Dst, msg) != 0 {
 		return Neighbor{}, false
 	}
+	hasLink := false
 	for opts := msg[24:]; len(opts) > 0; {
 		if len(opts) < 2 || opts[1] == 0 || int(opts[1])*8 > len(opts) {
 			return Neighbor{}, false
@@ -107,12 +108,12 @@ func ParseNeighbor(packet []byte) (Neighbor, bool) {
 			if size != 8 {
 				return Neighbor{}, false
 			}
-			n.Link = MAC(opts[2:8])
+			n.Link, hasLink = MAC(opts[2:8]), true
 		}
 		opts = opts[size:]
 	}
 	if n.Type == NeighborAdvertisement {
 		return n, !n.Src.IsUnspecified() && (n.Flags&Solicited == 0 || !n.Dst.IsMulticast())
 	}
-	return n, !n.Src.IsUnspecified() || n.Link == MAC{}
+	return n, !n.Src.IsUnspecified() || !hasLink
 }

@@ -102,6 +102,7 @@ func (p *Service) Close() {
 		clear(p.sessions)
 		p.mu.Unlock()
 		close(p.done)
+		active.CompareAndSwap(p, nil)
 	})
 }
 

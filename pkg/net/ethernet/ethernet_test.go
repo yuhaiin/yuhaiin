@@ -43,6 +43,10 @@ func TestNeighborDiscovery(t *testing.T) {
 	if _, ok := ParseNeighbor(probe.Marshal()); ok {
 		t.Fatal("accepted address detection with a link-layer option")
 	}
+	probe.Link = MAC{}
+	if _, ok := ParseNeighbor(probe.Marshal()); ok {
+		t.Fatal("accepted address detection with an all-zero link-layer option")
+	}
 	dst, reply = probe.Advertise(macB, macA)
 	if dst != (MAC{0x33, 0x33, 0, 0, 0, 1}) || reply.Dst != allNodes || reply.Flags != Override {
 		t.Fatalf("address detection answered with %+v to %v", reply, dst)
