@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/Asutorufa/yuhaiin/pkg/contract/variant"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/variant"
 )
 
 const (

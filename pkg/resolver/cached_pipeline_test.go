@@ -13,7 +13,6 @@ import (
 	"codeberg.org/miekg/dns"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
-	routecontract "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	dnsresolver "github.com/Asutorufa/yuhaiin/pkg/net/dns/resolver"
@@ -223,7 +222,7 @@ func TestRawReusesCacheProbeRouteDecision(t *testing.T) {
 func TestCacheProbeDefersBeforeRuleMatching(t *testing.T) {
 	p := newCachedPipeline(t)
 	editor := store.NewRouteEditorStore(p.db)
-	if _, err := editor.Save(t.Context(), routecontract.RuleDraft{Rule: routecontract.RouteRule{ID: "sites", Name: "Sites", Mode: "direct", Rules: []routecontract.RuleExpr{{Type: "host", Host: &routecontract.ListRef{List: "sites"}}}}, Lists: []routecontract.RouteListDetail{{ID: "sites", Name: "Sites", Type: "host", Source: routecontract.ListSource{Type: "local", Local: &routecontract.LocalSource{Lists: []string{"app.example", "10.0.0.0/8"}}}}}}); err != nil {
+	if _, err := editor.Save(t.Context(), contractroute.RuleDraft{Rule: contractroute.RouteRule{ID: "sites", Name: "Sites", Mode: "direct", Rules: []contractroute.RuleExpr{{Type: "host", Host: &contractroute.ListRef{List: "sites"}}}}, Lists: []contractroute.RouteListDetail{{ID: "sites", Name: "Sites", Type: "host", Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{Lists: []string{"app.example", "10.0.0.0/8"}}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.routing.Apply(t.Context()); err != nil {

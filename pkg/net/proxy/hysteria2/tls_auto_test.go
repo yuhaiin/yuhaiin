@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
-
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -32,7 +30,7 @@ func TestTLSAutoCAAlgorithms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tlsConfig, err := ytls.NewTLSAutoConfig(contractinbound.TLSAutoTransport{
+			tlsConfig, err := ytls.NewTLSAutoConfig(inbound.TLSAutoTransport{
 				CACertBase64: caPEM,
 				CAKeyBase64:  caKey,
 				ServerNames:  []string{"test.example"},

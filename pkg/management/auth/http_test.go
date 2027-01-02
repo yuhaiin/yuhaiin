@@ -15,7 +15,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/management"
 	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
-	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
@@ -283,12 +282,12 @@ func TestReadOnlyUserCanFetchPermissionCatalog(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
-	var catalog []managementpermission.Definition
+	var catalog []permission.Definition
 	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog) != len(managementpermission.Catalog()) {
-		t.Fatalf("got %d permissions, want %d", len(catalog), len(managementpermission.Catalog()))
+	if len(catalog) != len(permission.Catalog()) {
+		t.Fatalf("got %d permissions, want %d", len(catalog), len(permission.Catalog()))
 	}
 	for _, definition := range catalog {
 		if definition.ID == permission.UpdateManage && definition.Category == "update" && definition.Description != "" {

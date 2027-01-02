@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/variant"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/variant"
 )
 
 type IPVersion string

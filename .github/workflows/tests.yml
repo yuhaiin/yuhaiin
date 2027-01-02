@@ -71,14 +71,14 @@ jobs:
               ./pkg/management/tls ./pkg/net/proxy/http ./pkg/net/proxy/tls
               ./pkg/net/proxy/sshserver ./pkg/inbound/... ./pkg/httpapi/...
               ./pkg/net/localwrap ./pkg/net/processnet
-              ./pkg/utils/clone ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route ./pkg/accesscontrol
+              ./pkg/utils/clone ./pkg/utils/variant ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route ./pkg/accesscontrol
               ./pkg/contract/connection ./pkg/contract/inbound
-              ./pkg/contract/node ./pkg/contract/certificate ./pkg/contract/variant ./pkg/register
+              ./pkg/contract/node ./pkg/contract/certificate ./pkg/register
               ./pkg/resolver ./pkg/statistics
           - group: application
             packages: >-
               ./pkg/node ./pkg/net/latency ./cmd/speed-test-server
-              ./pkg/s3 ./pkg/frontend ./pkg/update/... ./tools/update-metadata
+              ./pkg/s3 ./pkg/frontend ./pkg/update/... ./tools/update-metadata ./tools/httpapi-client-gen ./tools/contract-ts-gen
               ./pkg/management ./pkg/management/audit ./pkg/management/auth ./pkg/management/identity
               ./pkg/management/identitytest ./pkg/management/oauthserver ./pkg/management/oidclogin
               ./pkg/management/traffic ./pkg/management/webcryptotest ./cmd/android ./cmd/yuhaiin/...

@@ -13,8 +13,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
 )
 
-const maxEthernetFrame = 3200
-
 type lease struct {
 	ip        netip.Addr
 	router    netip.Addr
