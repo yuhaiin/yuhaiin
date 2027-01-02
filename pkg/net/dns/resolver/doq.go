@@ -64,7 +64,7 @@ func NewDoQ(config Config) (Transport, error) {
 			ServerName: config.Servername,
 		},
 	}
-	ytls.ApplyPQPolicy(d.tlsConfig, config.PQMode)
+	ytls.LogPQFallback(d.tlsConfig)
 
 	return d, nil
 }

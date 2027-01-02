@@ -23,7 +23,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netstate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lru"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/singleflight"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
@@ -98,7 +97,6 @@ type Config struct {
 	PublicHost string
 	Host       string
 	Servername string
-	PQMode     string
 	Type       string
 }
 
@@ -119,10 +117,6 @@ func New(config Config) (netapi.Resolver, error) {
 	f, ok := dnsMap.Load(config.Type)
 	if !ok {
 		return nil, fmt.Errorf("no dns type %v process found", config.Type)
-	}
-
-	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
-		return nil, err
 	}
 
 	if config.Dialer == nil {

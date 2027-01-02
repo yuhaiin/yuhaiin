@@ -109,18 +109,15 @@ func TestRecoveryPolicyRecipients(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		recipient string
-		require   bool
 		ok        bool
 	}{
-		{"classical", classical, false, true},
-		{"hybrid", hybrid, false, true},
-		{"hybrid required", hybrid, true, true},
-		{"classical with hybrid required", classical, true, false},
-		{"malformed hybrid", hybrid[:len(hybrid)-1], false, false},
-		{"malformed", "age1pq1", false, false},
-		{"oversized", hybrid + strings.Repeat("q", 4096), false, false},
+		{"classical", classical, true},
+		{"hybrid", hybrid, true},
+		{"malformed hybrid", hybrid[:len(hybrid)-1], false},
+		{"malformed", "age1pq1", false},
+		{"oversized", hybrid + strings.Repeat("q", 4096), false},
 	} {
-		policy, err := NormalizeRecoveryPolicy(contractrecovery.Policy{Recipient: tt.recipient, RequirePostQuantum: tt.require})
+		policy, err := NormalizeRecoveryPolicy(contractrecovery.Policy{Recipient: tt.recipient})
 		if (err == nil) != tt.ok {
 			t.Errorf("%s: err = %v", tt.name, err)
 		}

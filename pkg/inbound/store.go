@@ -262,9 +262,6 @@ func fillReality(config *contract.RealityTransport) error {
 }
 
 func fillTLSAuto(config *contract.TLSAutoTransport) error {
-	if _, err := tls.NormalizePQMode(config.PQMode); err != nil {
-		return err
-	}
 	if config.ECH != nil && config.ECH.Enabled {
 		if config.ECH.OuterSNI == "" {
 			config.ECH.OuterSNI = rand.Text()

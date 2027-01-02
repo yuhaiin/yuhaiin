@@ -78,13 +78,8 @@ type ClientConfig struct {
 	// IKE_AUTH. The result is hybrid: the classical group still runs and still
 	// contributes, so a flaw in either one alone is not enough to recover the
 	// keys. A server that does not offer it is not an error — the handshake
-	// simply proceeds classically, unless RequirePostQuantum is also set.
+	// simply proceeds classically.
 	PostQuantum bool
-
-	// RequirePostQuantum aborts the handshake when the responder does not agree
-	// to the ML-KEM-768 exchange. It implies PostQuantum and offers no classical
-	// proposal at all, so a compliant responder cannot select one either.
-	RequirePostQuantum bool
 
 	// PostQuantumAuth additionally requires the responder to authenticate with
 	// an ML-DSA certificate, and refuses an RSA or ECDSA one. It is what the
@@ -229,9 +224,6 @@ func NewClient(cfg ClientConfig) *Client {
 	logger := cfg.Logger
 	if logger == nil {
 		logger = vlog.Text(os.Stderr)
-	}
-	if cfg.RequirePostQuantum {
-		cfg.PostQuantum = true
 	}
 	c := &Client{cfg: cfg, log: logger}
 	if cfg.ClientCert != nil {
@@ -482,10 +474,6 @@ func (c *Client) DataStream() *TCPStream { return c.tcp }
 
 // --- IKE_SA_INIT ---
 
-// ErrPostQuantumDeclined reports that RequirePostQuantum is set and the
-// responder did not agree to the ML-KEM-768 additional key exchange.
-var ErrPostQuantumDeclined = errors.New("ike: the server did not accept the required post-quantum key exchange (ML-KEM-768)")
-
 // initialProposals returns the IKE SA proposals for IKE_SA_INIT.
 //
 // RFC 9370 carries ML-KEM-768 as an additional key exchange next to the
@@ -493,7 +481,7 @@ var ErrPostQuantumDeclined = errors.New("ike: the server did not accept the requ
 // come first. The classical ones follow, because RFC 7296 section 3.3.6 makes a
 // responder reject any proposal with a transform type it does not know: a
 // server without RFC 9370 would otherwise find nothing to accept and answer
-// NO_PROPOSAL_CHOSEN. Strict mode omits them, which leaves no classical choice.
+// NO_PROPOSAL_CHOSEN.
 func (c *Client) initialProposals() []payload.Proposal {
 	classical := DefaultIKEProposals()
 	if !c.cfg.PostQuantum {
@@ -503,9 +491,6 @@ func (c *Client) initialProposals() []payload.Proposal {
 	for i := range props {
 		props[i].Transforms = append(props[i].Transforms,
 			payload.Transform{Type: payload.TransformADDKE1, ID: payload.MLKEM768})
-	}
-	if c.cfg.RequirePostQuantum {
-		return props
 	}
 	for _, p := range classical {
 		p.Num = uint8(len(props) + 1)
@@ -585,9 +570,6 @@ func (c *Client) saInit() error {
 			break
 		}
 		if n != uint16(payload.InvalidKEPayload) {
-			if n == uint16(payload.NoProposalChosen) && c.cfg.RequirePostQuantum {
-				return fmt.Errorf("%w: server answered NO_PROPOSAL_CHOSEN", ErrPostQuantumDeclined)
-			}
 			return fmt.Errorf("server rejected SA_INIT: notify %d", n)
 		}
 		group, err := invalidKEGroup(msg)
@@ -650,13 +632,8 @@ func (c *Client) saInit() error {
 			break
 		}
 	}
-	if c.addkeGroup == 0 {
-		if c.cfg.RequirePostQuantum {
-			return ErrPostQuantumDeclined
-		}
-		if c.cfg.PostQuantum {
-			c.log.Printf("ikev2 client: warning: server declined the post-quantum key exchange; continuing with the classical group only")
-		}
+	if c.cfg.PostQuantum && c.addkeGroup == 0 {
+		c.log.Printf("ikev2 client: warning: server declined the post-quantum key exchange; continuing with the classical group only")
 	}
 
 	ke, _ := payload.ParseKE(kePay.Body)

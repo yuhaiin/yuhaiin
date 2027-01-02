@@ -57,87 +57,6 @@ func runTLSHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) (tls.Connec
 	return cli.ConnectionState(), nil
 }
 
-func TestApplyPQPolicy(t *testing.T) {
-	ca, err := cert.GenerateCaWithAlgorithm(cert.KeyAlgorithmECDSA)
-	if err != nil {
-		t.Fatalf("GenerateCaWithAlgorithm: %v", err)
-	}
-	caPEM, _ := ca.CertBytes()
-	caKey, _ := ca.PrivateKeyBytes()
-
-	t.Run("require succeeds with PQ TLS 1.3 server", func(t *testing.T) {
-		srvCfg, err := NewTLSAutoConfig(TlsAutoServerConfig{
-			CACert:      caPEM,
-			CAKey:       caKey,
-			ServerNames: []string{"pq.example.com"},
-			PQMode:      PQModeRequire,
-		})
-		if err != nil {
-			t.Fatalf("NewTLSAutoConfig: %v", err)
-		}
-		cliCfg := ParseTLSConfig(TLSConfig{
-			Enable:      true,
-			ServerNames: []string{"pq.example.com"},
-			CACert:      [][]byte{caPEM},
-			PQMode:      PQModeRequire,
-		})
-		state, err := runTLSHandshake(t, srvCfg, cliCfg)
-		if err != nil {
-			t.Fatalf("handshake failed: %v", err)
-		}
-		if state.Version != tls.VersionTLS13 {
-			t.Fatalf("expected TLS 1.3, got %x", state.Version)
-		}
-		if state.CurveID != tls.X25519MLKEM768 {
-			t.Fatalf("expected X25519MLKEM768, got %v", state.CurveID)
-		}
-	})
-
-	t.Run("require rejects classical-only TLS 1.3 server", func(t *testing.T) {
-		srvCfg, err := NewTLSAutoConfig(TlsAutoServerConfig{
-			CACert:      caPEM,
-			CAKey:       caKey,
-			ServerNames: []string{"pq.example.com"},
-		})
-		if err != nil {
-			t.Fatalf("NewTLSAutoConfig: %v", err)
-		}
-		srvCfg.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256}
-
-		cliCfg := ParseTLSConfig(TLSConfig{
-			Enable:      true,
-			ServerNames: []string{"pq.example.com"},
-			CACert:      [][]byte{caPEM},
-			PQMode:      PQModeRequire,
-		})
-		if _, err := runTLSHandshake(t, srvCfg, cliCfg); err == nil {
-			t.Fatalf("expected handshake to fail against classical-only server in require mode")
-		}
-	})
-
-	t.Run("prefer falls back cleanly to classical-only server", func(t *testing.T) {
-		srvCfg, err := NewTLSAutoConfig(TlsAutoServerConfig{
-			CACert:      caPEM,
-			CAKey:       caKey,
-			ServerNames: []string{"pq.example.com"},
-		})
-		if err != nil {
-			t.Fatalf("NewTLSAutoConfig: %v", err)
-		}
-		srvCfg.CurvePreferences = []tls.CurveID{tls.X25519}
-
-		cliCfg := ParseTLSConfig(TLSConfig{
-			Enable:      true,
-			ServerNames: []string{"pq.example.com"},
-			CACert:      [][]byte{caPEM},
-			PQMode:      PQModePrefer,
-		})
-		if _, err := runTLSHandshake(t, srvCfg, cliCfg); err != nil {
-			t.Fatalf("expected prefer mode to fall back cleanly: %v", err)
-		}
-	})
-}
-
 func TestMultiCATLSAutoSelection(t *testing.T) {
 	ecdsaCA, err := cert.GenerateCaWithAlgorithm(cert.KeyAlgorithmECDSA)
 	if err != nil {
@@ -247,7 +166,7 @@ func TestNewECHConfigWithPQLandmark(t *testing.T) {
 	}
 }
 
-func TestApplyPQPolicyModes(t *testing.T) {
+func TestHybridKeyExchangeWithFallback(t *testing.T) {
 	ca, err := cert.GenerateCaWithAlgorithm(cert.KeyAlgorithmECDSA)
 	if err != nil {
 		t.Fatal(err)
@@ -257,19 +176,13 @@ func TestApplyPQPolicyModes(t *testing.T) {
 	classical := []tls.CurveID{tls.X25519, tls.CurveP256}
 	for _, tt := range []struct {
 		name     string
-		mode     string
 		version  uint16
 		curves   []tls.CurveID
-		fail     bool
 		fallback bool
 	}{
-		{name: "empty with PQ server", version: tls.VersionTLS13},
-		{name: "prefer with PQ server", mode: PQModePrefer, version: tls.VersionTLS13},
-		{name: "require with PQ server", mode: PQModeRequire, version: tls.VersionTLS13},
-		{name: "empty with classical TLS 1.3", version: tls.VersionTLS13, curves: classical, fallback: true},
-		{name: "prefer with TLS 1.2", mode: PQModePrefer, version: tls.VersionTLS12, fallback: true},
-		{name: "require with TLS 1.2", mode: PQModeRequire, version: tls.VersionTLS12, fail: true},
-		{name: "require with classical TLS 1.3", mode: PQModeRequire, version: tls.VersionTLS13, curves: classical, fail: true},
+		{name: "hybrid server", version: tls.VersionTLS13},
+		{name: "classical TLS 1.3 server", version: tls.VersionTLS13, curves: classical, fallback: true},
+		{name: "TLS 1.2 server", version: tls.VersionTLS12, fallback: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server, err := NewTLSAutoConfig(TlsAutoServerConfig{CACert: caPEM, CAKey: caKey, ServerNames: []string{"pq.example.com"}})
@@ -281,15 +194,9 @@ func TestApplyPQPolicyModes(t *testing.T) {
 			previous := slog.Default().Handler()
 			log.SetDefault(slog.NewTextHandler(&logs, nil))
 			t.Cleanup(func() { log.SetDefault(previous) })
-			client := ParseTLSConfig(TLSConfig{Enable: true, ServerNames: []string{"pq.example.com"}, CACert: [][]byte{caPEM}, PQMode: tt.mode})
+			client := ParseTLSConfig(TLSConfig{Enable: true, ServerNames: []string{"pq.example.com"}, CACert: [][]byte{caPEM}})
 			for range 2 {
 				state, err := runTLSHandshake(t, server, client)
-				if tt.fail {
-					if err == nil {
-						t.Fatalf("negotiated %v over %x", state.CurveID, state.Version)
-					}
-					continue
-				}
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -309,18 +216,12 @@ func TestApplyPQPolicyModes(t *testing.T) {
 	}
 }
 
-func TestApplyPQPolicyKeepsVerification(t *testing.T) {
+func TestLogPQFallbackKeepsVerification(t *testing.T) {
 	want := errors.New("rejected")
 	cfg := &tls.Config{VerifyConnection: func(tls.ConnectionState) error { return want }}
-	ApplyPQPolicy(cfg, PQModePrefer)
+	LogPQFallback(cfg)
 	if err := cfg.VerifyConnection(tls.ConnectionState{}); !errors.Is(err, want) {
 		t.Fatalf("VerifyConnection = %v", err)
-	}
-}
-
-func TestClientRejectsUnknownPQMode(t *testing.T) {
-	if _, err := NewClient(TLSConfig{Enable: true, PQMode: "requre"}, nil); err == nil {
-		t.Fatal("unknown pq_mode accepted")
 	}
 }
 

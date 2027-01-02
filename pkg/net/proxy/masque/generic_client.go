@@ -88,10 +88,7 @@ func NewClient(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error)
 		}
 		tlsConfig.Certificates = []tls.Certificate{pair}
 	}
-	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
-		return nil, fmt.Errorf("masque: %w", err)
-	}
-	ytls.ApplyPQPolicy(tlsConfig, config.PQMode)
+	ytls.LogPQFallback(tlsConfig)
 	client, err := NewMasqueWithTransport(p, tlsConfig, addr, addresses, mtu, config.Transport, config.TCPSettings)
 	if err != nil {
 		return nil, err

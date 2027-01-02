@@ -134,7 +134,6 @@ func listenWith(config contract.Inbound, handler netapi.Handler, ranges [2]netip
 			IPv6:         p.IPv6, MaxSessions: p.MaxSessions,
 			AllowUnsafeShell: p.AllowUnsafeShell,
 			HostLoopback:     sshHostLoopbackMappings(p), HostLoopbackDialer: deps.hostLoopbackDialer,
-			PQMode: p.PQMode,
 		}, handler)
 	}
 	switch config.Protocol.Type {
@@ -149,7 +148,7 @@ func listenWith(config contract.Inbound, handler netapi.Handler, ranges [2]netip
 		return wireguard.NewServer(wireguard.ServerConfig{
 			PrivateKey: p.PrivateKey, ListenPort: p.ListenPort,
 			Addresses: p.Addresses, MTU: p.MTU,
-			Peers: toWireguardPeers(p.Peers), RequirePreSharedKey: p.RequirePreSharedKey,
+			Peers: toWireguardPeers(p.Peers),
 		}, handler)
 	}
 	if config.Protocol.Type == contract.ProtocolSSTP {
@@ -343,7 +342,6 @@ func contractTransport(config contract.Transport, lis netapi.Listener) (netapi.L
 			AdditionalCAs: tlsAutoAdditionalCAs(tlsAuto.CAs),
 			NextProtos:    tlsAuto.NextProtos,
 			ServerNames:   tlsAuto.ServerNames,
-			PQMode:        tlsAuto.PQMode,
 			ECH:           ech,
 		}, lis)
 	case contract.TransportHTTPMock:
@@ -443,7 +441,6 @@ func tlsAutoAdditionalCAs(cas []contract.TLSAutoCA) []ytls.TlsAutoCA {
 func serverTLSConfig(config contract.ServerTLSConfig) ytls.ServerConfig {
 	out := ytls.ServerConfig{
 		NextProtos:            append([]string(nil), config.NextProtos...),
-		PQMode:                config.PQMode,
 		Certificates:          make([]ytls.CertificateConfig, 0, len(config.Certificates)),
 		ServerNameCertificate: make(map[string]ytls.CertificateConfig, len(config.ServerNameCertificate)),
 	}
@@ -539,7 +536,7 @@ func listenHysteria2(config contract.Inbound, handler netapi.Handler, verifiers 
 			if len(auto.ServerNames) == 0 {
 				return nil, errors.New("hysteria2 TLS-auto requires serverNames")
 			}
-			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, AdditionalCAs: tlsAutoAdditionalCAs(auto.CAs), ServerNames: auto.ServerNames, PQMode: auto.PQMode}
+			options := ytls.TlsAutoServerConfig{LeafAlgorithm: x509.ECDSA, CACert: auto.CACertBase64, CAKey: auto.CAKeyBase64, AdditionalCAs: tlsAutoAdditionalCAs(auto.CAs), ServerNames: auto.ServerNames}
 			if auto.ECH != nil {
 				options.ECH = ytls.TlsAutoECH{Enable: auto.ECH.Enabled, Config: auto.ECH.ConfigBase64, PrivateKey: auto.ECH.PrivateKeyBase64}
 			}

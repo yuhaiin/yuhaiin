@@ -74,38 +74,28 @@ func TestRealityPostQuantum(t *testing.T) {
 		curves  []tls.CurveID
 		seed    string
 		verify  string
-		require bool
-		wantErr error
 		refused bool
 	}{
 		{name: "legacy client and server", decoy: small},
 		{name: "legacy client with ML-DSA server", decoy: large, seed: seed},
 		{name: "legacy client with ML-DSA server and small decoy", decoy: small, seed: seed},
 		{name: "verified", decoy: large, seed: seed, verify: verify},
-		{name: "verified and required", decoy: large, seed: seed, verify: verify, require: true},
 		{name: "verified over a classical key exchange", decoy: large, curves: []tls.CurveID{tls.X25519}, seed: seed, verify: verify},
-		{
-			name: "required over a classical key exchange", decoy: large, curves: []tls.CurveID{tls.X25519},
-			seed: seed, verify: verify, require: true, wantErr: errRealityClassicalKex,
-		},
 		{name: "server without a seed", decoy: large, verify: verify, refused: true},
 		{name: "server with a small decoy", decoy: small, seed: seed, verify: verify, refused: true},
 		{name: "wrong verification key", decoy: large, seed: seed, verify: otherVerify, refused: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := realityEcho(t, testDecoy(t, tt.decoy, tt.curves...), tt.seed, Config{MLDSA65Verify: tt.verify, RequirePQ: tt.require})
+			err := realityEcho(t, testDecoy(t, tt.decoy, tt.curves...), tt.seed, Config{MLDSA65Verify: tt.verify})
 			if tt.refused {
 				if err == nil {
 					t.Fatal("client accepted an unverified server")
 				}
 				return
 			}
-			if tt.wantErr == nil && err != nil {
+			if err != nil {
 				t.Fatal(err)
-			}
-			if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
-				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -184,17 +174,6 @@ func awaitDecoyDetection(t *testing.T, decoy string) {
 			}
 			time.Sleep(time.Millisecond)
 		}
-	}
-}
-
-func TestRequirePQNeedsVerificationKey(t *testing.T) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	public := base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
-	if _, err := NewClient(Config{PublicKey: public, RequirePQ: true}, nil); err == nil {
-		t.Fatal("require_pq without mldsa65_verify accepted")
 	}
 }
 

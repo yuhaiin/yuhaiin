@@ -237,7 +237,6 @@ func connectTestResponder(t *testing.T, r *testResponder, configure func(*Client
 
 func TestPostQuantumKeyExchange(t *testing.T) {
 	prefer := func(c *ClientConfig) { c.PostQuantum = true }
-	require := func(c *ClientConfig) { c.RequirePostQuantum = true }
 	off := func(*ClientConfig) {}
 	capable := testResponder{addke: true, intermediate: true}
 	for _, tt := range []struct {
@@ -246,28 +245,16 @@ func TestPostQuantumKeyExchange(t *testing.T) {
 		configure func(*ClientConfig)
 		kem       bool
 		warn      bool
-		declined  bool
 	}{
 		{name: "prefer with capable server", responder: capable, configure: prefer, kem: true},
 		{name: "prefer with legacy server", configure: prefer, warn: true},
 		{name: "prefer with server that drops ADDKE", responder: testResponder{silentDowngrade: true}, configure: prefer, warn: true},
-		{name: "require with capable server", responder: capable, configure: require, kem: true},
-		{name: "require with legacy server", configure: require, declined: true},
-		{name: "require with server that drops ADDKE", responder: testResponder{silentDowngrade: true, intermediate: true}, configure: require, declined: true},
-		{name: "require without intermediate support", responder: testResponder{addke: true}, configure: require, declined: true},
 		{name: "off with capable server", responder: capable, configure: off},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := tt.responder
 			logs, err := connectTestResponder(t, &r, tt.configure)
-			if tt.declined {
-				if !errors.Is(err, ErrPostQuantumDeclined) {
-					t.Fatalf("Connect error = %v, want ErrPostQuantumDeclined", err)
-				}
-				if slices.ContainsFunc(r.offered, func(p payload.Proposal) bool { return !hasADDKE(p) }) {
-					t.Error("strict mode offered a classical proposal")
-				}
-			} else if err != nil {
+			if err != nil {
 				t.Fatal(err)
 			}
 			if r.kem != tt.kem {

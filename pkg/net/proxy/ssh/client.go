@@ -79,15 +79,9 @@ func NewClient(config contractnode.SSH, upstream netapi.Proxy) (netapi.Proxy, er
 	if len(methods) == 0 {
 		return nil, errors.New("SSH password or private key is required")
 	}
-	if _, err := ytls.NormalizePQMode(config.PQMode); err != nil {
-		return nil, fmt.Errorf("SSH pq_mode: %w", err)
-	}
 	clientCfg := gossh.ClientConfig{
 		User: strings.TrimSpace(config.User), Auth: methods, HostKeyCallback: callback,
 		HostKeyAlgorithms: algorithms,
-	}
-	if ytls.IsStrictPQ(config.PQMode) {
-		clientCfg.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
 	}
 	return &Client{
 		upstream:  upstream,

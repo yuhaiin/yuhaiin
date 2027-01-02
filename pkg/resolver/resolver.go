@@ -288,7 +288,6 @@ func newResolver(dc contractresolver.Resolver, dialer netapi.Proxy) (netapi.Reso
 		PublicHost: publicResolverHost(dc.Host),
 		Host:       dc.Host,
 		Servername: dc.TLSServerName,
-		PQMode:     dc.PQMode,
 		Subnet:     subnet,
 		Dialer:     dialer,
 	}

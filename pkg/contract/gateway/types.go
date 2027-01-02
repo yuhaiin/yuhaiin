@@ -27,12 +27,9 @@ type Gateway struct {
 	Debug              bool   `json:"debug"`
 	Revision           uint64 `json:"revision"`
 	// Empty listen means interception only. Non-loopback listeners require an ACL.
-	Listen         string   `json:"listen"`
-	AllowedSources []string `json:"allowedSources"`
-	TLSMode        string   `json:"tlsMode"`
-	// PQMode is prefer (the default) or require. Require accepts only TLS 1.3
-	// clients with a hybrid post-quantum key exchange.
-	PQMode                string   `json:"pqMode,omitzero"`
+	Listen                string   `json:"listen"`
+	AllowedSources        []string `json:"allowedSources"`
+	TLSMode               string   `json:"tlsMode"`
 	CertificateFile       string   `json:"certificateFile" privilege:"secrets:manage"`
 	KeyFile               string   `json:"keyFile" privilege:"secrets:manage"`
 	ManagedCertificateIDs []string `json:"managedCertificateIds,omitempty"`
@@ -106,8 +103,6 @@ type Upstream struct {
 	FailureThreshold  int          `json:"failureThreshold"`
 	RecoveryMS        int          `json:"recoveryMs"`
 	Retries           int          `json:"retries"`
-	// PQMode applies to HTTPS backends, as in Gateway.
-	PQMode string `json:"pqMode,omitzero"`
 }
 
 type Backend struct {
@@ -127,8 +122,6 @@ type Interception struct {
 	// through or rejected before MITM begins. ECH offers use the visible outer
 	// ClientHello when no ECH keys are configured. Empty is passthrough.
 	UnknownTLS string `json:"unknownTls"`
-	// PQMode applies to intercepted clients, as in Gateway.
-	PQMode string `json:"pqMode,omitzero"`
 }
 
 type FilterList struct {

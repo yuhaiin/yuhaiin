@@ -38,7 +38,7 @@ func NewClient(cfg contractnode.AmneziaWG, upstream netapi.Proxy) (*Client, erro
 		return nil, err
 	}
 	for i, peer := range cfg.Peers {
-		if err := wireguard.CheckPreSharedKey("amneziawg", i, peer.PreSharedKey, cfg.RequirePreSharedKey); err != nil {
+		if err := wireguard.CheckPreSharedKey("amneziawg", i, peer.PreSharedKey); err != nil {
 			return nil, err
 		}
 	}

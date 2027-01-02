@@ -17,7 +17,6 @@ type Resolver struct {
 	Host          string `json:"host" secret:"url"`
 	Subnet        string `json:"subnet,omitzero"`
 	TLSServerName string `json:"tlsServerName,omitzero"`
-	PQMode        string `json:"pqMode,omitzero"`
 	System        bool   `json:"system,omitzero"`
 }
 
@@ -77,11 +76,6 @@ func (x Resolver) Validate() error {
 	}
 	if x.Type != "system" && strings.TrimSpace(x.Host) == "" {
 		return errors.New("resolver host is empty")
-	}
-	switch strings.ToLower(strings.TrimSpace(x.PQMode)) {
-	case "", "prefer", "require":
-	default:
-		return fmt.Errorf("unsupported pqMode %q: expected prefer or require", x.PQMode)
 	}
 	return nil
 }

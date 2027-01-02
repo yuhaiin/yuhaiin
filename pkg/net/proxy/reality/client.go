@@ -33,10 +33,7 @@ import (
 	utls "github.com/refraction-networking/utls"
 )
 
-var (
-	errRealityVerificationFailed = errors.New("reality verification failed")
-	errRealityClassicalKex       = errors.New("reality: require_pq is set but the server negotiated a classical key exchange")
-)
+var errRealityVerificationFailed = errors.New("reality verification failed")
 
 type Client struct {
 	netapi.EmptyDispatch
@@ -45,7 +42,6 @@ type Client struct {
 	publicKey     *ecdh.PublicKey
 	mldsa65verify *mldsa.PublicKey
 	shortID       [8]byte
-	requirePQ     bool
 
 	// TODO: remove debug log
 	Deubg bool
@@ -59,7 +55,6 @@ func init() {
 			MLDSA65Verify: config.MLDSA65Verify,
 			ShortID:       config.ShortID,
 			Debug:         config.Debug,
-			RequirePQ:     config.RequirePQ,
 		}, p)
 	})
 }
@@ -70,7 +65,6 @@ type Config struct {
 	MLDSA65Verify string `json:"mldsa65_verify"`
 	ShortID       string `json:"short_id"`
 	Debug         bool   `json:"debug"`
-	RequirePQ     bool   `json:"require_pq"`
 }
 
 func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {
@@ -83,9 +77,6 @@ func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {
 		return nil, fmt.Errorf("invalid public_key: %w", err)
 	}
 
-	if config.RequirePQ && config.MLDSA65Verify == "" {
-		return nil, errors.New("require_pq needs mldsa65_verify")
-	}
 	var mldsa65Verify *mldsa.PublicKey
 	if config.MLDSA65Verify != "" {
 		encodedKey, err := base64.RawURLEncoding.DecodeString(config.MLDSA65Verify)
@@ -116,7 +107,6 @@ func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {
 		publicKey:     publicKey,
 		mldsa65verify: mldsa65Verify,
 		shortID:       shortID,
-		requirePQ:     config.RequirePQ,
 		Deubg:         config.Debug,
 	}, nil
 }
@@ -229,12 +219,8 @@ func (e *Client) ClientHandshake(ctx context.Context, conn net.Conn) (net.Conn, 
 		return nil, errRealityVerificationFailed
 	}
 
-	// The server picks the group from the decoy's answer. No application data
-	// has been sent yet, so closing here exposes nothing.
+	// The server picks the group from the decoy's answer.
 	if group := uConn.HandshakeState.ServerHello.ServerShare.Group; group != utls.X25519MLKEM768 {
-		if e.requirePQ {
-			return nil, fmt.Errorf("%w (%v)", errRealityClassicalKex, group)
-		}
 		log.Debug("REALITY negotiated a classical key exchange", "server", e.utls.ServerName, "group", group)
 	}
 

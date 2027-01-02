@@ -192,9 +192,6 @@ func newServerWithManager(config Config, handler netapi.Handler, signer gossh.Si
 		return &gossh.Permissions{}, nil
 	}
 	server.ssh.MaxAuthTries = 3
-	if ytls.IsStrictPQ(config.PQMode) {
-		server.ssh.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
-	}
 	server.ssh.AddHostKey(signer)
 	server.wg.Add(1)
 	go server.acceptLoop()

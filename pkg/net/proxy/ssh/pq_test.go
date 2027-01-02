@@ -9,15 +9,13 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-func TestSSHPQMode(t *testing.T) {
+func TestSSHHybridKeyExchangeWithFallback(t *testing.T) {
 	const hybrid, classical = gossh.KeyExchangeMLKEM768X25519, gossh.KeyExchangeCurve25519
-	for _, tt := range []struct{ mode, server, want string }{
-		{"", "", hybrid},
-		{"prefer", classical, classical},
-		{"require", "", hybrid},
-		{"require", classical, ""},
+	for _, tt := range []struct{ name, server, want string }{
+		{"hybrid server", "", hybrid},
+		{"classical server", classical, classical},
 	} {
-		t.Run(tt.mode+" "+tt.server, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			_, host := newTestSigner(t)
 			config := &gossh.ServerConfig{NoClientAuth: true}
 			config.AddHostKey(host)
@@ -49,7 +47,6 @@ func TestSSHPQMode(t *testing.T) {
 				}
 			}()
 			c := configForTest(gossh.FingerprintSHA256(host.PublicKey()))
-			c.PQMode = tt.mode
 			client, err := NewClient(c, &testUpstream{addr: lis.Addr().String()})
 			if err != nil {
 				t.Fatal(err)

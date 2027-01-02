@@ -81,9 +81,6 @@ func NewClient(config contractnode.Hysteria2, parent netapi.Proxy) (netapi.Proxy
 	if _, err := hopIntervalConfig(config); err != nil {
 		return nil, err
 	}
-	if _, err := ytls.NormalizePQMode(config.TLS.PQMode); err != nil {
-		return nil, fmt.Errorf("hysteria2: %w", err)
-	}
 	if register.IsZero(parent) {
 		parent = nil
 	}
@@ -173,7 +170,7 @@ func (c *Client) connect(ctx context.Context, preferred *net.UDPAddr) (*nativeCl
 		return nil, nil, err
 	}
 	cfg := c.config.TLS
-	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig, PQMode: cfg.PQMode})
+	tlsConfig := ytls.ParseTLSConfig(ytls.TLSConfig{Enable: true, ServerNames: cfg.ServerNames, CACert: cfg.CACert, InsecureSkipVerify: cfg.InsecureSkipVerify, ECHConfig: cfg.ECHConfig})
 	// Chrome's ClientHello does not support VerifyConnection, which
 	// ParseTLSConfig sets only to log a classical fallback. runSetup logs it
 	// instead when the native TLS stack reports the group; Chrome's does not.
@@ -348,7 +345,7 @@ func (f *connFactory) listenPacket(ctx context.Context, remote net.Addr) (net.Pa
 // uTLS preset (which hardcodes classical Chrome SignatureSchemes without
 // ML-DSA, keeps classical X25519 key share fallback, and sends GREASE ECH).
 func shouldDisableChromeParrot(cfg contractnode.TLS) bool {
-	if strings.EqualFold(strings.TrimSpace(cfg.PQMode), ytls.PQModeRequire) || len(cfg.ECHConfig) > 0 {
+	if len(cfg.ECHConfig) > 0 {
 		return true
 	}
 	for _, raw := range cfg.CACert {

@@ -39,7 +39,6 @@ func tlsConfigFromContract(config contractnode.TLS) TLSConfig {
 		InsecureSkipVerify: config.InsecureSkipVerify,
 		NextProtos:         config.NextProtos,
 		ECHConfig:          config.ECHConfig,
-		PQMode:             config.PQMode,
 	}
 }
 
@@ -141,13 +140,9 @@ type TLSConfig struct {
 	InsecureSkipVerify bool     `json:"insecure_skip_verify,omitzero"`
 	NextProtos         []string `json:"next_protos,omitzero"`
 	ECHConfig          []byte   `json:"ech_config,omitzero"`
-	PQMode             string   `json:"pq_mode,omitzero"`
 }
 
 func NewClient(c TLSConfig, p netapi.Proxy) (netapi.Proxy, error) {
-	if _, err := NormalizePQMode(c.PQMode); err != nil {
-		return nil, err
-	}
 	tls := ParseTLSConfig(c)
 	if tls == nil {
 		return p, nil
@@ -380,7 +375,6 @@ type TlsAutoServerConfig struct {
 	AdditionalCAs []TlsAutoCA             `json:"additional_cas,omitzero"`
 	NextProtos    []string                `json:"next_protos,omitzero"`
 	ServerNames   []string                `json:"servernames,omitzero"`
-	PQMode        string                  `json:"pq_mode,omitzero"`
 	ECH           TlsAutoECH              `json:"ech,omitzero"`
 }
 
@@ -392,9 +386,6 @@ type TlsAutoECH struct {
 
 // NewTLSAutoConfig builds the shared automatic certificate configuration for TCP and QUIC.
 func NewTLSAutoConfig(c TlsAutoServerConfig) (*tls.Config, error) {
-	if _, err := NormalizePQMode(c.PQMode); err != nil {
-		return nil, err
-	}
 	var cas []*cert.Ca
 	if len(c.CACert) != 0 || len(c.CAKey) != 0 {
 		ca, err := cert.ParseCa(c.CACert, c.CAKey)
@@ -418,7 +409,7 @@ func NewTLSAutoConfig(c TlsAutoServerConfig) (*tls.Config, error) {
 	}
 
 	config := TlsAutoConfigMulti(cas, c.NextProtos, c.ServerNames, c.LeafAlgorithm)
-	ApplyPQPolicy(config, c.PQMode)
+	LogPQFallback(config)
 
 	if c.ECH.Enable {
 		config.EncryptedClientHelloKeys = []tls.EncryptedClientHelloKey{
@@ -485,7 +476,7 @@ func ParseTLSConfig(t TLSConfig) *tls.Config {
 		ClientSessionCache:             tls.NewLRUClientSessionCache(128),
 		EncryptedClientHelloConfigList: echConfig,
 	}
-	ApplyPQPolicy(cfg, t.PQMode)
+	LogPQFallback(cfg)
 	return cfg
 }
 

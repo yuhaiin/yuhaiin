@@ -1,11 +1,13 @@
 package wireguard
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -13,36 +15,28 @@ import (
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
 )
 
-func TestRequirePreSharedKey(t *testing.T) {
+func TestMissingPreSharedKeyWarning(t *testing.T) {
 	zero := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	valid := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
 	for _, tt := range []struct {
-		key     string
-		require bool
-		ok      bool
-	}{{"", false, true}, {valid, false, true}, {valid, true, true}, {"", true, false}, {zero, true, false}, {"!", false, false}} {
-		server := testServer()
-		for i := range server.Peers {
-			server.Peers[i].PreSharedKey = tt.key
-		}
-		server.RequirePreSharedKey = tt.require
-		if _, _, err := serverIPC(server); (err == nil) != tt.ok {
-			t.Errorf("server key %q require %v: err = %v", tt.key, tt.require, err)
-		}
-
-		client, err := NewClient(Config{
-			SecretKey: valid, Endpoint: []string{"10.0.0.2/32"}, RequirePreSharedKey: tt.require,
-			Peers: []PeerConfig{{PublicKey: server.Peers[0].PublicKey, PreSharedKey: tt.key, Endpoint: "127.0.0.1:1"}},
-		}, nil)
+		key      string
+		warn, ok bool
+	}{{"", true, true}, {zero, true, true}, {valid, false, true}, {"!", false, false}} {
+		var logs bytes.Buffer
+		previous := slog.Default().Handler()
+		log.SetDefault(slog.NewTextHandler(&logs, nil))
+		err := CheckPreSharedKey("wireguard", 0, tt.key)
+		log.SetDefault(previous)
 		if (err == nil) != tt.ok {
-			t.Errorf("client key %q require %v: err = %v", tt.key, tt.require, err)
+			t.Errorf("key %q: err = %v", tt.key, err)
 		}
-		if client != nil {
-			_ = client.Close()
+		if got := strings.Contains(logs.String(), "no preshared key"); got != tt.warn {
+			t.Errorf("key %q: warning = %v, want %v", tt.key, got, tt.warn)
 		}
 	}
 }

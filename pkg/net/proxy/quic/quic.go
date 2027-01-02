@@ -122,9 +122,6 @@ func NewClient(config Config, dd netapi.Proxy) (netapi.Proxy, error) {
 
 next:
 
-	if _, err := ytls.NormalizePQMode(config.TLS.PQMode); err != nil {
-		return nil, err
-	}
 	config.TLS.Enable = true
 
 	tlsConfig := ytls.ParseTLSConfig(config.TLS)

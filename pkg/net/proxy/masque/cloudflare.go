@@ -113,7 +113,6 @@ func init() {
 			LocalAddresses:    config.LocalAddresses,
 			MTU:               config.MTU,
 			Transport:         config.Transport,
-			PQMode:            config.PQMode,
 		}, p)
 	})
 }
@@ -126,7 +125,6 @@ type Config struct {
 	LocalAddresses    []string               `json:"local_addresses,omitzero"`
 	MTU               int32                  `json:"mtu,omitzero"`
 	Transport         string                 `json:"transport,omitzero"`
-	PQMode            string                 `json:"pq_mode,omitzero"`
 }
 
 func NewCloudflareWarpMasque(o Config, p netapi.Proxy) (netapi.Proxy, error) {
@@ -179,10 +177,7 @@ func NewCloudflareWarpMasque(o Config, p netapi.Proxy) (netapi.Proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare tls config: %v", err)
 	}
-	if _, err := ytls.NormalizePQMode(o.PQMode); err != nil {
-		return nil, fmt.Errorf("masque: %w", err)
-	}
-	ytls.ApplyPQPolicy(tlsConfig, o.PQMode)
+	ytls.LogPQFallback(tlsConfig)
 
 	if o.MTU == 0 {
 		o.MTU = 1280

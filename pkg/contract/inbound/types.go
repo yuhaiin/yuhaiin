@@ -467,8 +467,6 @@ type WireguardProtocol struct {
 	Addresses  []string        `json:"addresses"`
 	MTU        int             `json:"mtu,omitzero"`
 	Peers      []WireguardPeer `json:"peers"`
-	// RequirePreSharedKey rejects peers without a preshared key.
-	RequirePreSharedKey bool `json:"requirePreSharedKey,omitzero"`
 }
 
 type WireguardPeer struct {
@@ -528,7 +526,6 @@ type SSHProtocol struct {
 	// HostLoopback forwards chosen loopback ports of every SSH session to
 	// loopback services of the host Yuhaiin runs on. Disabled by default.
 	HostLoopback *SSHHostLoopback `json:"hostLoopback,omitzero"`
-	PQMode       string           `json:"pqMode,omitzero"`
 }
 
 func (SSHProtocol) ProtocolType() string { return ProtocolSSH }
@@ -862,7 +859,6 @@ type TLSAutoTransport struct {
 	CAKeyBase64  []byte      `json:"caKeyBase64" secret:"true"`
 	CAAlgorithm  string      `json:"caAlgorithm,omitzero"`
 	CAs          []TLSAutoCA `json:"cas,omitzero"`
-	PQMode       string      `json:"pqMode,omitzero"`
 	ECH          *ECHConfig  `json:"ech,omitzero"`
 }
 
@@ -956,7 +952,6 @@ type ServerTLSConfig struct {
 	Certificates          []Certificate          `json:"certificates"`
 	NextProtos            []string               `json:"nextProtos"`
 	ServerNameCertificate map[string]Certificate `json:"serverNameCertificate"`
-	PQMode                string                 `json:"pqMode,omitzero"`
 }
 
 type Certificate struct {

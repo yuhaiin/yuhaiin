@@ -119,6 +119,10 @@ type Manager struct {
 	capabilities  []string
 }
 
+// defaultCapabilities lists what the web UI may rely on. post-quantum.v1 gates
+// only the AEAD -MLKEM768 methods, mldsa65Verify of a REALITY inbound and
+// postQuantum in the LAN Link status: an older Core would silently run an
+// unknown AEAD method as Chacha20Poly1305.
 func defaultCapabilities() []string {
 	return []string{"rpc.v2", "management.v1", "inbounds.manage.v1", "nodes.manage.v1", "ssh.wrap.v1", "ssh.wrap.timezone.v1", "post-quantum.v1"}
 }

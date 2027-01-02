@@ -66,8 +66,6 @@ func wireguardConfigFromContract(config contractnode.Wireguard) Config {
 		Peers:       wireguardPeersFromContract(config.Peers),
 		MTU:         config.MTU,
 		Reserved:    config.Reserved,
-
-		RequirePreSharedKey: config.RequirePreSharedKey,
 	}
 }
 
@@ -92,8 +90,6 @@ type Config struct {
 	Peers       []PeerConfig           `json:"peers,omitzero"`
 	MTU         int32                  `json:"mtu,omitzero"`
 	Reserved    []byte                 `json:"reserved,omitzero"`
-	// RequirePreSharedKey rejects peers without a preshared key.
-	RequirePreSharedKey bool `json:"requirePreSharedKey,omitzero"`
 }
 
 type PeerConfig struct {
@@ -106,7 +102,7 @@ type PeerConfig struct {
 
 func NewClient(conf Config, _ netapi.Proxy) (netapi.Proxy, error) {
 	for i, peer := range conf.Peers {
-		if err := CheckPreSharedKey("wireguard", i, peer.PreSharedKey, conf.RequirePreSharedKey); err != nil {
+		if err := CheckPreSharedKey("wireguard", i, peer.PreSharedKey); err != nil {
 			return nil, err
 		}
 	}

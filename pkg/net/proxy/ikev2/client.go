@@ -19,7 +19,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -29,7 +28,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	netdialer "github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netstate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/ike"
@@ -118,14 +116,6 @@ type Config struct {
 	// free (see dataplane/shape.go). This covers the other half, and so only
 	// applies when both ends are veepin.
 	Shape int
-
-	// PostQuantum selects the ML-KEM-768 additional key exchange (RFC 9370):
-	// "" and "prefer" offer it and fall back to the classical group, "require"
-	// fails when the server declines it, and "off" does not offer it.
-	PostQuantum string
-	// PostQuantumAuth accepts only a server that authenticates with an ML-DSA
-	// certificate. It needs certificate authentication.
-	PostQuantumAuth bool
 
 	// Logger receives progress logs; nil discards them.
 	Logger *slog.Logger
@@ -239,12 +229,7 @@ func parseOptions(opts map[string]string) (client.Dialer, error) {
 }
 
 func (cfg Config) validate() error {
-	if err := node.ValidateIKEv2PostQuantum(cfg.PostQuantum); err != nil {
-		return err
-	}
 	switch {
-	case cfg.PostQuantumAuth && cfg.CertFile == "":
-		return errors.New("post-quantum authentication requires certificate authentication")
 	case cfg.Server == "":
 		return fmt.Errorf("%s is required", OptGateway)
 	case cfg.LocalID == "":
@@ -344,10 +329,7 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 		TCP:         cfg.TCP,
 		DialContext: cfg.DialContext,
 		Logger:      logger,
-
-		PostQuantum:        cfg.PostQuantum != node.IKEv2PostQuantumOff,
-		RequirePostQuantum: cfg.PostQuantum == node.IKEv2PostQuantumRequire,
-		PostQuantumAuth:    cfg.PostQuantumAuth,
+		PostQuantum: true,
 	}
 	if cfg.ServerID != "" {
 		id := parseIdentity(cfg.ServerID)

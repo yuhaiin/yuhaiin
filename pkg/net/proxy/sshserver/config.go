@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
-	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
 	"github.com/yuhaiin/sessionnet"
 	gossh "golang.org/x/crypto/ssh"
 )
@@ -68,7 +67,6 @@ type Config struct {
 	// HostLoopbackDialer opens the host side of forwarded flows, recording
 	// them in connection accounting. Nil dials directly.
 	HostLoopbackDialer processnet.HostLoopbackDialer
-	PQMode             string
 }
 
 // credential is the session credential: the target identity and, when set,
@@ -94,9 +92,6 @@ func (c *Config) validate() (gossh.Signer, gossh.PublicKey, error) {
 	}
 	if _, _, err := net.SplitHostPort(c.Listen); err != nil {
 		return nil, nil, fmt.Errorf("ssh inbound listen: %w", err)
-	}
-	if _, err := ytls.NormalizePQMode(c.PQMode); err != nil {
-		return nil, nil, fmt.Errorf("ssh inbound: %w", err)
 	}
 	if strings.TrimSpace(c.Username) == "" || strings.ContainsAny(c.Username, "\x00\r\n") {
 		return nil, nil, errors.New("ssh inbound: username is required")
