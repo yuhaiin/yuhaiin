@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
@@ -104,14 +103,15 @@ func open(ctx context.Context, path, schema string, bootstrap func(context.Conte
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	// The write pool outlives this function but is opened before the handle which
-	// records later durability requirements.
-	var handle atomic.Pointer[sqldb.DB]
-	db, err = openConfiguredStore(path, schema, func() bool { return handle.Load().FullSync() })
+	db, err = openConfiguredStore(path, schema)
 	if err != nil {
 		return nil, err
 	}
 	if err := bootstrap(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := scrubDroppedSecrets(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -129,7 +129,6 @@ func open(ctx context.Context, path, schema string, bootstrap func(context.Conte
 		db:     sqldb.New(db, read),
 		refs:   1,
 	}
-	handle.Store(shared.db)
 	sharedSQLite.stores[path] = shared
 
 	return &Store{shared: shared}, nil
@@ -220,7 +219,7 @@ func (s *Store) VacuumInto(ctx context.Context, path string) (err error) {
 	}
 	source := db.Write()
 	if db.Read() != source {
-		source, err = openSnapshotSource(s.shared.path, s.shared.schema == "management" || db.FullSync())
+		source, err = openSnapshotSource(s.shared.path, s.shared.schema == "management")
 		if err != nil {
 			return err
 		}

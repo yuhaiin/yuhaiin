@@ -23,7 +23,7 @@ func TestMissingDatabaseIsNil(t *testing.T) {
 		t.Fatal("a handle without a write pool must be nil")
 	}
 	var db *DB
-	if db.Write() != nil || db.Read() != nil || db.FullSync() {
+	if db.Write() != nil || db.Read() != nil {
 		t.Fatal("nil handle exposed a pool")
 	}
 }

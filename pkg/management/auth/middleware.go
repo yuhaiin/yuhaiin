@@ -18,7 +18,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/management/mcpserver"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 )
 
 // Middleware installs local users, setup, password sessions and token RBAC.
@@ -205,12 +204,6 @@ func (r *Runtime) Middleware(ctx context.Context, mux *http.ServeMux, options ht
 	r.Authorization = newAuthorizationServer(r.store, resources)
 	server := &Server{Resources: r.Resources, Access: r.Access, Store: r.store, Passwords: r.passwords, Proxy: r.Proxy, Upstream: r.Upstream, Usage: options.UserUsage, Permissions: permissions, AcceptOrigin: options.AcceptOrigin,
 		Authorization: r.Authorization}
-	server.Changes = &ConfigurationChanges{server: server, identity: configchange.New(r.store.db), configuration: options.ConfigurationChanges}
-	if options.ConfigurationChanges != nil {
-		if err := options.ConfigurationChanges.Enable(ctx); err != nil {
-			return nil, nil, err
-		}
-	}
 	server.Register(mux)
 	// The recovery UI is Core-owned static HTML/JS. Permit reading it without
 	// credentials so a broken OTA cannot lock administrators out. Its reset

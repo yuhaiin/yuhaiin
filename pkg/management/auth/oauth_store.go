@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"net/url"
 	"strings"
 	"time"
@@ -101,7 +100,7 @@ func (s *Store) SaveOAuthProvider(ctx context.Context, actor string, p OAuthProv
 		return ErrInvalid
 	}
 
-	tx, err := configchange.Begin(ctx, s.db, "oidc-provider")
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -172,25 +171,11 @@ func (s *Store) SaveOAuthProvider(ctx context.Context, actor string, p OAuthProv
 	if err := recordEvent(ctx, tx, "oauth.provider_updated", actor, p.Provider); err != nil {
 		return err
 	}
-	var historyBefore *OAuthProvider
-	if exists {
-		historyBefore = &previous
-	}
-	historyAfter := p
-	historyAfter.ClearSecret = false
-	historyAfter.SecretConfigured = p.ClientSecret != ""
-	var publicBefore any
-	if exists {
-		publicBefore = publicOAuthProvider(previous)
-	}
-	if err := configchange.RecordValues(ctx, s.db, tx, "oidc-provider", p.Provider, p.Revision, historyBefore, historyAfter, publicBefore, publicAfter); err != nil {
-		return err
-	}
-	return configchange.Commit(ctx, tx)
+	return tx.Commit()
 }
 
 func (s *Store) DeleteOAuthProvider(ctx context.Context, actor, provider string) error {
-	tx, err := configchange.Begin(ctx, s.db, "oidc-provider")
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -201,8 +186,7 @@ func (s *Store) DeleteOAuthProvider(ctx context.Context, actor, provider string)
 			return ErrForbidden
 		}
 	}
-	previous, err := readOAuthProvider(ctx, tx, provider)
-	if err != nil {
+	if _, err := readOAuthProvider(ctx, tx, provider); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE management_credentials SET revoked=1 WHERE kind='session' AND auth_method=?`, provider); err != nil {
@@ -217,10 +201,7 @@ func (s *Store) DeleteOAuthProvider(ctx context.Context, actor, provider string)
 	if err := recordEvent(ctx, tx, "oauth.provider_deleted", actor, provider); err != nil {
 		return err
 	}
-	if err := configchange.RecordValues(ctx, s.db, tx, "oidc-provider", provider, previous.Revision+1, previous, nil, publicOAuthProvider(previous), nil); err != nil {
-		return err
-	}
-	return configchange.Commit(ctx, tx)
+	return tx.Commit()
 }
 
 type OAuthLink struct {

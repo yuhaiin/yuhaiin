@@ -3,7 +3,6 @@ package trafficcontrol
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -295,15 +294,4 @@ func (m *Manager) ResourceConfig() resource.Config {
 		return resource.Config{}
 	}
 	return resource.CloneConfig(s.resources.config)
-}
-
-func (m *Manager) ValidateResources(config resource.Config, bindings []IdentityBinding) error {
-	if err := resource.ValidateConfig(config); err != nil {
-		return err
-	}
-	if len(bindings) > 65536 {
-		return fmt.Errorf("trafficcontrol: too many resource identities")
-	}
-	_, err := compileResources(config, bindings, nil)
-	return err
 }

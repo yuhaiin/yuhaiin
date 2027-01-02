@@ -32,9 +32,7 @@ Limits are 1,024 active groups, 1,024 members per group, 64 groups per user and
 memberships and retains an immutable tombstone, inspectable by ID. This preserves
 existing references and prevents a new group with the same name inheriting an
 old group's identity. Ordinary edits cannot reactivate tombstones or assign new members.
-The [configuration-change workflow](configuration-changes.md) can explicitly
-restore a deleted group under its original ID after current permission, name,
-user and membership-limit checks. They count toward the explicit retained-record cap. Group names may be
+Tombstones count toward the explicit retained-record cap. Group names may be
 reused with a new ID. Deleting a user removes its memberships and advances the
 revisions of affected groups. Management and connection audits retain stable IDs.
 

@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -194,21 +193,21 @@ func (r *ResourcePolicies) Save(ctx context.Context, actor Principal, config res
 		return resource.Config{}, ErrConflict
 	}
 	config.Revision++
-	var prepared *trafficcontrol.PreparedResources
-	var err error
-	if configchange.Validating(ctx) {
-		err = r.Control.ValidateResources(config, r.bindings)
-	} else {
-		prepared, err = r.Control.PrepareResources(ctx, config, r.bindings)
-	}
+	prepared, err := r.Control.PrepareResources(ctx, config, r.bindings)
 	if err != nil {
 		return resource.Config{}, fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
-	tx, err := configchange.Begin(ctx, r.store.db, "resource-policy")
+	tx, err := r.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return resource.Config{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if actor, err = freshRoleActor(ctx, tx, actor); err != nil {
+		return resource.Config{}, err
+	}
+	if !actor.Allows(ResourceWrite) {
+		return resource.Config{}, ErrForbidden
+	}
 	if err := resourceReferences(ctx, tx, config); err != nil {
 		return resource.Config{}, fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
@@ -245,10 +244,7 @@ func (r *ResourcePolicies) Save(ctx context.Context, actor Principal, config res
 	if err := recordEvent(context.WithValue(ctx, auditKey{}, info), tx, "resource_policy.updated", actor.UserID, "resource-policy"); err != nil {
 		return resource.Config{}, err
 	}
-	if err := configchange.RecordValues(ctx, r.store.db, tx, "resource-policy", "resource-policy", config.Revision, current, config, current, config); err != nil {
-		return resource.Config{}, err
-	}
-	if err := configchange.Commit(ctx, tx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return resource.Config{}, err
 	}
 	// This service owns all resource publications and holds its mutex across

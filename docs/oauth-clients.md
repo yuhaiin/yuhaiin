@@ -30,7 +30,7 @@ curl -s ISSUER/.well-known/oauth-authorization-server
   "code_challenge_methods_supported": ["S256"],
   "token_endpoint_auth_methods_supported": ["none", "client_secret_basic", "client_secret_post"],
   "authorization_response_iss_parameter_supported": true,
-  "scopes_supported": ["configuration:read", "nodes:read", "nodes:write", "..."]
+  "scopes_supported": ["nodes:read", "nodes:write", "..."]
 }
 ```
 

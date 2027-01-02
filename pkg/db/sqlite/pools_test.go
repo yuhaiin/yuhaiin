@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"os"
 	"path/filepath"
@@ -199,34 +198,6 @@ func TestNFSModeKeepsSingleConnection(t *testing.T) {
 	defer reader.Close()
 	if got := queryString(t, reader, readMetadata); got != "nfs" {
 		t.Fatalf("snapshot contains %q", got)
-	}
-}
-
-func TestFullSyncSurvivesWriteConnectionReplacement(t *testing.T) {
-	db := openTestStore(t).DB()
-	if got := queryInt(t, db.Write(), "PRAGMA synchronous"); got != 1 {
-		t.Fatalf("initial synchronous = %d", got)
-	}
-	if err := db.RequireFullSync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := queryInt(t, db.Write(), "PRAGMA synchronous"); got != 2 {
-		t.Fatalf("synchronous = %d", got)
-	}
-	conn, err := db.Write().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	// ErrBadConn makes database/sql discard the connection.
-	if err := conn.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(err, driver.ErrBadConn) {
-		t.Fatal(err)
-	}
-	_ = conn.Close()
-	if got := db.Write().Stats().OpenConnections; got != 0 {
-		t.Fatalf("%d connections remain; the replacement is untested", got)
-	}
-	if got := queryInt(t, db.Write(), "PRAGMA synchronous"); got != 2 {
-		t.Fatalf("synchronous after replacement = %d", got)
 	}
 }
 

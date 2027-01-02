@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"strings"
 	"time"
 
@@ -115,12 +114,11 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 		return errors.New("edit a private list through its owning rule")
 	}
 	detail = normalizeRouteListDetail(detail)
-	tx, err := configchange.Begin(ctx, s.db, "route-list")
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var before *contractroute.RouteListDetail
 	var owner sql.NullString
 	var data string
 	err = tx.QueryRowContext(ctx, `SELECT owner_rule_id, data_json FROM route_lists_v2 WHERE id = ?`, detail.ID).Scan(&owner, &data)
@@ -139,7 +137,6 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 			return ErrConflict
 		}
 		detail.ErrorMsgs = current.ErrorMsgs
-		before = &current
 	} else if detail.Revision != 0 {
 		return ErrConflict
 	}
@@ -147,20 +144,7 @@ func (s *RouteListStore) SaveRouteList(ctx context.Context, detail contractroute
 	if err := SaveRouteList(ctx, tx, detail, updatedAt); err != nil {
 		return err
 	}
-	if configchange.Managed(ctx) {
-		var actual string
-		if err := tx.QueryRowContext(ctx, `SELECT data_json FROM route_lists_v2 WHERE id=?`, detail.ID).Scan(&actual); err != nil {
-			return err
-		}
-		after, err := decodeRouteListDetail(actual)
-		if err != nil {
-			return err
-		}
-		if err = recordListChange(ctx, s.db, tx, detail.ID, before, &after, after.Revision); err != nil {
-			return err
-		}
-	}
-	return configchange.Commit(ctx, tx)
+	return tx.Commit()
 }
 
 func SaveRouteList(ctx context.Context, execer RouteListExecer, detail contractroute.RouteListDetail, updatedAt int64) error {
@@ -210,23 +194,11 @@ func (s *RouteListStore) DeleteRouteList(ctx context.Context, name string) error
 	if s == nil || s.db == nil {
 		return errors.New("route list store database is nil")
 	}
-	tx, err := configchange.Begin(ctx, s.db, "route-list")
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var before *contractroute.RouteListDetail
-	if configchange.Managed(ctx) {
-		var raw string
-		if err := tx.QueryRowContext(ctx, `SELECT data_json FROM route_lists_v2 WHERE id=?`, name).Scan(&raw); err != nil {
-			return err
-		}
-		v, err := decodeRouteListDetail(raw)
-		if err != nil {
-			return err
-		}
-		before = &v
-	}
 	var owner sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT owner_rule_id FROM route_lists_v2 WHERE id = ?`, name).Scan(&owner); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -251,12 +223,7 @@ func (s *RouteListStore) DeleteRouteList(ctx context.Context, name string) error
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%w: route list %s not found", ErrNotFound, name)
 	}
-	if before != nil {
-		if err := recordListChange(ctx, s.db, tx, name, before, nil, before.Revision+1); err != nil {
-			return err
-		}
-	}
-	return configchange.Commit(ctx, tx)
+	return tx.Commit()
 }
 
 func decodeRouteListDetail(dataJSON string) (contractroute.RouteListDetail, error) {

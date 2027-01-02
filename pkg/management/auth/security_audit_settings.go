@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"net/url"
 	"strings"
 	"time"
@@ -58,7 +57,7 @@ func (s *Store) SaveAuditSettings(ctx context.Context, actor Principal, request 
 	if len(request.Token) > 4096 || strings.ContainsAny(request.Token, "\r\n") {
 		return AuditSettings{}, ErrInvalid
 	}
-	tx, err := configchange.Begin(ctx, s.db, "audit-settings")
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return AuditSettings{}, err
 	}
@@ -124,12 +123,7 @@ func (s *Store) SaveAuditSettings(ctx context.Context, actor Principal, request 
 	if err := recordEvent(ctx, tx, "security.audit_settings_updated", actor.UserID, "management-audit"); err != nil {
 		return AuditSettings{}, err
 	}
-	privateBefore := AuditSettingsRequest{AuditSettings: before.AuditSettings, Token: before.token}
-	privateAfter := AuditSettingsRequest{AuditSettings: after, Token: token}
-	if err := configchange.RecordValues(ctx, s.db, tx, "audit-settings", "management-audit", after.Revision, privateBefore, privateAfter, publicAuditSettings(before), afterMetadata); err != nil {
-		return AuditSettings{}, err
-	}
-	if err := configchange.Commit(ctx, tx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return AuditSettings{}, err
 	}
 	if forwarder := s.auditForwarder.Load(); forwarder != nil {

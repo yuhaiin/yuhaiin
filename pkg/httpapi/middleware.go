@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"io"
 	"net/http"
 	"net/netip"
@@ -17,10 +16,9 @@ import (
 type Middleware func(context.Context, *http.ServeMux, MiddlewareOptions) (http.Handler, io.Closer, error)
 
 type MiddlewareOptions struct {
-	ConfigurationChanges configchange.Backend
-	DataDirectory        string
-	AcceptOrigin         func(string, *http.Request) bool
-	UserUsage            UserUsage
+	DataDirectory string
+	AcceptOrigin  func(string, *http.Request) bool
+	UserUsage     UserUsage
 	// Operations lets the middleware serve additional resource servers, such
 	// as MCP, from the same business logic as the HTTP API. Nil disables them.
 	Operations *Operations

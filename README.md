@@ -198,9 +198,9 @@ See [traffic groups](docs/enterprise-identity.md), [traffic access policy](docs/
 
 - **Custom roles.** Built-in roles remain protected; custom permission assignments extend management access. API tokens are always intersected with their owner's current permissions. Management roles and traffic groups are independent.
 - **Security event auditing.** Management mutations have a separate transactional local audit ledger with searchable, permission-filtered export, configurable retention, and optional bounded remote forwarding. These events differ from the lossy connection metadata audit.
-- **Secret-aware configuration changes.** Sensitive values are redacted by default, and retaining/replacing them requires explicit authorization. Revision-checked staged single-resource changes support validation, diffs, history and rollback-to-draft, not cross-database atomic rollback.
+- **Secret-aware configuration.** Sensitive values are redacted by default, and retaining or replacing them requires explicit authorization. Revision checks reject edits based on an outdated copy.
 
-See [custom roles](docs/management-roles.md), [OIDC](docs/oidc.md), [management audits](docs/security-audit.md), [secret handling](docs/secret-isolation.md), and [configuration changes](docs/configuration-changes.md).
+See [custom roles](docs/management-roles.md), [OIDC](docs/oidc.md), [management audits](docs/security-audit.md), and [secret handling](docs/secret-isolation.md).
 
 ## Traffic Control & QoS
 
@@ -316,7 +316,7 @@ The current web UI:
 - [Traffic control](docs/traffic-control/README.md) · [Traffic-control benchmarks](docs/traffic-control/benchmarks.md) · [Intelligent selectors](docs/intelligent-selectors.md)
 - [WireGuard inbound](docs/wireguard-inbound.md) · [Hysteria 2](docs/hysteria2.md) · [MASQUE](docs/masque.md) · [Linux SSH inbound](docs/ssh-session-inbound.md) · [Krunlet inbound](docs/krunlet-inbound.md)
 - [OpenVPN](pkg/net/proxy/openvpn/README.md) · [GlobalProtect](pkg/net/proxy/globalprotect/README.md) · [Nebula](pkg/net/proxy/nebula/README.md) · [ZeroTier](pkg/net/proxy/zerotier/README.md)
-- [Custom roles](docs/management-roles.md) · [Management audits](docs/security-audit.md) · [Secret isolation](docs/secret-isolation.md) · [Configuration changes](docs/configuration-changes.md)
+- [Custom roles](docs/management-roles.md) · [Management audits](docs/security-audit.md) · [Secret isolation](docs/secret-isolation.md)
 - [System Network](docs/system-network.md) · [Network Protection (kill switch)](docs/network-protection.md)
 - [Backup and recovery](docs/backup-recovery.md) · [Updates](docs/update-rollback.md) · [Managed certificates](docs/managed-certificates.md)
 - [Process lists and path patterns](docs/process-lists.md) · [SSH outbound](pkg/net/proxy/ssh/README.md) · [Rules](https://github.com/yuhaiin/kitte) · [Android client](https://github.com/yuhaiin/yuhaiin-android)

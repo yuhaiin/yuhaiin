@@ -33,7 +33,7 @@ func TestManagementDatabasePrivateSeparateAndIdempotent(t *testing.T) {
 	if queryInt(t, db.DB().Write(), `SELECT count(*) FROM management_users`) != 1 {
 		t.Fatal("migration replaced identities")
 	}
-	if queryInt(t, db.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+	if queryInt(t, db.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementDropConfigurationChangesMigration.Version) {
 		t.Fatal("migration applied more than once")
 	}
 	info, err := os.Stat(path)
@@ -102,12 +102,12 @@ func TestManagementSSTPMigrationPreservesExistingCredentialsAndSnapshots(t *test
 	if err := upgraded.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if catalog, err := InspectStoreCatalog(t.Context(), path, "management"); err != nil || len(catalog) != managementOAuthServerMigration.Version || catalog[5].Name != "sstp_proxy_verifiers" || catalog[6].Name != "management_passkeys" {
+	if catalog, err := InspectStoreCatalog(t.Context(), path, "management"); err != nil || len(catalog) != managementDropConfigurationChangesMigration.Version || catalog[5].Name != "sstp_proxy_verifiers" || catalog[6].Name != "management_passkeys" {
 		t.Fatalf("upgraded management catalog = %v: %v", catalog, err)
 	}
 	snapshot := filepath.Join(t.TempDir(), "snapshot.db")
 	version, err := SnapshotRecoveryDatabase(t.Context(), path, snapshot, "management", 1<<30)
-	if err != nil || version != managementOAuthServerMigration.Version {
+	if err != nil || version != managementDropConfigurationChangesMigration.Version {
 		t.Fatalf("snapshot of upgraded management store: version=%d err=%v", version, err)
 	}
 	reopened, err := OpenManagement(t.Context(), path)
@@ -151,11 +151,11 @@ func TestManagementPasskeyMigrationUpgradesVersionSix(t *testing.T) {
 	if err := upgraded.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if catalog, err := InspectStoreCatalog(t.Context(), path, "management"); err != nil || len(catalog) != managementOAuthServerMigration.Version || catalog[6].Name != "management_passkeys" {
+	if catalog, err := InspectStoreCatalog(t.Context(), path, "management"); err != nil || len(catalog) != managementDropConfigurationChangesMigration.Version || catalog[6].Name != "management_passkeys" {
 		t.Fatalf("catalog = %v: %v", catalog, err)
 	}
 	snapshot := filepath.Join(t.TempDir(), "snapshot.db")
-	if version, err := SnapshotRecoveryDatabase(t.Context(), path, snapshot, "management", 1<<30); err != nil || version != managementOAuthServerMigration.Version {
+	if version, err := SnapshotRecoveryDatabase(t.Context(), path, snapshot, "management", 1<<30); err != nil || version != managementDropConfigurationChangesMigration.Version {
 		t.Fatalf("snapshot version=%d err=%v", version, err)
 	}
 	reader, err := OpenSnapshotReader(t.Context(), snapshot)
@@ -296,7 +296,7 @@ func TestEnterpriseUpgradePreservesPublishedPasskeysAndSSTPVerifiers(t *testing.
 		if queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM management_passkeys WHERE credential_id=x'1234' AND data=x'010203' AND user_id='owner'`) != 1 || queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM proxy_credentials WHERE id='credential' AND verifier=x'0102' AND wire_verifier=x'0304' AND sstp_nt_hash=zeroblob(16)`) != 1 {
 			t.Fatal("enterprise upgrade or restart lost existing authentication")
 		}
-		for _, name := range []string{"traffic_groups", "traffic_access_config", "quota_windows", "management_roles", "configuration_changes"} {
+		for _, name := range []string{"traffic_groups", "traffic_access_config", "quota_windows", "management_roles"} {
 			if !schemaObjectExists(t, upgraded.DB().Write(), name) {
 				t.Fatal("missing enterprise table", name)
 			}

@@ -36,7 +36,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/node"
 	routepkg "github.com/Asutorufa/yuhaiin/pkg/route"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"github.com/Asutorufa/yuhaiin/pkg/security/credential"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
@@ -48,31 +47,30 @@ import (
 type AppInstance struct {
 	// Operations are the management API actions shared by the HTTP API and
 	// other resource servers registered by the identity middleware (MCP).
-	Operations           *httpapi.Operations
-	Frontend             *frontend.Manager
-	Certificates         *certmanager.Manager
-	Gateway              httpapi.GatewayController
-	Node                 httpapi.NodeController
-	NodeRuntime          *node.NodeRuntime
-	Tools                httpapi.ToolsController
-	Diagnostics          httpapi.DiagnosticsController
-	Subscribe            httpapi.SubscriptionController
-	Connections          httpapi.ConnectionMonitor
-	UserUsage            httpapi.UserUsage
-	Resolver             httpapi.ResolverController
-	FakeIP               contractresolver.FakeIPEntries
-	DNSHistory           httpapi.DNSHistoryController
-	ResolverCache        httpapi.ResolverCacheController
-	ResolverCfg          httpapi.ResolverConfigController
-	Lists                httpapi.ListRuntimeController
-	Rules                httpapi.RouteRuntimeController
-	Backup               httpapi.BackupController
-	Setting              httpapi.SettingsController
-	Inbound              *inbound.Inbound
-	SystemNetwork        *sysnet.Manager
-	NetworkProtection    *protection.Controller
-	Mux                  *http.ServeMux
-	ConfigurationChanges configchange.Backend
+	Operations        *httpapi.Operations
+	Frontend          *frontend.Manager
+	Certificates      *certmanager.Manager
+	Gateway           httpapi.GatewayController
+	Node              httpapi.NodeController
+	NodeRuntime       *node.NodeRuntime
+	Tools             httpapi.ToolsController
+	Diagnostics       httpapi.DiagnosticsController
+	Subscribe         httpapi.SubscriptionController
+	Connections       httpapi.ConnectionMonitor
+	UserUsage         httpapi.UserUsage
+	Resolver          httpapi.ResolverController
+	FakeIP            contractresolver.FakeIPEntries
+	DNSHistory        httpapi.DNSHistoryController
+	ResolverCache     httpapi.ResolverCacheController
+	ResolverCfg       httpapi.ResolverConfigController
+	Lists             httpapi.ListRuntimeController
+	Rules             httpapi.RouteRuntimeController
+	Backup            httpapi.BackupController
+	Setting           httpapi.SettingsController
+	Inbound           *inbound.Inbound
+	SystemNetwork     *sysnet.Manager
+	NetworkProtection *protection.Controller
+	Mux               *http.ServeMux
 	*StartOptions
 	closers  *closers
 	stores   stores
@@ -179,9 +177,6 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		}
 		inboundStore = inboundRuntimeStore
 		registryCatalogs = routepkg.NewRegistryCatalogService(stores.routeRegistries)
-		if runtime, ok := app.Rules.(routepkg.ConfigurationRuntime); ok {
-			app.ConfigurationChanges = routepkg.NewConfigurationChanges(stores.db, runtime)
-		}
 		selectors = stores.selectors
 		if app.NodeRuntime != nil {
 			selectors = node.NewSelectorService(app.NodeRuntime)

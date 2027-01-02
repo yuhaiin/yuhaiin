@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"slices"
 	"strconv"
 	"sync"
@@ -139,11 +138,17 @@ func (a *AccessPolicies) Save(ctx context.Context, actor Principal, config contr
 	if err != nil {
 		return contract.Config{}, fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
-	tx, err := configchange.Begin(ctx, a.store.db, "access-policy")
+	tx, err := a.store.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return contract.Config{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if actor, err = freshRoleActor(ctx, tx, actor); err != nil {
+		return contract.Config{}, err
+	}
+	if !actor.Allows(TrafficAccessWrite) {
+		return contract.Config{}, ErrForbidden
+	}
 	if err := accessReferences(ctx, tx, config); err != nil {
 		return contract.Config{}, fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
@@ -183,10 +188,7 @@ func (a *AccessPolicies) Save(ctx context.Context, actor Principal, config contr
 	if err := recordEvent(ctx, tx, "traffic_access.updated", actor.UserID, "traffic-access"); err != nil {
 		return contract.Config{}, err
 	}
-	if err := configchange.RecordValues(ctx, a.store.db, tx, "access-policy", "traffic-access", config.Revision, current, config, current, config); err != nil {
-		return contract.Config{}, err
-	}
-	if err := configchange.Commit(ctx, tx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return contract.Config{}, err
 	}
 	a.Controller.Activate(prepared)

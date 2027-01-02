@@ -662,4 +662,5 @@ var migrations = []Migration{
 	fakeDNSSharedListsMigration,
 	dnsQueryHistoryMigration,
 	shareFeedsMigration,
+	dropConfigurationChangesMigration,
 }

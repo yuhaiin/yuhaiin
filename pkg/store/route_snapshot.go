@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	json "encoding/json/v2"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
 	"maps"
 	"slices"
 )
@@ -160,7 +159,7 @@ func (s *RouteRuleStore) ResetActivation(ctx context.Context) error {
 }
 
 func (s *RouteSettingsStore) SaveConfig(ctx context.Context, config contractroute.Config) (RouteSettings, error) {
-	tx, err := configchange.Begin(ctx, s.db, "route-defaults")
+	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return RouteSettings{}, err
 	}
@@ -204,8 +203,5 @@ func (s *RouteSettingsStore) SaveConfig(ctx context.Context, config contractrout
 	if err != nil {
 		return value, err
 	}
-	if err := configchange.RecordValues(ctx, s.db, tx, "route-defaults", "route-defaults", value.Revision, current, value, routeSettingsPolicy(current), routeSettingsPolicy(value)); err != nil {
-		return value, err
-	}
-	return value, configchange.Commit(ctx, tx)
+	return value, tx.Commit()
 }

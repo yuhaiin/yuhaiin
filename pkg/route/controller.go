@@ -2,7 +2,6 @@ package route
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
@@ -95,25 +94,4 @@ func (c RuleController) BlockHistory(ctx context.Context) (contractroute.BlockHi
 		return contractroute.BlockHistoryList{}, errors.New("rule controller is unavailable")
 	}
 	return c.rules.BlockHistory(ctx)
-}
-
-func (c RuleController) CommitConfiguration(ctx context.Context, tx *sql.Tx, validate bool) error {
-	if c.rules == nil {
-		return errors.New("rule controller is unavailable")
-	}
-	return c.rules.CommitConfiguration(ctx, tx, validate)
-}
-
-func (c RuleController) WithConfiguration(ctx context.Context, apply func(context.Context) error) error {
-	if c.rules == nil {
-		return errors.New("rule controller is unavailable")
-	}
-	return c.rules.WithConfiguration(ctx, apply)
-}
-
-func (c RuleController) PrefetchConfiguration(ctx context.Context, urls []string) error {
-	if c.rules == nil {
-		return errors.New("rule controller is unavailable")
-	}
-	return c.rules.PrefetchConfiguration(ctx, urls)
 }
