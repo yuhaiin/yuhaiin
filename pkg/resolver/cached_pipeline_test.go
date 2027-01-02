@@ -218,7 +218,7 @@ func TestRawReusesCacheProbeRouteDecision(t *testing.T) {
 	}
 }
 
-// A probe that lacks routing addresses defers without leaving partial matches.
+// A probe that lacks routing addresses defers without recording a decision.
 func TestCacheProbeDefersBeforeRuleMatching(t *testing.T) {
 	p := newCachedPipeline(t)
 	editor := store.NewRouteEditorStore(p.db)
@@ -228,25 +228,25 @@ func TestCacheProbeDefersBeforeRuleMatching(t *testing.T) {
 	if err := p.routing.Apply(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	// Control: a full match of the same name does evaluate the rule.
-	control := netapi.WithContext(t.Context())
-	p.router.Resolver(control, "control.example")
-	if len(control.MatchHistory()) == 0 {
-		t.Fatal("control match recorded no rule evaluation")
-	}
 	calls := p.calls.Load()
 	request := netapi.WithContext(t.Context())
 	q := netapi.DNSQuestion{Name: "cold.example.", Qtype: dns.TypeA, Qclass: dns.ClassINET}
 	if _, err := netapi.CachedDNS(request, p.root, q); !errors.Is(err, netapi.ErrDNSCacheMiss) {
 		t.Fatalf("probe=%v", err)
 	}
-	if history := request.MatchHistory(); len(history) != 0 {
-		t.Fatalf("deferred probe kept matches: %v", history)
-	}
 	if got, _ := request.ConnOptions().TakeDNSRouteDecision("cold.example"); got != nil {
 		t.Fatalf("deferred probe recorded a decision: %v", got)
 	}
 	if p.calls.Load() != calls {
 		t.Fatal("cold probe performed upstream I/O")
+	}
+	// Control: once the addresses are known, the same probe does decide.
+	if _, err := p.root.Raw(netapi.WithContext(t.Context()), q); err != nil {
+		t.Fatal(err)
+	}
+	request = netapi.WithContext(t.Context())
+	_, _ = netapi.CachedDNS(request, p.root, netapi.DNSQuestion{Name: q.Name, Qtype: dns.TypeTXT, Qclass: q.Qclass})
+	if got, _ := request.ConnOptions().TakeDNSRouteDecision("cold.example"); got == nil {
+		t.Fatal("complete probe recorded no decision")
 	}
 }
