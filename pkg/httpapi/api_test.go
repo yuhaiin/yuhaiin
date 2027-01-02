@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -263,6 +264,49 @@ func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	}
 	if got.LastRefreshTime != 999 || got.Error != "" || !got.HostIndexDisk || got.MaxMindDBGeoIP.Error != "" {
 		t.Fatalf("runtime state overwritten: %+v", got)
+	}
+}
+
+func TestRouteListConfigRequiresTheRefreshInterval(t *testing.T) {
+	db, err := storagesqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	settings := store.NewRouteSettingsStore(db.DB())
+	if err := settings.SaveListSettings(t.Context(), contractroute.ListConfig{RefreshInterval: 30, LastRefreshTime: 999}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
+	}, Services{Lists: listConfigRuntimeStub{store: settings}, RouteSettings: settings})
+	for _, tc := range []struct {
+		body     string
+		status   int
+		interval uint64
+	}{
+		{`{"lastRefreshTime":"0","hostIndexDisk":true,"revision":%d}`, http.StatusBadRequest, 30},
+		{`{"refreshInterval":"","hostIndexDisk":true,"revision":%d}`, http.StatusBadRequest, 30},
+		{`{"refreshInterval":null,"hostIndexDisk":true,"revision":%d}`, http.StatusBadRequest, 30},
+		{`{"refreshInterval":"60","lastRefreshTime":"","hostIndexDisk":true,"revision":%d}`, http.StatusOK, 60},
+		{`{"refreshInterval":"90","hostIndexDisk":true,"revision":%d}`, http.StatusOK, 90},
+		{`{"refreshInterval":"0","lastRefreshTime":"0","hostIndexDisk":true,"revision":%d}`, http.StatusOK, 0},
+	} {
+		current, err := settings.ListSettings(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(tc.body, current.Revision)
+		recorder := httptest.NewRecorder()
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/route.lists.config.put", strings.NewReader(body)))
+		if recorder.Code != tc.status {
+			t.Errorf("%s: status=%d body=%s", body, recorder.Code, recorder.Body)
+		}
+		got, err := settings.ListSettings(t.Context())
+		if err != nil || got.RefreshInterval != tc.interval || got.LastRefreshTime != 999 {
+			t.Errorf("%s: stored %+v, %v", body, got, err)
+		}
 	}
 }
 
