@@ -54,10 +54,7 @@ func (s *memoryStatisticsStore) ResetStatistics(_ context.Context, id string) er
 }
 
 func blockedConfig() contract.Config {
-	return contract.Config{Gateways: []contract.Gateway{
-		{ID: "web", Name: "Web", Enabled: true, Default: contract.Action{Type: "block", Status: 204}},
-		{ID: "api", Name: "API", Enabled: true, Default: contract.Action{Type: "block", Status: 204}},
-	}}
+	return contract.Config{Gateways: []contract.Gateway{{ID: "web", Name: "Web", Enabled: true, Fallback: contract.Action{Type: "block", Status: 204}}, {ID: "api", Name: "API", Enabled: true, Fallback: contract.Action{Type: "block", Status: 204}}}}
 }
 
 func requestGateway(t *testing.T, m *Manager, id string) {
@@ -171,7 +168,7 @@ func TestGatewayStatisticsResetAndFailedWrites(t *testing.T) {
 func TestGatewayStatisticsStartupRepairRestoresCounters(t *testing.T) {
 	ctx := t.Context()
 	config := blockedConfig()
-	config.Gateways[0].TLSMode = "unsupported"
+	config.Gateways[0].Listener = &contract.Listener{Listen: "127.0.0.1:0", TLSMode: "unsupported"}
 	store := &memoryStatisticsStore{
 		memoryStore: &memoryStore{config: config},
 		statistics: map[string]contract.StatisticsTotals{
@@ -187,7 +184,7 @@ func TestGatewayStatisticsStartupRepairRestoresCounters(t *testing.T) {
 		t.Fatal("expected a repairable startup failure")
 	}
 	next := m.Config()
-	next.Gateways[0].TLSMode = "off"
+	next.Gateways[0].Listener.TLSMode = "off"
 	if _, err := m.Save(ctx, next); err != nil {
 		t.Fatal(err)
 	}

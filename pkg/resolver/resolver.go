@@ -2,7 +2,6 @@ package resolver
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -20,6 +19,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/response"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/clone"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
 
@@ -193,7 +193,7 @@ func (r *Resolver) ApplyBootstrap(c contractresolver.Resolver) {
 		r.bootstrapMu.Unlock()
 		return
 	}
-	nextConfig := cloneResolver(c)
+	nextConfig := clone.Deep(c)
 	r.bootstrapMu.Unlock()
 
 	log.Debug("apply bootstrap dns", "config", c)
@@ -372,16 +372,6 @@ func NewResolverCtr(resolvers ResolverBook, config ResolverConfigBook, hosts *Ho
 	r2 := &ResolverCtr{resolvers: resolvers, config: config, hosts: hosts, fakedns: fakedns, r: r, responses: responses, server: server}
 	r2.ApplyStored(context.Background())
 	return r2
-}
-
-func cloneResolver(src contractresolver.Resolver) contractresolver.Resolver {
-	dst := contractresolver.Resolver{}
-	if data, err := json.Marshal(src); err == nil {
-		if err := json.Unmarshal(data, &dst); err == nil {
-			return dst
-		}
-	}
-	return src
 }
 
 func (r *ResolverCtr) ApplyStored(ctx context.Context) {

@@ -169,13 +169,13 @@ func stripDocument[T any](raw string, disable func(*T)) (string, bool, error) {
 // and reject traffic until an administrator restores the policy, so an altered
 // access condition never takes effect.
 func stripGateways(raw string) (text string, guarded bool, err error) {
-	workspace, state, err := decodeDocument[gateway.Workspace](raw)
-	if err != nil || workspace.Version != 2 {
+	config, state, err := decodeDocument[gateway.Config](raw)
+	if err != nil || config.Version != gateway.Version {
 		return "", false, errors.New("unsupported gateway configuration in export")
 	}
 	changed := state != documentCurrent
-	for i := range workspace.Gateways {
-		g := &workspace.Gateways[i]
+	for i := range config.Gateways {
+		g := &config.Gateways[i]
 		modified := state == documentUnknown
 		if stripGatewayAction(&g.Fallback) {
 			modified = true
@@ -203,7 +203,7 @@ func stripGateways(raw string) (text string, guarded bool, err error) {
 	if !changed {
 		return raw, guarded, nil
 	}
-	encoded, err := json.Marshal(workspace)
+	encoded, err := json.Marshal(config)
 	return string(encoded), guarded, err
 }
 
@@ -315,6 +315,11 @@ func retiredMember(parent, name string, value any) bool {
 	case parent == "ech" && name == "pq":
 		_, ok := value.(bool)
 		return ok
+	case name == "revision" && slices.Contains([]string{"gateways", "policies", "backendpools", "filters"}, parent):
+		_, ok := value.(float64)
+		return ok
+	case parent == "filters" && name == "gatewayid":
+		return isText
 	case parent == "tlsauto" && name == "cas":
 		return isList && !slices.ContainsFunc(list, func(item any) bool { return !retiredCA(item) })
 	}

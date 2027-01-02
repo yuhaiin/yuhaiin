@@ -90,7 +90,7 @@ func TestExistingRouteGatesHTTPAndMITMStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	config := gatewaycontract.Config{Gateways: []gatewaycontract.Gateway{{ID: "g", Name: "g", Enabled: true, RuleIDs: []string{"ads"}, Default: gatewaycontract.Action{Type: "reverse_proxy", Upstream: "u"}}}, Rules: []gatewaycontract.Rule{{ID: "ads", Enabled: true, Match: gatewaycontract.Condition{Field: "path", Operator: "prefix", Value: "/ads/"}, Action: gatewaycontract.Action{Type: "block", Status: 204}}}, Upstreams: []gatewaycontract.Upstream{{ID: "u", Backends: []gatewaycontract.Backend{{URL: backend.URL}}}}, Interceptions: []gatewaycontract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"app.example"}, Ports: []uint16{80, 443}}}}
+	config := gatewaycontract.Config{Version: gatewaycontract.Version, Gateways: []gatewaycontract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: gatewaycontract.Action{Type: "reverse_proxy", Upstream: "u"}, Policies: []gatewaycontract.Rule{{ID: "ads", Enabled: true, Match: gatewaycontract.Condition{Field: "path", Operator: "prefix", Value: "/ads/"}, Action: gatewaycontract.Action{Type: "block", Status: 204}}}, BackendPools: []gatewaycontract.Upstream{{ID: "u", Backends: []gatewaycontract.Backend{{URL: backend.URL}}}}, Interception: &gatewaycontract.Interception{Mode: "https_mitm", Domains: []string{"app.example"}, Ports: []uint16{80, 443}}}}}
 	if _, err = manager.Save(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,9 @@ type memoryStore struct {
 func (s *memoryStore) Load(context.Context) (contract.Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.config, nil
+	config := s.config
+	config.Version = contract.Version
+	return config, nil
 }
 func (s *memoryStore) Save(_ context.Context, c contract.Config) (contract.Config, error) {
 	s.mu.Lock()
@@ -80,6 +82,7 @@ func newTestManager(t testing.TB, config contract.Config, selectOutbound SelectO
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = m.Close() })
+	config.Version = contract.Version
 	if _, err := m.Save(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +146,7 @@ func TestHTTPSMITMHTTP2AndPassthrough(t *testing.T) {
 		wantError  bool
 	}{{"MITM trusted", "https_mitm", nil, true, false}, {"untrusted MITM", "https_mitm", nil, false, true}, {"TLS passthrough", "tls_passthrough", nil, false, false}, {"excluded domain", "https_mitm", []string{"example.com"}, false, false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}}, Upstreams: []contract.Upstream{{ID: "u", TrustPEM: string(backendPEM), Backends: []contract.Backend{{URL: up.URL}}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: tc.mode, Domains: []string{"example.com"}, ExcludeDomains: tc.exclude}}}
+			config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, BackendPools: []contract.Upstream{{ID: "u", TrustPEM: string(backendPEM), Backends: []contract.Backend{{URL: up.URL}}}}, Interception: &contract.Interception{Mode: tc.mode, Domains: []string{"example.com"}, ExcludeDomains: tc.exclude}}}}
 			m, _ := newTestManager(t, config, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 				return Selection{Identity: "up", Proxy: p, Destination: dst}, nil
 			})
@@ -186,7 +189,7 @@ func TestPlaintextInterceptionAndProbeReplay(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) }))
 	defer up.Close()
 	p := &mockOutbound{destination: strings.TrimPrefix(up.URL, "http://")}
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, RuleIDs: []string{"ads"}, Default: contract.Action{Type: "forward"}}}, Rules: []contract.Rule{{ID: "ads", Enabled: true, Match: contract.Condition{Field: "path", Operator: "prefix", Value: "/ads/"}, Action: contract.Action{Type: "block", Status: 204}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "http_only", Domains: []string{"example.com"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "forward"}, Policies: []contract.Rule{{ID: "ads", Enabled: true, Match: contract.Condition{Field: "path", Operator: "prefix", Value: "/ads/"}, Action: contract.Action{Type: "block", Status: 204}}}, Interception: &contract.Interception{Mode: "http_only", Domains: []string{"example.com"}}}}}
 	m, _ := newTestManager(t, config, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "up", Proxy: p, Destination: dst}, nil
 	})
@@ -228,17 +231,17 @@ func TestPlaintextInterceptionAndProbeReplay(t *testing.T) {
 }
 
 func TestSnapshotRollbackAndConcurrentRequests(t *testing.T) {
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "respond", Body: "old"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "respond", Body: "old"}}}}
 	m, storage := newTestManager(t, config, nil)
 	draft := m.Config()
-	draft.Gateways[0].Default.Body = "new"
+	draft.Gateways[0].Fallback.Body = "new"
 	storage.mu.Lock()
 	storage.failSave = true
 	storage.mu.Unlock()
 	if _, err := m.Save(t.Context(), draft); err == nil {
 		t.Fatal("failed persistence accepted")
 	}
-	if m.Config().Gateways[0].Default.Body != "old" {
+	if m.Config().Gateways[0].Fallback.Body != "old" {
 		t.Fatal("failed save changed running configuration")
 	}
 	storage.mu.Lock()
@@ -256,7 +259,7 @@ func TestSnapshotRollbackAndConcurrentRequests(t *testing.T) {
 	}
 	for range 10 {
 		draft = m.Config()
-		draft.Gateways[0].Default.Body = "updated"
+		draft.Gateways[0].Fallback.Body = "updated"
 		if _, err := m.Save(t.Context(), draft); err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +272,7 @@ func TestSnapshotRollbackAndConcurrentRequests(t *testing.T) {
 
 func TestGatewayRejectsOutboundReentryThroughListener(t *testing.T) {
 	p := new(mockOutbound)
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "Loop test", Enabled: true, Listen: "127.0.0.1:0", Default: contract.Action{Type: "reverse_proxy", Upstream: "loop"}}}, Upstreams: []contract.Upstream{{ID: "loop", Backends: []contract.Backend{{URL: "http://alias.invalid"}}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "Loop test", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "loop"}, Listener: &contract.Listener{Listen: "127.0.0.1:0"}, BackendPools: []contract.Upstream{{ID: "loop", Backends: []contract.Backend{{URL: "http://alias.invalid"}}}}}}}
 	m, _ := newTestManager(t, config, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "loop", Proxy: p, Destination: dst}, nil
 	})

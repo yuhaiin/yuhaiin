@@ -25,18 +25,17 @@ func TestDocumentedConfigurationsCompile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var document contract.Workspace
-			if err := json.Unmarshal(data, &document); err != nil {
+			var config contract.Config
+			if err := json.Unmarshal(data, &config, json.RejectUnknownMembers(true)); err != nil {
 				t.Fatal(err)
 			}
-			config, err := contract.ConfigFromWorkspace(document)
-			if err != nil {
+			if err := config.Validate(); err != nil {
 				t.Fatal(err)
 			}
 			// Validate complete policy/interception/CA references without binding the
 			// example's administrator-selected public listen port on the test host.
 			for n := range config.Gateways {
-				config.Gateways[n].Listen = ""
+				config.Gateways[n].Listener = nil
 			}
 			manager, _ := newTestManager(t, contract.Config{}, nil)
 			prepared, err := manager.prepare(t.Context(), config)

@@ -77,48 +77,41 @@ func (e *Engine) auditLocal(ctx *netapi.Context, r *http.Request, blocked bool) 
 	e.localAudit(ctx, target, blocked)
 }
 
-func NewEngine(config contract.Gateway, rules []contract.Rule, upstreams []contract.Upstream, selectOutbound SelectOutbound) (*Engine, error) {
-	policy, err := CompilePolicy(rules, config.Default)
+// NewEngine compiles the policies and backend pools of a Gateway. Disabled
+// policies and unused pools are compiled too, so an invalid draft cannot become
+// active later through an unrelated change.
+func NewEngine(config contract.Gateway, selectOutbound SelectOutbound) (*Engine, error) {
+	policy, err := CompilePolicy(config.Policies, config.Fallback)
 	if err != nil {
 		return nil, err
 	}
 	e := &Engine{config: config, policy: policy, upstreams: make(map[string]*upstream), selectOutbound: selectOutbound, pool: NewTransportPool(256), Counters: new(Counters)}
-	needed := make(map[string]bool)
-	for _, action := range append([]contract.Action{policy.fallback}, ruleActions(policy)...) {
-		if action.Type == "reverse_proxy" {
-			needed[action.Upstream] = true
-		}
-	}
-	seen := make(map[string]bool)
-	for _, config := range upstreams {
-		if config.ID == "" || seen[config.ID] {
+	pools := make(map[string]*upstream, len(config.BackendPools))
+	for _, pool := range config.BackendPools {
+		if pool.ID == "" || pools[pool.ID] != nil {
 			return nil, errors.New("duplicate or empty upstream ID")
 		}
-		seen[config.ID] = true
-		if !needed[config.ID] {
-			continue
-		}
-		u, err := compileUpstream(config)
-		if err != nil {
+		if pools[pool.ID], err = compileUpstream(pool); err != nil {
 			return nil, err
 		}
-		e.upstreams[config.ID] = u
 	}
-	for id := range needed {
-		if e.upstreams[id] == nil {
-			return nil, fmt.Errorf("upstream %s not found", id)
+	for action := range config.Actions() {
+		if action.Type == "reverse_proxy" && pools[action.Upstream] == nil {
+			return nil, fmt.Errorf("upstream %s not found", action.Upstream)
 		}
+	}
+	use := func(action contract.Action) {
+		if action.Type == "reverse_proxy" {
+			e.upstreams[action.Upstream] = pools[action.Upstream]
+		}
+	}
+	use(policy.fallback)
+	for _, rule := range policy.rules {
+		use(rule.rule.Action)
 	}
 	return e, nil
 }
 
-func ruleActions(p *Policy) []contract.Action {
-	out := make([]contract.Action, 0, len(p.rules))
-	for _, r := range p.rules {
-		out = append(out, r.rule.Action)
-	}
-	return out
-}
 func (e *Engine) Close() error {
 	if e.healthCancel != nil {
 		e.healthCancel()

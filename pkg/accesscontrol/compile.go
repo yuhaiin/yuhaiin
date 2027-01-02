@@ -3,7 +3,6 @@
 package accesscontrol
 
 import (
-	"encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/clone"
 )
 
 type compiledRule struct {
@@ -56,14 +56,7 @@ func Prepare(config contract.Config) (*Prepared, error) {
 	}
 	// Detach caller-owned slices and Not pointers before publication. This only
 	// happens on the management path, never once per connection or packet.
-	data, err := json.Marshal(config)
-	if err != nil {
-		return nil, err
-	}
-	var copied contract.Config
-	if err := json.Unmarshal(data, &copied); err != nil {
-		return nil, err
-	}
+	copied := clone.Deep(config)
 	p := &Prepared{config: copied, inbounds: make(map[string]struct{}, len(copied.Scope.Inbounds))}
 	for _, id := range copied.Scope.Inbounds {
 		if strings.TrimSpace(id) == "" || len(id) > 128 {
@@ -148,8 +141,5 @@ func (p *Prepared) managed(subject netapi.TrafficSubject) bool {
 }
 
 func (p *Prepared) Config() contract.Config {
-	data, _ := json.Marshal(p.config)
-	var out contract.Config
-	_ = json.Unmarshal(data, &out)
-	return out
+	return clone.Deep(p.config)
 }

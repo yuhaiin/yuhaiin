@@ -16,7 +16,7 @@ import (
 )
 
 func admissionConfig() contract.Config {
-	return contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "forward"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "http_only", Domains: []string{"example.com"}, ExcludeDomains: []string{"excluded.example.com"}, Ports: []uint16{80, 443}}}}
+	return contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "forward"}, Interception: &contract.Interception{Mode: "http_only", Domains: []string{"example.com"}, ExcludeDomains: []string{"excluded.example.com"}, Ports: []uint16{80, 443}}}}}
 }
 
 func TestAdmissionRejectsBeforeProbingOrProcessLookup(t *testing.T) {
@@ -40,13 +40,13 @@ func TestAdmissionRejectsBeforeProbingOrProcessLookup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := admissionConfig()
 			if tc.process {
-				config.Interceptions[0].Processes = []string{"spotify"}
+				config.Gateways[0].Interception.Processes = []string{"spotify"}
 			}
 			if tc.source.IsValid() {
-				config.Interceptions[0].Sources = []string{"127.0.0.0/8"}
+				config.Gateways[0].Interception.Sources = []string{"127.0.0.0/8"}
 			}
 			if tc.mode != "" {
-				config.Interceptions[0].Mode = tc.mode
+				config.Gateways[0].Interception.Mode = tc.mode
 			}
 			config.Gateways[0].Enabled = !tc.disabled
 			m, _ := newTestManager(t, config, nil)
@@ -102,7 +102,7 @@ func TestFilterSkipsUnrelatedHostWithoutBuildingURI(t *testing.T) {
 
 func TestGatewayOnlyStartsHealthForReferencedUpstreams(t *testing.T) {
 	config := admissionConfig()
-	config.Upstreams = []contract.Upstream{{ID: "unused", HealthPath: "/health", Backends: []contract.Backend{{URL: "http://unused.invalid"}}}}
+	config.Gateways[0].BackendPools = []contract.Upstream{{ID: "unused", HealthPath: "/health", Backends: []contract.Backend{{URL: "http://unused.invalid"}}}}
 	m, _ := newTestManager(t, config, nil)
 	engine := m.current.Load().gateways["g"].engine
 	if engine.healthCancel != nil || len(engine.upstreams) != 0 {
@@ -113,7 +113,7 @@ func TestGatewayOnlyStartsHealthForReferencedUpstreams(t *testing.T) {
 	}
 	// Unused drafts must still be validated globally.
 	draft := m.Config()
-	draft.Upstreams[0].Backends[0].URL = "invalid"
+	draft.Gateways[0].BackendPools[0].Backends[0].URL = "invalid"
 	if _, err := m.Save(t.Context(), draft); err == nil {
 		t.Fatal("invalid unused upstream accepted")
 	}
@@ -168,7 +168,7 @@ func TestAdmissionRechecksSniffedHostBeforeAllocatingProbe(t *testing.T) {
 	}
 }
 func TestHTTPProbePreservesLongHeaderLines(t *testing.T) {
-	m, _ := newTestManager(t, contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "respond", Body: "ok"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "http_only", Domains: []string{"example.com"}}}}, nil)
+	m, _ := newTestManager(t, contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "respond", Body: "ok"}, Interception: &contract.Interception{Mode: "http_only", Domains: []string{"example.com"}}}}}, nil)
 	address, _ := interceptListener(t, m, "192.0.2.1:80", "127.0.0.1:1")
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "tcp", address)

@@ -182,7 +182,7 @@ func TestHTTPSMITMECHPublicNameDoesNotBypassExclusionsOrIPAdmission(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := echPathGatewayConfig([]string{"secret.example"}, "reject")
-			config.Interceptions[0].ExcludeDomains = tc.exclude
+			config.Gateways[0].Interception.ExcludeDomains = tc.exclude
 			m, _ := newTestManager(t, config, nil)
 			address, workers := interceptListener(t, m, tc.destination, "127.0.0.1:1", "public.example")
 			t.Cleanup(workers.Wait)
@@ -233,27 +233,12 @@ func TestHTTPSMITMWithoutECHDoesNotAuthorizeMismatchedOuterSNI(t *testing.T) {
 }
 
 func echPathGatewayConfig(domains []string, unknownTLS string) contract.Config {
-	return contract.Config{
-		Gateways: []contract.Gateway{{
-			ID:      "g",
-			Name:    "g",
-			Enabled: true,
-			RuleIDs: []string{"block-ads"},
-			Default: contract.Action{Type: "respond", Body: "allowed"},
-		}},
-		Rules: []contract.Rule{{
-			ID:      "block-ads",
-			Enabled: true,
-			Match:   contract.Condition{Field: "path", Operator: "prefix", Value: "/ads/"},
-			Action:  contract.Action{Type: "block", Status: http.StatusNoContent},
-		}},
-		Interceptions: []contract.Interception{{
-			GatewayID:  "g",
-			Mode:       "https_mitm",
-			Domains:    domains,
-			UnknownTLS: unknownTLS,
-		}},
-	}
+	return contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "respond", Body: "allowed"}, Policies: []contract.Rule{{
+		ID:      "block-ads",
+		Enabled: true,
+		Match:   contract.Condition{Field: "path", Operator: "prefix", Value: "/ads/"},
+		Action:  contract.Action{Type: "block", Status: http.StatusNoContent},
+	}}, Interception: &contract.Interception{Mode: "https_mitm", Domains: domains, UnknownTLS: unknownTLS}}}}
 }
 
 func gatewayRootPool(t *testing.T, m *Manager) *x509.CertPool {

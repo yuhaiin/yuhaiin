@@ -18,7 +18,7 @@ import (
 func TestAccessPolicyGuardsLocalGatewayResponsesOnReusedIdentity(t *testing.T) {
 	access := accesscontrol.New()
 	defer access.Close()
-	engine, err := NewEngine(contract.Gateway{ID: "web", Default: contract.Action{Type: "respond", Status: 200, Body: "private"}}, nil, nil, nil)
+	engine, err := NewEngine(contract.Gateway{ID: "web", Fallback: contract.Action{Type: "respond", Status: 200, Body: "private"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestAccessRevocationInterruptsBlockedLocalGatewayWrite(t *testing.T) {
 		access.Activate(p)
 	}
 	activate("allow")
-	engine, err := NewEngine(contract.Gateway{ID: "web", Default: contract.Action{Type: "respond", Body: "private"}}, nil, nil, nil)
+	engine, err := NewEngine(contract.Gateway{ID: "web", Fallback: contract.Action{Type: "respond", Body: "private"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

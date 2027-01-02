@@ -10,10 +10,7 @@ func TestGatewayStatisticsSQLiteRestoreResetAndDelete(t *testing.T) {
 	editor, _, _ := editorStore(t)
 	ctx := t.Context()
 	store := NewGatewayStore(editor.db)
-	config, err := store.Save(ctx, contract.Config{Gateways: []contract.Gateway{
-		{ID: "web", Name: "web", Default: contract.Action{Type: "block"}},
-		{ID: "api", Name: "api", Default: contract.Action{Type: "block"}},
-	}})
+	config, err := store.Save(ctx, contract.Config{Gateways: []contract.Gateway{{ID: "web", Name: "web", Fallback: contract.Action{Type: "block"}}, {ID: "api", Name: "api", Fallback: contract.Action{Type: "block"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

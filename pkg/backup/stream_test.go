@@ -119,10 +119,10 @@ func TestConfigurationExportDoesNotContainPrivateRuntimeMaterial(t *testing.T) {
 	if err != nil || len(jsonGateway.Gateways) != 2 || jsonGateway.Gateways[0].Enabled || !jsonGateway.Gateways[1].Enabled {
 		t.Fatal("unsafe gateway state after JSON import", jsonGateway, err)
 	}
-	if len(jsonGateway.Rules) != 1 || jsonGateway.Rules[0].Enabled {
-		t.Fatal("redacted JSON gateway rule remained enabled", jsonGateway.Rules)
+	if rules := jsonGateway.Gateways[0].Policies; len(rules) != 1 || rules[0].Enabled {
+		t.Fatal("redacted JSON gateway rule remained enabled", rules)
 	}
-	if _, err := gateway.CompilePolicy(jsonGateway.Rules, jsonGateway.Gateways[0].Default); err != nil {
+	if _, err := gateway.CompilePolicy(jsonGateway.Gateways[0].Policies, jsonGateway.Gateways[0].Fallback); err != nil {
 		t.Fatal("redacted JSON gateway policy cannot be compiled", err)
 	}
 	manager, err := gateway.NewManager(t.Context(), store.NewGatewayStore(importTarget.DB()), nil, nil)

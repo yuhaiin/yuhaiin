@@ -225,9 +225,7 @@ func TestHTTP2GRPCBidirectionalStreamsSurviveRequestTimeout(t *testing.T) {
 	proxy := &mockOutbound{destination: strings.TrimPrefix(upstream.URL, "https://")}
 	trust := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
 	engine, err := NewEngine(
-		contract.Gateway{Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}},
-		nil,
-		[]contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}, TrustPEM: string(trust), RequestTimeoutMS: 150, StreamIdleMS: 400}},
+		contract.Gateway{Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}, TrustPEM: string(trust), RequestTimeoutMS: 150, StreamIdleMS: 400}}},
 		func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 			return Selection{Identity: "grpc-bidi", Proxy: proxy, Destination: dst}, nil
 		},
@@ -294,10 +292,7 @@ func TestHotUpdatePreservesAdmittedWebSocket(t *testing.T) {
 	}))
 	defer upstream.Close()
 	proxy := &mockOutbound{destination: strings.TrimPrefix(upstream.URL, "http://")}
-	cfg := contract.Config{
-		Gateways:  []contract.Gateway{{ID: "g", Name: "gateway", Enabled: true, Listen: "127.0.0.1:0", Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}},
-		Upstreams: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}}},
-	}
+	cfg := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "gateway", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, Listener: &contract.Listener{Listen: "127.0.0.1:0"}, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}}}}}}
 	manager, _ := newTestManager(t, cfg, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "up", Proxy: proxy, Destination: dst}, nil
 	})
@@ -443,10 +438,7 @@ func TestHotUpdatePreservesAdmittedSSE(t *testing.T) {
 	}))
 	defer upstream.Close()
 	proxy := &mockOutbound{destination: strings.TrimPrefix(upstream.URL, "http://")}
-	cfg := contract.Config{
-		Gateways:  []contract.Gateway{{ID: "g", Name: "gateway", Enabled: true, Listen: "127.0.0.1:0", Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}},
-		Upstreams: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}}},
-	}
+	cfg := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "gateway", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, Listener: &contract.Listener{Listen: "127.0.0.1:0"}, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}}}}}}
 	manager, _ := newTestManager(t, cfg, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "up", Proxy: proxy, Destination: dst}, nil
 	})

@@ -44,7 +44,7 @@ func TestWildcardListenerOnlyRejectsLocalDestinations(t *testing.T) {
 func TestMITMHotAdmissionRevokesHTTP2Session(t *testing.T) {
 	for _, change := range []string{"exclude", "domains", "ports", "sources", "processes", "mode", "disable"} {
 		t.Run(change, func(t *testing.T) {
-			config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "respond", Body: "ok"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"example.com"}}}}
+			config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "respond", Body: "ok"}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}}}}}
 			m, _ := newTestManager(t, config, nil)
 			address, workers := interceptListener(t, m, "example.com:443", "127.0.0.1:1")
 			roots := x509.NewCertPool()
@@ -64,7 +64,7 @@ func TestMITMHotAdmissionRevokesHTTP2Session(t *testing.T) {
 				t.Fatal(response.Proto)
 			}
 			draft := m.Config()
-			i := &draft.Interceptions[0]
+			i := draft.Gateways[0].Interception
 			switch change {
 			case "exclude":
 				i.ExcludeDomains = []string{"example.com"}
@@ -116,7 +116,7 @@ func TestManagedListenerClosesHijackedConnections(t *testing.T) {
 			}))
 			defer upstream.Close()
 			p := &mockOutbound{destination: strings.TrimPrefix(upstream.URL, "http://")}
-			config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Listen: "127.0.0.1:0", Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}}, Upstreams: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}}}}
+			config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, Listener: &contract.Listener{Listen: "127.0.0.1:0"}, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}}}}}}
 			m, _ := newTestManager(t, config, func(_ context.Context, a netapi.Address, _ route.Target) (Selection, error) {
 				return Selection{Identity: "up", Proxy: p, Destination: a}, nil
 			})
@@ -141,7 +141,6 @@ func TestManagedListenerClosesHijackedConnections(t *testing.T) {
 				switch change {
 				case "replace":
 					draft.Gateways[0].ID = "new-owner"
-					draft.Gateways[0].Revision = 0
 				case "delete":
 					draft.Gateways = nil
 				default:
@@ -160,7 +159,7 @@ func TestManagedListenerClosesHijackedConnections(t *testing.T) {
 }
 
 func TestRuleTesterEffectiveOutboundAndTLSOwnership(t *testing.T) {
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}}, Upstreams: []contract.Upstream{{ID: "u", Outbound: route.Target{Type: "direct"}, Backends: []contract.Backend{{URL: "https://example.com"}}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"example.com"}, ExcludeDomains: []string{"excluded.example.com"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, BackendPools: []contract.Upstream{{ID: "u", Outbound: route.Target{Type: "direct"}, Backends: []contract.Backend{{URL: "https://example.com"}}}}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}, ExcludeDomains: []string{"excluded.example.com"}}}}}
 	m, _ := newTestManager(t, config, nil)
 	for _, tc := range []struct {
 		url, inbound string
@@ -174,7 +173,7 @@ func TestRuleTesterEffectiveOutboundAndTLSOwnership(t *testing.T) {
 }
 
 func TestRuleTesterAdmissionSourceIP(t *testing.T) {
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "block"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"example.com"}, Sources: []string{"192.0.2.0/24"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "block"}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}, Sources: []string{"192.0.2.0/24"}}}}}
 	m, _ := newTestManager(t, config, nil)
 	for _, tc := range []struct {
 		source string

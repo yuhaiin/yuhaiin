@@ -266,7 +266,7 @@ func TestMCPConfigurationToolsAddAndTestEverything(t *testing.T) {
 	t.Run("gateway", func(t *testing.T) {
 		workspace := call(t, session, "get_gateway", map[string]any{})
 		conforms(t, session, "save_gateway", workspace)
-		workspace["gateways"] = []any{map[string]any{"id": "gw", "name": "Test gateway", "enabled": true, "debug": false, "revision": 0,
+		workspace["gateways"] = []any{map[string]any{"id": "gw", "name": "Test gateway", "enabled": true, "debug": false,
 			"policies": []any{}, "backendPools": []any{}, "filters": []any{}, "maxBodyBytes": 0,
 			"fallback": map[string]any{"type": "block", "status": 204, "preserveHost": false, "outbound": map[string]any{}, "rewrite": map[string]any{}}}}
 		saved := call(t, session, "save_gateway", workspace)

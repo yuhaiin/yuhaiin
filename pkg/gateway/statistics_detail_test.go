@@ -16,7 +16,7 @@ func TestDetailStatisticsBreakdowns(t *testing.T) {
 		{ID: "ads", Enabled: true, Priority: 1, Match: contract.Condition{Field: "path", Operator: "prefix", Value: "/ads"}, Action: contract.Action{Type: "block", Status: 204}},
 		{ID: "hello", Enabled: true, Priority: 2, Match: contract.Condition{Field: "path", Value: "/hello"}, Action: contract.Action{Type: "respond", Body: "hello"}},
 	}
-	e, err := NewEngine(contract.Gateway{ID: "g", Default: contract.Action{Type: "respond", Status: 404}}, rules, nil, nil)
+	e, err := NewEngine(contract.Gateway{ID: "g", Fallback: contract.Action{Type: "respond", Status: 404}, Policies: rules}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestDetailStatisticsBreakdowns(t *testing.T) {
 	for _, target := range []string{"http://a.example/ads/1", "http://a.example/ads/2", "http://b.example/hello", "http://c.example/missing"} {
 		e.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
 	}
-	got := e.Counters.detail.snapshot("g", []string{"ads", "hello"}, 0, time.Now())
+	got := e.Counters.detail.snapshot("g", rules, 0, time.Now())
 	if got.StatusClasses[2] != 3 || got.StatusClasses[4] != 1 {
 		t.Fatalf("status classes = %v", got.StatusClasses)
 	}
@@ -49,7 +49,7 @@ func TestDetailStatisticsBreakdowns(t *testing.T) {
 		t.Fatalf("latency total=%d since=%d", latency, got.SinceUnixMS)
 	}
 	e.Counters.detail.reset(time.Now())
-	if after := e.Counters.detail.snapshot("g", []string{"ads"}, 0, time.Now()); after.Rules[0].Hits != 0 || len(after.TopHosts) != 0 {
+	if after := e.Counters.detail.snapshot("g", rules[:1], 0, time.Now()); after.Rules[0].Hits != 0 || len(after.TopHosts) != 0 {
 		t.Fatalf("reset kept %+v", after)
 	}
 }

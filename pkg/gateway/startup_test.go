@@ -18,11 +18,11 @@ func TestGatewayStartupFailureRemainsRepairableAndRejectsSelectedTraffic(t *test
 	}
 	t.Cleanup(func() { _ = occupied.Close() })
 	for _, test := range []struct{ name, listen, tlsMode string }{
-		{name: "unsupported configuration", tlsMode: "unsupported"},
+		{name: "unsupported configuration", listen: "127.0.0.1:0", tlsMode: "unsupported"},
 		{name: "occupied listener", listen: occupied.Addr().String()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			config := contract.Config{Revision: 7, Gateways: []contract.Gateway{{ID: "web", Name: "Web", Enabled: true, Listen: test.listen, TLSMode: test.tlsMode, Default: contract.Action{Type: "block", Status: 204}}}}
+			config := contract.Config{Revision: 7, Gateways: []contract.Gateway{{ID: "web", Name: "Web", Enabled: true, Fallback: contract.Action{Type: "block", Status: 204}, Listener: &contract.Listener{Listen: test.listen, TLSMode: test.tlsMode}}}}
 			store := &memoryStore{config: config}
 			manager, err := NewManager(t.Context(), store, nil, nil)
 			if err != nil {
@@ -32,7 +32,7 @@ func TestGatewayStartupFailureRemainsRepairableAndRejectsSelectedTraffic(t *test
 			if manager.Status().StartupError == "" {
 				t.Fatal("startup failure is not reported")
 			}
-			if saved := manager.Config(); saved.Revision != 7 || saved.Gateways[0].Listen != test.listen || saved.Gateways[0].TLSMode != test.tlsMode {
+			if saved := manager.Config(); saved.Revision != 7 || saved.Gateways[0].Listener.Listen != test.listen || saved.Gateways[0].Listener.TLSMode != test.tlsMode {
 				t.Fatalf("failed configuration is not available for repair: %+v", saved)
 			}
 			server, client := net.Pipe()
@@ -46,7 +46,7 @@ func TestGatewayStartupFailureRemainsRepairableAndRejectsSelectedTraffic(t *test
 				t.Fatalf("failed Gateway did not close selected connection: %v", err)
 			}
 			config = manager.Config()
-			config.Gateways[0].Listen, config.Gateways[0].TLSMode = "", "off"
+			config.Gateways[0].Listener.Listen, config.Gateways[0].Listener.TLSMode = "", "off"
 			if _, err := manager.Save(t.Context(), config); err != nil {
 				t.Fatal(err)
 			}

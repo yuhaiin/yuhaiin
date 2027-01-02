@@ -21,7 +21,7 @@ func (m *Manager) Status() contract.RuntimeStatus {
 		if identity := g.engine.lastOutbound.Load(); identity != nil {
 			status.LastOutbound = *identity
 		}
-		for _, config := range s.config.Upstreams {
+		for _, config := range config.BackendPools {
 			u := g.engine.upstreams[config.ID]
 			if u == nil {
 				continue

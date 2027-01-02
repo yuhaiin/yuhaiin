@@ -6,13 +6,11 @@
       "id": "intercept",
       "name": "Explicit interception",
       "enabled": true,
-      "revision": 0,
       "policies": [
         {
           "id": "ads",
           "name": "Block ad paths",
           "enabled": true,
-          "revision": 0,
           "priority": 10,
           "match": {
             "all": [

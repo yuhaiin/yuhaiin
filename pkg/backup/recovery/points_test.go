@@ -234,7 +234,7 @@ func TestPointRetentionPreservesConfiguredCertificateAliases(t *testing.T) {
 	if err := backupstore.New(db.DB()).RecordRecoveryRuntime(t.Context(), contract.Runtime{ManagementTLS: "disabled", WorkingDirectory: directory}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.NewGatewayStore(db.DB()).Save(t.Context(), gatewaycontract.Config{Gateways: []gatewaycontract.Gateway{{ID: "alias-site", Name: "Alias site", Listen: "127.0.0.1:0", TLSMode: "terminate", CertificateFile: alias, KeyFile: alias}}})
+	_, err = store.NewGatewayStore(db.DB()).Save(t.Context(), gatewaycontract.Config{Gateways: []gatewaycontract.Gateway{{ID: "alias-site", Name: "Alias site", Listener: &gatewaycontract.Listener{Listen: "127.0.0.1:0", TLSMode: "terminate", CertificateFile: alias, KeyFile: alias}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

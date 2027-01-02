@@ -190,7 +190,7 @@ func (d *detailStatistics) countHostLocked(host string, blocked bool) {
 	}
 }
 
-func (d *detailStatistics) snapshot(id string, ruleIDs []string, active int64, now time.Time) contract.GatewayStatistics {
+func (d *detailStatistics) snapshot(id string, rules []contract.Rule, active int64, now time.Time) contract.GatewayStatistics {
 	result := contract.GatewayStatistics{
 		ID:             id,
 		SinceUnixMS:    d.since.Load(),
@@ -199,7 +199,7 @@ func (d *detailStatistics) snapshot(id string, ruleIDs []string, active int64, n
 		BytesOut:       d.bytesOut.Load(),
 		StatusClasses:  make([]uint64, len(d.statusClasses)),
 		Latency:        make([]contract.LatencyBucket, 0, len(d.latency)),
-		Rules:          make([]contract.RuleHits, 0, len(ruleIDs)),
+		Rules:          make([]contract.RuleHits, 0, len(rules)),
 		FilterHits:     d.filterHits.Load(),
 		DefaultHits:    d.defaultHits.Load(),
 		TopHosts:       []contract.HostHits{},
@@ -214,12 +214,12 @@ func (d *detailStatistics) snapshot(id string, ruleIDs []string, active int64, n
 		}
 		result.Latency = append(result.Latency, contract.LatencyBucket{LeMS: bound, Count: d.latency[i].Load()})
 	}
-	for _, rid := range ruleIDs {
+	for _, rule := range rules {
 		hits := uint64(0)
-		if v, ok := d.ruleHits.Load(rid); ok {
+		if v, ok := d.ruleHits.Load(rule.ID); ok {
 			hits = v.(*atomic.Uint64).Load()
 		}
-		result.Rules = append(result.Rules, contract.RuleHits{ID: rid, Hits: hits})
+		result.Rules = append(result.Rules, contract.RuleHits{ID: rule.ID, Hits: hits})
 	}
 
 	current := now.UnixNano() / int64(historyInterval)
@@ -278,7 +278,7 @@ func (m *Manager) Statistics() contract.StatisticsReport {
 			continue
 		}
 		c := g.engine.Counters
-		result.Gateways = append(result.Gateways, c.detail.snapshot(config.ID, config.RuleIDs, c.detail.active.Load(), now))
+		result.Gateways = append(result.Gateways, c.detail.snapshot(config.ID, config.Policies, c.detail.active.Load(), now))
 	}
 	return result
 }

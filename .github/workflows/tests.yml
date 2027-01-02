@@ -71,7 +71,7 @@ jobs:
               ./pkg/management/tls ./pkg/net/proxy/http ./pkg/net/proxy/tls
               ./pkg/net/proxy/sshserver ./pkg/inbound/... ./pkg/httpapi/...
               ./pkg/net/localwrap ./pkg/net/processnet
-              ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route ./pkg/accesscontrol
+              ./pkg/utils/clone ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route ./pkg/accesscontrol
               ./pkg/contract/connection ./pkg/contract/inbound
               ./pkg/contract/node ./pkg/contract/certificate ./pkg/contract/variant ./pkg/register
               ./pkg/resolver ./pkg/statistics

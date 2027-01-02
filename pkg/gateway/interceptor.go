@@ -22,8 +22,9 @@ import (
 )
 
 type interceptRule struct {
-	config  contract.Interception
-	sources []netip.Prefix
+	gatewayID string
+	config    contract.Interception
+	sources   []netip.Prefix
 }
 
 // InterceptGateway admits only the Gateway chosen by the existing L4 Route.
@@ -95,7 +96,7 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 	if ctx.Err() != nil {
 		return false
 	}
-	g := s.gateways[config.GatewayID]
+	g := s.gateways[selected.gatewayID]
 	// Admission has already matched the Gateway selected by Routing and its configured limits.
 	// Unselected TCP and all UDP traffic never allocate this reader or wait here.
 	reader := bufio.NewReaderSize(meta.Src, 4<<10)
@@ -147,7 +148,7 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 		// and retry; keep normal unknownTls behavior for other traffic.
 		if hello == nil || (!httpALPN && !echRetryCandidate) {
 			g.engine.Counters.ProtocolFailures.Add(1)
-			log.Debug("gateway TLS admission", "gateway", config.GatewayID, "reason", "unsupported_client_hello", "action", config.UnknownTLS)
+			log.Debug("gateway TLS admission", "gateway", selected.gatewayID, "reason", "unsupported_client_hello", "action", config.UnknownTLS)
 			if config.UnknownTLS == "reject" {
 				_ = meta.Src.Close()
 				return true
@@ -160,7 +161,7 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 		certificate, err := m.Authority.Certificate(host)
 		if err != nil {
 			g.engine.Counters.TLSFailures.Add(1)
-			log.Debug("gateway TLS interception failed", "gateway", config.GatewayID, "reason", "certificate_unavailable")
+			log.Debug("gateway TLS interception failed", "gateway", selected.gatewayID, "reason", "certificate_unavailable")
 			_ = meta.Src.Close()
 			return true
 		}
@@ -173,7 +174,7 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 		_ = tlsConn.SetDeadline(time.Now().Add(10 * time.Second))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			g.engine.Counters.TLSFailures.Add(1)
-			log.Debug("gateway TLS interception failed", "gateway", config.GatewayID, "reason", "handshake_failed")
+			log.Debug("gateway TLS interception failed", "gateway", selected.gatewayID, "reason", "handshake_failed")
 			_ = tlsConn.Close()
 			return true
 		}

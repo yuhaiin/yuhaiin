@@ -36,7 +36,6 @@ For a WireGuard outbound reaching a private service:
 {
   "id": "private-app",
   "name": "Private app over WireGuard",
-  "revision": 0,
   "backends": [{"url": "http://10.0.0.5:8080", "weight": 1}],
   "balance": "round_robin",
   "outbound": {"type": "selector", "id": "wireguard-selector"}

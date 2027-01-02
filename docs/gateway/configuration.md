@@ -8,7 +8,7 @@ URL filters, and fallback. The old separate `gateway.config.*` and
 ## Model
 
 ```text
-Workspace (version=2, revision)
+Config (version=2, revision)
 └─ gateways[]
    ├─ listener?             optional HTTP/HTTPS listening socket
    ├─ interception?         HTTP/TLS handling for Route-selected streams
@@ -18,8 +18,8 @@ Workspace (version=2, revision)
    └─ fallback              action when no policy matches
 ```
 
-Rules and backend pools cannot be shared between Gateways and cannot be left
-orphaned. A policy contains its condition and action; policies run in ascending
+Rules, backend pools and filters have one owning Gateway; their IDs are unique
+in the whole document. Only the document has a revision. A policy contains its condition and action; policies run in ascending
 numeric `priority`, then ID order, with first-match semantics. The fallback
 runs when no enabled policy matches. An action can still select an existing
 Node/Selector/Direct via the normal outbound resolver.
@@ -91,17 +91,13 @@ Gateway RPCs are restricted to local peers/origins.
 
 ## Persisted format and backups
 
-The SQLite `gateway_configuration` row persists the **versioned nested
-workspace**, not the old flat Config object. Existing databases holding a
+The SQLite `gateway_configuration` row persists this document, and the HTTP
+engine compiles it directly. Existing databases holding a
 legacy flat document are intentionally **not migrated** and will reject
 Gateway workspace load. Export, discard, or reset that old Gateway configuration
 before adopting v2. Do not silently coerce an old document into the new
 schema. Ordinary config backups exclude Gateway CA private-key material:
 preserve its key through a protected database snapshot or separate import.
-
-The HTTP engine still compiles an internal representation of policies, pools and
-Gateway interception settings. This is a runtime implementation detail, not a second
-supported persisted or public configuration format.
 
 The tester evaluates the saved HTTP policy and admission without making an
 upstream request; it does not simulate the preceding L4 Routing decision.

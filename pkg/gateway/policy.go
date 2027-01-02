@@ -3,7 +3,6 @@ package gateway
 
 import (
 	"cmp"
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -30,26 +29,13 @@ type Policy struct {
 	fallback     contract.Action
 }
 
-// CompilePolicy owns a deep copy. Callers can edit drafts after compilation.
+// CompilePolicy keeps references to the rules, which must not change afterwards.
 func CompilePolicy(rules []contract.Rule, fallback contract.Action) (*Policy, error) {
-	data, err := json.Marshal(rules)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(data, &rules); err != nil {
-		return nil, err
-	}
-	data, err = json.Marshal(fallback)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(data, &fallback); err != nil {
-		return nil, err
-	}
 	p := &Policy{fallback: fallback}
 	if err := validateAction(fallback); err != nil {
 		return nil, fmt.Errorf("default action: %w", err)
 	}
+	rules = slices.Clone(rules)
 	slices.SortFunc(rules, func(a, b contract.Rule) int {
 		return cmp.Or(cmp.Compare(a.Priority, b.Priority), strings.Compare(a.ID, b.ID))
 	})

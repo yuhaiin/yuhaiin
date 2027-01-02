@@ -8,7 +8,7 @@ import (
 
 type GatewayController interface {
 	Config() contract.Config
-	SaveWorkspace(context.Context, contract.Workspace) (contract.Config, error)
+	Save(context.Context, contract.Config) (contract.Config, error)
 	Test(contract.TestRequest) (contract.TestResult, error)
 	Status() contract.RuntimeStatus
 	Statistics() contract.StatisticsReport
@@ -30,7 +30,7 @@ func (a rpcAPI) gateway() (GatewayController, error) {
 	return a.services.Gateway, nil
 }
 
-func (a rpcAPI) refreshGatewayFilter(ctx context.Context, r *idRequest) (*contract.Workspace, error) {
+func (a rpcAPI) refreshGatewayFilter(ctx context.Context, r *idRequest) (*contract.Config, error) {
 	s, err := a.gateway()
 	if err != nil {
 		return nil, err
@@ -39,39 +39,27 @@ func (a rpcAPI) refreshGatewayFilter(ctx context.Context, r *idRequest) (*contra
 	if err != nil {
 		return nil, badRequest(err)
 	}
-	workspace, err := contract.WorkspaceFromConfig(v)
-	if err != nil {
-		return nil, badRequest(err)
-	}
-	return &workspace, nil
+	return &v, nil
 }
 
-func (a rpcAPI) gatewayWorkspace(_ context.Context, _ *emptyRequest) (*contract.Workspace, error) {
+func (a rpcAPI) gatewayWorkspace(_ context.Context, _ *emptyRequest) (*contract.Config, error) {
 	s, err := a.gateway()
 	if err != nil {
 		return nil, err
 	}
-	workspace, err := contract.WorkspaceFromConfig(s.Config())
-	if err != nil {
-		return nil, badRequest(err)
-	}
-	return &workspace, nil
+	return new(s.Config()), nil
 }
 
-func (a rpcAPI) saveGatewayWorkspace(ctx context.Context, r *contract.Workspace) (*contract.Workspace, error) {
+func (a rpcAPI) saveGatewayWorkspace(ctx context.Context, r *contract.Config) (*contract.Config, error) {
 	s, err := a.gateway()
 	if err != nil {
 		return nil, err
 	}
-	saved, err := s.SaveWorkspace(ctx, *r)
+	saved, err := s.Save(ctx, *r)
 	if err != nil {
 		return nil, badRequest(err)
 	}
-	workspace, err := contract.WorkspaceFromConfig(saved)
-	if err != nil {
-		return nil, badRequest(err)
-	}
-	return &workspace, nil
+	return &saved, nil
 }
 
 func (a rpcAPI) gatewayStatus(_ context.Context, _ *emptyRequest) (*contract.RuntimeStatus, error) {

@@ -64,7 +64,7 @@ func deployment(t *testing.T, native bool) (string, *age.HybridIdentity) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.NewGatewayStore(db.DB()).Save(t.Context(), gateway.Config{Gateways: []gateway.Gateway{{ID: "site", Name: "Site", CertificateFile: "site.crt", KeyFile: "site.key", Default: gateway.Action{Type: "reject", Status: 503}}}}); err != nil {
+	if _, err := store.NewGatewayStore(db.DB()).Save(t.Context(), gateway.Config{Gateways: []gateway.Gateway{{ID: "site", Name: "Site", Listener: &gateway.Listener{Listen: "127.0.0.1:0", CertificateFile: "site.crt", KeyFile: "site.key"}, Fallback: gateway.Action{Type: "reject", Status: 503}}}}); err != nil {
 		t.Fatal(err)
 	}
 	paths := []string{"logs/huge.log", "cache/large.tmp"}

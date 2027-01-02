@@ -67,7 +67,7 @@ func TestGRPCFramesAndTrailersOverHTTP2Upstream(t *testing.T) {
 	defer upstream.Close()
 	p := &mockOutbound{destination: strings.TrimPrefix(upstream.URL, "https://")}
 	trust := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
-	engine, err := NewEngine(contract.Gateway{Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}, nil, []contract.Upstream{{ID: "u", TrustPEM: string(trust), Backends: []contract.Backend{{URL: upstream.URL}}}}, func(_ context.Context, a netapi.Address, _ route.Target) (Selection, error) {
+	engine, err := NewEngine(contract.Gateway{Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, BackendPools: []contract.Upstream{{ID: "u", TrustPEM: string(trust), Backends: []contract.Backend{{URL: upstream.URL}}}}}, func(_ context.Context, a netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "grpc", Proxy: p, Destination: a}, nil
 	})
 	if err != nil {

@@ -85,8 +85,8 @@ func TestManagedGatewayCertificateHotUpdateAndReferenceProtection(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer m.Close()
-	gateway := contract.Gateway{ID: uuid.New().String(), Name: "Site listener", Enabled: true, Listen: "127.0.0.1:0", TLSMode: "termination", ManagedCertificateIDs: []string{cfg.ID}, Default: contract.Action{Type: "respond", Status: 200, Body: "still usable"}}
-	saved, err := m.Save(t.Context(), contract.Config{Gateways: []contract.Gateway{gateway}})
+	gateway := contract.Gateway{ID: uuid.New().String(), Name: "Site listener", Enabled: true, Fallback: contract.Action{Type: "respond", Status: 200, Body: "still usable"}, Listener: &contract.Listener{Listen: "127.0.0.1:0", TLSMode: "termination", ManagedCertificateIDs: []string{cfg.ID}}}
+	saved, err := m.Save(t.Context(), contract.Config{Version: contract.Version, Gateways: []contract.Gateway{gateway}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestManagedGatewayCertificateHotUpdateAndReferenceProtection(t *testing.T) 
 	if err := resources.Delete(t.Context(), cfg.ID, r.Revision); !errors.Is(err, certificates.ErrInUse) {
 		t.Fatal("restart did not repair imported certificate references", err)
 	}
-	address := m.listeners[gateway.Listen].raw.Addr().String()
+	address := m.listeners[gateway.Listener.Listen].raw.Addr().String()
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(root)
 	dial := func(name string) (*tls.Conn, error) {
@@ -170,7 +170,7 @@ func TestHTTP01UsesExplicitExistingPort80AndSourceACL(t *testing.T) {
 	}
 	defer m.Close()
 	id := uuid.New().String()
-	cfg := contract.Config{Gateways: []contract.Gateway{{ID: id, Name: "Challenge", Enabled: true, Listen: "127.0.0.1:80", TLSMode: "off", ACMEHTTP01: true, Default: contract.Action{Type: "respond", Body: "ordinary"}}}}
+	cfg := contract.Config{Version: contract.Version, Gateways: []contract.Gateway{{ID: id, Name: "Challenge", Enabled: true, Fallback: contract.Action{Type: "respond", Body: "ordinary"}, Listener: &contract.Listener{Listen: "127.0.0.1:80", TLSMode: "off", ACMEHTTP01: true}}}}
 	if _, err := m.Save(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestHTTP01UsesExplicitExistingPort80AndSourceACL(t *testing.T) {
 		t.Fatal("Host proof isolation failed")
 	}
 	draft := m.Config()
-	draft.Gateways[0].AllowedSources = []string{"192.0.2.0/24"}
+	draft.Gateways[0].Listener.AllowedSources = []string{"192.0.2.0/24"}
 	if _, err := m.Save(t.Context(), draft); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestHTTP01UsesExplicitExistingPort80AndSourceACL(t *testing.T) {
 		t.Fatal("HTTP-01 bypassed source ACL")
 	}
 	draft = m.Config()
-	draft.Gateways[0].Listen = "127.0.0.1:8080"
+	draft.Gateways[0].Listener.Listen = "127.0.0.1:8080"
 	if _, err := m.Save(t.Context(), draft); err == nil {
 		t.Fatal("HTTP-01 accepted an implicit nonstandard listener")
 	}

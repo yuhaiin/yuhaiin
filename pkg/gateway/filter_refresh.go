@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
@@ -15,23 +16,23 @@ import (
 
 func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config, error) {
 	config := m.Config()
-	index := -1
-	for n := range config.FilterLists {
-		if config.FilterLists[n].ID == id {
-			index = n
+	var gatewayID string
+	var list *contract.FilterList
+	for _, g := range config.Gateways {
+		if n := slices.IndexFunc(g.Filters, func(f contract.FilterList) bool { return f.ID == id }); n >= 0 {
+			gatewayID, list = g.ID, &g.Filters[n]
 			break
 		}
 	}
-	if index < 0 {
+	if list == nil {
 		return config, errors.New("filter list not found")
 	}
-	list := &config.FilterLists[index]
 	u, err := url.Parse(list.URL)
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Hostname() == "" {
 		return config, errors.New("filter source must be an HTTP or HTTPS URL")
 	}
 	s := m.current.Load()
-	g := s.gateways[list.GatewayID]
+	g := s.gateways[gatewayID]
 	if g == nil {
 		return config, errors.New("filter gateway not found")
 	}
