@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
@@ -60,21 +59,5 @@ func validateRulePriorityOperate(value string) error {
 		return nil
 	default:
 		return fmt.Errorf("unknown priority operate %q", value)
-	}
-}
-func routeConfigFromStore(value store.RouteSettings) contractroute.Config {
-	return contractroute.Config{Revision: value.Revision, DefaultMode: value.DefaultMode, DefaultTarget: value.DefaultTarget, DirectResolver: value.DirectResolver, ProxyResolver: value.ProxyResolver, ResolveLocally: value.ResolveLocally, UdpProxyFqdnStrategy: udpProxyFqdnStrategyToString(value.UDPProxyFQDN)}
-}
-func routeListConfigFromStore(value store.RouteListSettings) contractroute.ListConfig {
-	return contractroute.ListConfig{Revision: value.Revision, RefreshInterval: strconv.FormatUint(value.RefreshInterval, 10), LastRefreshTime: strconv.FormatUint(value.LastRefreshTime, 10), Error: value.Error, HostIndexDisk: value.HostIndexDisk, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: value.MaxMindDBDownloadURL, Error: value.MaxMindDBError}}
-}
-func udpProxyFqdnStrategyToString(value int) string {
-	switch value {
-	case 1:
-		return "resolve"
-	case 2:
-		return "skip_resolve"
-	default:
-		return "default"
 	}
 }

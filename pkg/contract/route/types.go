@@ -3,19 +3,20 @@ package route
 import "time"
 
 type Config struct {
-	Revision             uint64 `json:"revision"`
-	DefaultMode          string `json:"defaultMode"`
-	DefaultTarget        Target `json:"defaultTarget"`
-	DirectResolver       string `json:"directResolver"`
-	ProxyResolver        string `json:"proxyResolver"`
-	ResolveLocally       bool   `json:"resolveLocally"`
+	Revision       uint64 `json:"revision"`
+	DefaultMode    string `json:"defaultMode"`
+	DefaultTarget  Target `json:"defaultTarget"`
+	DirectResolver string `json:"directResolver"`
+	ProxyResolver  string `json:"proxyResolver"`
+	ResolveLocally bool   `json:"resolveLocally"`
+	// "default", "resolve" or "skip_resolve".
 	UdpProxyFqdnStrategy string `json:"udpProxyFqdnStrategy"`
 }
 
 type ListConfig struct {
 	Revision        uint64         `json:"revision"`
-	RefreshInterval string         `json:"refreshInterval"`
-	LastRefreshTime string         `json:"lastRefreshTime"`
+	RefreshInterval uint64         `json:"refreshInterval,string"`
+	LastRefreshTime uint64         `json:"lastRefreshTime,string"`
 	Error           string         `json:"error"`
 	HostIndexDisk   bool           `json:"hostIndexDisk"`
 	MaxMindDBGeoIP  MaxMindDBGeoIP `json:"maxMindDbGeoIp"`

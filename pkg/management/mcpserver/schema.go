@@ -111,6 +111,9 @@ func (g *schemaGenerator) fields(t reflect.Type, properties map[string]any) {
 			name = field.Name
 		}
 		schema := g.schema(field.Type)
+		if slices.Contains(strings.Split(options, ","), "string") {
+			schema = map[string]any{"type": "string"} // a quoted number
+		}
 		// A nil pointer without omitzero/omitempty is encoded as null, so a
 		// value read from the API must validate when it is sent back.
 		if field.Type.Kind() == reflect.Pointer && !strings.Contains(options, "omitzero") && !strings.Contains(options, "omitempty") {

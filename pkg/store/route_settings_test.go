@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
@@ -16,11 +17,11 @@ func TestRouteSettingsStoreSettings(t *testing.T) {
 	defer func() { _ = sqliteStore.Close() }()
 
 	store := NewRouteSettingsStore(sqliteStore.DB())
-	input := RouteSettings{
-		DirectResolver: "direct",
-		ProxyResolver:  "proxy",
-		ResolveLocally: true,
-		UDPProxyFQDN:   1,
+	input := contractroute.Config{
+		DirectResolver:       "direct",
+		ProxyResolver:        "proxy",
+		ResolveLocally:       true,
+		UdpProxyFqdnStrategy: "resolve",
 	}
 	if err := store.SaveSettings(ctx, input); err != nil {
 		t.Fatal(err)
@@ -46,13 +47,12 @@ func TestRouteSettingsStoreListSettings(t *testing.T) {
 	defer func() { _ = sqliteStore.Close() }()
 
 	store := NewRouteSettingsStore(sqliteStore.DB())
-	input := RouteListSettings{
-		RefreshInterval:      3600,
-		LastRefreshTime:      123,
-		Error:                "last error",
-		HostIndexDisk:        true,
-		MaxMindDBDownloadURL: "https://example.com/geo.mmdb",
-		MaxMindDBError:       "geo error",
+	input := contractroute.ListConfig{
+		RefreshInterval: 3600,
+		LastRefreshTime: 123,
+		Error:           "last error",
+		HostIndexDisk:   true,
+		MaxMindDBGeoIP:  contractroute.MaxMindDBGeoIP{DownloadURL: "https://example.com/geo.mmdb", Error: "geo error"},
 	}
 	if err := store.SaveListSettings(ctx, input); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestRouteSettingsStoreListSettingsDefaultsHostIndexDisk(t *testing.T) {
 		t.Fatalf("host index storage for old config = false, want true")
 	}
 
-	if err := store.SaveListSettings(ctx, RouteListSettings{HostIndexDisk: false}); err != nil {
+	if err := store.SaveListSettings(ctx, contractroute.ListConfig{HostIndexDisk: false}); err != nil {
 		t.Fatal(err)
 	}
 	got, err = store.ListSettings(ctx)

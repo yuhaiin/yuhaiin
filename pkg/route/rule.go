@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,7 +43,7 @@ type RouteRuleBook interface {
 }
 
 type RouteSettingsBook interface {
-	Settings(context.Context) (store.RouteSettings, error)
+	Settings(context.Context) (contractroute.Config, error)
 }
 
 func NewRules(rules RouteRuleBook, settings RouteSettingsBook, route *Route) *Rules {
@@ -149,7 +150,7 @@ func (r *Rules) applyStored(ctx context.Context) (err error) {
 			if err != nil {
 				return err
 			}
-			config := routeConfigFromStore(snapshot.Settings)
+			config := &RouteConfig{Config: snapshot.Settings}
 			config.Generation = snapshot.Revision
 			err = r.route.ms.UpdateSnapshot(ctx, snapshot, book.ActivateSnapshot, config, func() { r.route.config.Store(config) })
 			if errors.Is(err, store.ErrConflict) {
@@ -171,7 +172,7 @@ func (r *Rules) applyStored(ctx context.Context) (err error) {
 		if err != nil {
 			return err
 		}
-		config = routeConfigFromStore(settings)
+		config = &RouteConfig{Config: settings}
 	}
 	if r.rules != nil {
 		entries, err := r.rules.ListRules(ctx)
@@ -279,15 +280,10 @@ func (r *Rules) ActivationStatus(ctx context.Context) (contractroute.RuleActivat
 	}
 	if config != nil {
 		status.AppliedRevision = config.Generation
-		mode := config.DefaultMode
-		if mode == "" {
-			mode = "proxy"
-		}
-		target := config.DefaultTarget
-		if target.Type == "" {
-			target.Type = "default"
-		}
-		status.RunningConfig = &contractroute.Config{Revision: config.Revision, DefaultMode: mode, DefaultTarget: target, DirectResolver: config.DirectResolver, ProxyResolver: config.ProxyResolver, ResolveLocally: config.ResolveLocally, UdpProxyFqdnStrategy: string(config.UDPProxyFQDNStrategy)}
+		running := config.Config
+		running.DefaultMode = cmp.Or(running.DefaultMode, "proxy")
+		running.DefaultTarget.Type = cmp.Or(running.DefaultTarget.Type, "default")
+		status.RunningConfig = &running
 	}
 	if book, ok := r.rules.(interface {
 		ConfigurationRevision(context.Context) (uint64, error)
@@ -302,29 +298,6 @@ func (r *Rules) ActivationStatus(ctx context.Context) (contractroute.RuleActivat
 		status.Error = *message
 	}
 	return status, nil
-}
-
-func routeConfigFromStore(settings store.RouteSettings) *RouteConfig {
-	return &RouteConfig{
-		Revision:             settings.Revision,
-		DefaultMode:          settings.DefaultMode,
-		DefaultTarget:        settings.DefaultTarget,
-		DirectResolver:       settings.DirectResolver,
-		ProxyResolver:        settings.ProxyResolver,
-		ResolveLocally:       settings.ResolveLocally,
-		UDPProxyFQDNStrategy: udpProxyFQDNStrategyFromCode(settings.UDPProxyFQDN),
-	}
-}
-
-func udpProxyFQDNStrategyFromCode(value int) UDPProxyFQDNStrategy {
-	switch value {
-	case 1:
-		return UDPProxyFQDNResolve
-	case 2:
-		return UDPProxyFQDNSkipResolve
-	default:
-		return UDPProxyFQDNDefault
-	}
 }
 
 func (r *Rules) Test(ctx context.Context, host string) (contractroute.RuleTestResponse, error) {

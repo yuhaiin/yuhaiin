@@ -72,7 +72,7 @@ func (s *Lists) prepareSnapshot(ctx context.Context, snapshot store.RouteSnapsho
 	}
 	settings := snapshot.ListSettings
 	s.geoipmu.RLock()
-	changed := s.geoipURL != settings.MaxMindDBDownloadURL || s.geoipRefreshed != settings.LastRefreshTime
+	changed := s.geoipURL != settings.MaxMindDBGeoIP.DownloadURL || s.geoipRefreshed != settings.LastRefreshTime
 	s.geoipmu.RUnlock()
 	if !changed {
 		return prepared, nil
@@ -81,7 +81,7 @@ func (s *Lists) prepareSnapshot(ctx context.Context, snapshot store.RouteSnapsho
 		prepared = &preparedLists{}
 	}
 	prepared.geoChanged = true
-	prepared.geoURL = settings.MaxMindDBDownloadURL
+	prepared.geoURL = settings.MaxMindDBGeoIP.DownloadURL
 	prepared.geoRefreshed = settings.LastRefreshTime
 	if prepared.geoURL != "" {
 		if err := s.downloader.DownloadIfNotExists(ctx, prepared.geoURL, nil); err != nil {

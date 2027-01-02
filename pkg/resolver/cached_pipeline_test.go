@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+
 	"codeberg.org/miekg/dns"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
@@ -104,7 +106,7 @@ func TestCachedDNSFollowsRouteHostsAndFakeIP(t *testing.T) {
 type cachedPipeline struct {
 	db              *sqldb.DB
 	settings        *store.RouteSettingsStore
-	routingSettings store.RouteSettings
+	routingSettings contractroute.Config
 	routing         *route.Rules
 	router          *route.Route
 	fake            *Fakedns
@@ -126,7 +128,7 @@ func newCachedPipeline(t *testing.T) *cachedPipeline {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	settings := store.NewRouteSettingsStore(db.DB())
-	routingSettings := store.RouteSettings{DefaultMode: "direct", DirectResolver: "left", ProxyResolver: "right"}
+	routingSettings := contractroute.Config{DefaultMode: "direct", DirectResolver: "left", ProxyResolver: "right"}
 	if err := settings.SaveSettings(t.Context(), routingSettings); err != nil {
 		t.Fatal(err)
 	}

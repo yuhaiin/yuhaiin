@@ -143,12 +143,12 @@ type activationListRuntimeStub struct {
 	applied   *int
 }
 
-func (s activationListRuntimeStub) Apply(context.Context) error {
+func (s activationListRuntimeStub) ApplyListChangesNow() error {
 	*s.applied++
 	return nil
 }
-func (s activationListRuntimeStub) ActivationStatus(context.Context) (contractroute.ListActivationStatus, error) {
-	return contractroute.ListActivationStatus{HostIndexRefreshAt: s.refreshAt}, nil
+func (s activationListRuntimeStub) ActivationStatus() contractroute.ListActivationStatus {
+	return contractroute.ListActivationStatus{HostIndexRefreshAt: s.refreshAt}
 }
 
 func TestRouteActivationIsCombined(t *testing.T) {
@@ -225,11 +225,11 @@ func TestRuleDraftOwnsListsAndRejectsStaleUpdates(t *testing.T) {
 	}
 }
 
-func (listConfigRuntimeStub) Refresh(context.Context) error      { return nil }
-func (listConfigRuntimeStub) ApplyChanges(context.Context) error { return nil }
-func (listConfigRuntimeStub) Apply(context.Context) error        { return nil }
-func (listConfigRuntimeStub) ActivationStatus(context.Context) (contractroute.ListActivationStatus, error) {
-	return contractroute.ListActivationStatus{}, nil
+func (listConfigRuntimeStub) Refresh(context.Context) error { return nil }
+func (listConfigRuntimeStub) ApplyListChanges()             {}
+func (listConfigRuntimeStub) ApplyListChangesNow() error    { return nil }
+func (listConfigRuntimeStub) ActivationStatus() contractroute.ListActivationStatus {
+	return contractroute.ListActivationStatus{}
 }
 
 func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
@@ -240,7 +240,7 @@ func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	}
 	defer sqliteStore.Close()
 	settings := store.NewRouteSettingsStore(sqliteStore.DB())
-	if err := settings.SaveListSettings(ctx, store.RouteListSettings{LastRefreshTime: 999}); err != nil {
+	if err := settings.SaveListSettings(ctx, contractroute.ListConfig{LastRefreshTime: 999}); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -261,7 +261,7 @@ func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LastRefreshTime != 999 || got.Error != "" || !got.HostIndexDisk || got.MaxMindDBError != "" {
+	if got.LastRefreshTime != 999 || got.Error != "" || !got.HostIndexDisk || got.MaxMindDBGeoIP.Error != "" {
 		t.Fatalf("runtime state overwritten: %+v", got)
 	}
 }
@@ -388,6 +388,6 @@ func TestFakeDNSRouteSyncErrorIsReturned(t *testing.T) {
 	}
 }
 
-func (listConfigRuntimeStub) GeoIPCountries(context.Context) (contractroute.GeoIPCountries, error) {
+func (listConfigRuntimeStub) GeoIPCountries() (contractroute.GeoIPCountries, error) {
 	return contractroute.GeoIPCountries{Codes: []string{"CN", "JP"}, Loaded: true}, nil
 }

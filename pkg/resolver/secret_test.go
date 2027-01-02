@@ -2,13 +2,14 @@ package resolver
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
-	"path/filepath"
-	"strings"
-	"testing"
 )
 
 func TestMaskedResolverSavePublishesActualPersistedConfiguration(t *testing.T) {

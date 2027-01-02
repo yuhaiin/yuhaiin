@@ -130,11 +130,11 @@ type RouteRuntimeController interface {
 	BlockHistory(context.Context) (contractroute.BlockHistoryList, error)
 }
 type ListRuntimeController interface {
-	GeoIPCountries(context.Context) (contractroute.GeoIPCountries, error)
+	GeoIPCountries() (contractroute.GeoIPCountries, error)
 	Refresh(context.Context) error
-	ApplyChanges(context.Context) error
-	Apply(context.Context) error
-	ActivationStatus(context.Context) (contractroute.ListActivationStatus, error)
+	ApplyListChanges()
+	ApplyListChangesNow() error
+	ActivationStatus() contractroute.ListActivationStatus
 }
 type RegistryCatalogController interface {
 	Catalogs(context.Context, bool) (contractroute.RegistryCatalogList, error)

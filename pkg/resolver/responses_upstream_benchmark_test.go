@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+
 	"codeberg.org/miekg/dns"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
@@ -82,7 +84,7 @@ func BenchmarkDNSRoutedUDPPipeline(b *testing.B) {
 			}
 			b.Cleanup(func() { _ = db.Close() })
 			settings := store.NewRouteSettingsStore(db.DB())
-			if err := settings.SaveSettings(b.Context(), store.RouteSettings{DefaultMode: "proxy", DirectResolver: "local-upstream", ProxyResolver: "local-upstream"}); err != nil {
+			if err := settings.SaveSettings(b.Context(), contractroute.Config{DefaultMode: "proxy", DirectResolver: "local-upstream", ProxyResolver: "local-upstream"}); err != nil {
 				b.Fatal(err)
 			}
 			upstream := NewResolver(direct.Default)

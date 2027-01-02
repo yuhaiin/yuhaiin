@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+
 	"codeberg.org/miekg/dns"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
@@ -38,7 +40,7 @@ func benchmarkRoutedDNS(b *testing.B, ruleCount int) netapi.Resolver {
 	}
 	b.Cleanup(func() { _ = db.Close() })
 	settings := store.NewRouteSettingsStore(db.DB())
-	if err := settings.SaveSettings(b.Context(), store.RouteSettings{DefaultMode: "direct", DirectResolver: "up", ProxyResolver: "up"}); err != nil {
+	if err := settings.SaveSettings(b.Context(), contractroute.Config{DefaultMode: "direct", DirectResolver: "up", ProxyResolver: "up"}); err != nil {
 		b.Fatal(err)
 	}
 	resolvers := NewResolver(direct.Default)

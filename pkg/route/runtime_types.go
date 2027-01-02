@@ -63,15 +63,10 @@ var (
 	Bypass    = ModeEnum{mode: ModeBypass, resolveStrategy: ResolveDefault, udpProxyFQDNStrategy: UDPProxyFQDNDefault}
 )
 
+// RouteConfig is the running configuration and the route revision it came from.
 type RouteConfig struct {
-	Generation           uint64
-	Revision             uint64
-	DefaultMode          string
-	DefaultTarget        contractroute.Target
-	DirectResolver       string
-	ProxyResolver        string
-	ResolveLocally       bool
-	UDPProxyFQDNStrategy UDPProxyFQDNStrategy
+	Generation uint64
+	contractroute.Config
 }
 
 func modeEnumFromRule(rule contractroute.RouteRule) ModeEnum {

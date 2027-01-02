@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	json "encoding/json/v2"
-	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"maps"
 	"slices"
+
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 )
 
 // RouteSnapshot contains all persisted input for one matcher generation. Lists
@@ -15,8 +16,8 @@ type RouteSnapshot struct {
 	Revision     uint64
 	Rules        []RouteRuleEntry
 	Lists        []contractroute.RouteListDetail
-	Settings     RouteSettings
-	ListSettings RouteListSettings
+	Settings     contractroute.Config
+	ListSettings contractroute.ListConfig
 }
 
 func (s *RouteRuleStore) Snapshot(ctx context.Context) (RouteSnapshot, error) {
@@ -143,7 +144,7 @@ func MarkRouteSnapshot(ctx context.Context, tx *sql.Tx, revision uint64) error {
 	if err != nil {
 		return err
 	}
-	configJSON, err := json.Marshal(contractroute.Config{Revision: settings.Revision, DefaultMode: settings.DefaultMode, DefaultTarget: settings.DefaultTarget, DirectResolver: settings.DirectResolver, ProxyResolver: settings.ProxyResolver})
+	configJSON, err := json.Marshal(settings)
 	if err != nil {
 		return err
 	}
@@ -158,10 +159,10 @@ func (s *RouteRuleStore) ResetActivation(ctx context.Context) error {
 	return err
 }
 
-func (s *RouteSettingsStore) SaveConfig(ctx context.Context, config contractroute.Config) (RouteSettings, error) {
+func (s *RouteSettingsStore) SaveConfig(ctx context.Context, config contractroute.Config) (contractroute.Config, error) {
 	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
-		return RouteSettings{}, err
+		return contractroute.Config{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	current, err := readRouteSettings(ctx, tx)
@@ -188,18 +189,11 @@ func (s *RouteSettingsStore) SaveConfig(ctx context.Context, config contractrout
 	if err := validateRuleOptions(ctx, tx, contractroute.RouteRule{Resolver: config.ProxyResolver}); err != nil {
 		return current, err
 	}
-	udp := 0
-	switch config.UdpProxyFqdnStrategy {
-	case "resolve", "udp_proxy_fqdn_strategy_resolve":
-		udp = 1
-	case "skip_resolve", "udp_proxy_fqdn_strategy_skip_resolve":
-		udp = 2
+	config.DefaultMode, config.DefaultTarget = mode, target
+	if err := saveRouteSettings(ctx, tx, config); err != nil {
+		return current, err
 	}
-	value := RouteSettings{DefaultMode: mode, DefaultTarget: target, DirectResolver: config.DirectResolver, ProxyResolver: config.ProxyResolver, ResolveLocally: config.ResolveLocally, UDPProxyFQDN: udp}
-	if err := saveRouteSettings(ctx, tx, value); err != nil {
-		return value, err
-	}
-	value, err = readRouteSettings(ctx, tx)
+	value, err := readRouteSettings(ctx, tx)
 	if err != nil {
 		return value, err
 	}

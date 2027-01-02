@@ -88,7 +88,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if lists.hostTrie != index {
 		t.Fatal("action-only edit rebuilt index")
 	}
-	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false}, 0); err != nil {
+	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false}); err != nil {
 		t.Fatal(err)
 	}
 	if lists.hostTrie != index || lists.hostTrie.dir == "" {
@@ -105,7 +105,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if err := os.WriteFile(invalidGeo, []byte("invalid GeoIP data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	geoConfig, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: 1, HostIndexDisk: false, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: (&url.URL{Scheme: "file", Path: invalidGeo}).String()}}, 0)
+	geoConfig, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: 1, HostIndexDisk: false, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: (&url.URL{Scheme: "file", Path: invalidGeo}).String()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if lists.hostTrie != index || lists.LoadGeoip() != nil {
 		t.Fatal("invalid GeoIP changed the running matcher")
 	}
-	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: geoConfig.Revision, HostIndexDisk: false}, 0); err != nil {
+	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: geoConfig.Revision, HostIndexDisk: false}); err != nil {
 		t.Fatal(err)
 	}
 	if err := rules.Apply(t.Context()); err != nil {
@@ -189,7 +189,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 
 func TestUnmatchedTrafficUsesConfiguredDefaultAction(t *testing.T) {
 	matchers := newTestMatchers(t)
-	config := &RouteConfig{DefaultMode: "block", DefaultTarget: contractroute.Target{Type: "default"}, DirectResolver: "old"}
+	config := &RouteConfig{Config: contractroute.Config{DefaultMode: "block", DefaultTarget: contractroute.Target{Type: "default"}, DirectResolver: "old"}}
 	snapshot := store.RouteSnapshot{Revision: 1}
 	activate := func(_ context.Context, _ uint64, install func()) error { install(); return nil }
 	if err := matchers.UpdateSnapshot(t.Context(), snapshot, activate, config, func() {}); err != nil {
@@ -200,7 +200,7 @@ func TestUnmatchedTrafficUsesConfiguredDefaultAction(t *testing.T) {
 	if mode.Mode() != ModeBlock || mode.config != config {
 		t.Fatalf("default result: %+v", mode)
 	}
-	newConfig := &RouteConfig{DefaultMode: "direct", DefaultTarget: contractroute.Target{Type: "default"}}
+	newConfig := &RouteConfig{Config: contractroute.Config{DefaultMode: "direct", DefaultTarget: contractroute.Target{Type: "default"}}}
 	if err := matchers.UpdateSnapshot(t.Context(), snapshot, activate, newConfig, func() {}); err != nil {
 		t.Fatal(err)
 	}
