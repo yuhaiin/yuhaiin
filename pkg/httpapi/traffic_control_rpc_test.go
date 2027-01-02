@@ -8,7 +8,7 @@ import (
 )
 
 type trafficControlAPIStub struct {
-	InboundStore
+	TrafficControlController
 	current trafficcontrol.Config
 }
 
@@ -25,7 +25,7 @@ func (s *trafficControlAPIStub) SaveTrafficControl(_ context.Context, c trafficc
 
 func TestTrafficControlRPCGetPut(t *testing.T) {
 	stub := &trafficControlAPIStub{}
-	api := rpcAPI{services: Services{Inbounds: stub}}
+	api := rpcAPI{services: Services{TrafficControl: stub}}
 	c := trafficcontrol.Config{Enabled: true, Profiles: map[string]trafficcontrol.Profile{"bulk": {
 		Upload: trafficcontrol.Rate{BytesPerSecond: 1024, BurstBytes: 128},
 	}}, InboundProfiles: map[string]string{"mixed": "bulk"}}

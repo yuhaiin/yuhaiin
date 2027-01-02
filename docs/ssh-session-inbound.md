@@ -219,7 +219,7 @@ rejects parent IDs that Yuhaiin's namespace cannot map.
 
 ## Detected environment
 
-The inbound capabilities endpoint (`GET /api/v2/inbounds/capabilities`)
+The inbound capabilities endpoint (`POST /api/v2/rpc/inbound.capabilities`)
 reports `ssh.environment`: where Yuhaiin runs (`host`/`inherited`, nesting
 depth, its UID/GID maps and `setgroups` state), its host and namespace
 identity and supplementary groups, the host UID/GID ranges a rootless inbound

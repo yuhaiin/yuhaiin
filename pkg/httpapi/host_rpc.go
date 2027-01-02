@@ -12,17 +12,9 @@ type hostRequest struct {
 	Host string `json:"host"`
 }
 
-func (a rpcAPI) hostEntriesController() (contractresolver.HostEntries, error) {
-	if controller, ok := a.services.ResolverConfig.(contractresolver.HostEntries); ok {
-		return controller, nil
-	}
-	return nil, unavailable("host entry controller is unavailable")
-}
-
 func (a rpcAPI) hostEntries(ctx context.Context, request *listRequest) (*listResponse[contractresolver.HostEntry], error) {
-	controller, err := a.hostEntriesController()
-	if err != nil {
-		return nil, err
+	if a.services.ResolverConfig == nil {
+		return nil, unavailable("resolver configuration is unavailable")
 	}
 	page := max(1, request.Page)
 	size := request.PageSize
@@ -30,7 +22,7 @@ func (a rpcAPI) hostEntries(ctx context.Context, request *listRequest) (*listRes
 		size = 25
 	}
 	size = min(100, size)
-	items, total, err := controller.ListHostEntries(ctx, page, size, request.Query)
+	items, total, err := a.services.ResolverConfig.ListHostEntries(ctx, page, size, request.Query)
 	if err != nil {
 		return nil, err
 	}
@@ -38,11 +30,10 @@ func (a rpcAPI) hostEntries(ctx context.Context, request *listRequest) (*listRes
 }
 
 func (a rpcAPI) hostEntry(ctx context.Context, request *hostRequest) (*contractresolver.HostEntry, error) {
-	controller, err := a.hostEntriesController()
-	if err != nil {
-		return nil, err
+	if a.services.ResolverConfig == nil {
+		return nil, unavailable("resolver configuration is unavailable")
 	}
-	item, err := controller.HostEntry(ctx, request.Host)
+	item, err := a.services.ResolverConfig.HostEntry(ctx, request.Host)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
@@ -61,11 +52,10 @@ func (a rpcAPI) writeHostEntry(ctx context.Context, request *contractresolver.Ho
 	if err := request.Validate(); err != nil {
 		return nil, badRequest(err)
 	}
-	controller, err := a.hostEntriesController()
-	if err != nil {
-		return nil, err
+	if a.services.ResolverConfig == nil {
+		return nil, unavailable("resolver configuration is unavailable")
 	}
-	item, err := controller.SaveHostEntry(ctx, *request, create)
+	item, err := a.services.ResolverConfig.SaveHostEntry(ctx, *request, create)
 	if errors.Is(err, contractresolver.ErrInvalidHostEntry) {
 		return nil, badRequest(err)
 	}
@@ -76,11 +66,10 @@ func (a rpcAPI) writeHostEntry(ctx context.Context, request *contractresolver.Ho
 }
 
 func (a rpcAPI) deleteHostEntry(ctx context.Context, request *hostRequest) (*emptyResponse, error) {
-	controller, err := a.hostEntriesController()
-	if err != nil {
-		return nil, err
+	if a.services.ResolverConfig == nil {
+		return nil, unavailable("resolver configuration is unavailable")
 	}
-	err = controller.DeleteHostEntry(ctx, request.Host)
+	err := a.services.ResolverConfig.DeleteHostEntry(ctx, request.Host)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}

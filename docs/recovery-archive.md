@@ -247,7 +247,7 @@ the host configuration after a committed restore can explicitly set
 `-recovery-startup=false` in the service unit; pending transactions still require
 their matching inputs or an offline rollback.
 
-`GET /api/v2/backup/recovery/restore` (RPC `backup.recovery.restore.status`) exposes
+`POST /api/v2/rpc/backup.recovery.restore.status` exposes
 the latest bounded committed/rolled-back result under BackupManage. The Backup
 page displays that result and whether startup settings were adopted. This is an
 actual recorded restore outcome rather than a successful backup or preview.

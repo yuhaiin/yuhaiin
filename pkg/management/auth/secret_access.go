@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 )
 
@@ -45,18 +46,15 @@ func (s *Server) secretCapabilities(w http.ResponseWriter, r *http.Request, patt
 			return nil, false
 		}
 	}
-	if restoreSecretAccess(pattern) && (!p.Allows(SecretsManage) || !p.Allows(SystemExecute)) {
-		authError(w, http.StatusForbidden)
-		return nil, false
-	}
-	if (secretOperation(pattern, "gateway.ca.import") || secretOperation(pattern, "gateway.ca.generate")) && !p.Allows(SecretsManage) {
-		authError(w, http.StatusForbidden)
-		return nil, false
-	}
-	// CA material and restore operations bypass typed configuration merging.
-	// Record their durable authorization before invoking any side effect.
-	if secretOperation(pattern, "gateway.ca.import") || secretOperation(pattern, "gateway.ca.generate") || restoreSecretAccess(pattern) {
-		change := secret.Change{Resource: pattern, Secrets: true, Execute: restoreSecretAccess(pattern)}
+	// These operations bypass typed configuration merging. Record their durable
+	// authorization before invoking any side effect.
+	if access := httpapi.PatternSecretAccess(pattern); access == httpapi.SecretManage || access == httpapi.SecretExecute {
+		execute := access == httpapi.SecretExecute
+		if !p.Allows(SecretsManage) || execute && !p.Allows(SystemExecute) {
+			authError(w, http.StatusForbidden)
+			return nil, false
+		}
+		change := secret.Change{Resource: pattern, Secrets: true, Execute: execute}
 		if err := s.Store.authorizeSensitiveChange(r.Context(), p, change); err != nil {
 			authError(w, http.StatusServiceUnavailable)
 			return nil, false
@@ -82,8 +80,10 @@ func (s *Server) secretCapabilities(w http.ResponseWriter, r *http.Request, patt
 	}}), true
 }
 
+// rawSecretAccess reports whether the response holds secrets that redaction
+// cannot find: profiles and logs.
 func rawSecretAccess(r *http.Request, pattern string) bool {
-	return strings.HasPrefix(r.URL.Path, "/debug/") || (strings.Contains(pattern, "tools.logs") || strings.HasPrefix(r.URL.Path, "/api/v2/tools/logs") || r.URL.Path == "/api/v2/logs")
+	return strings.HasPrefix(r.URL.Path, "/debug/") || httpapi.PatternSecretAccess(pattern) == httpapi.SecretReveal
 }
 
 // The private audit records authorization before writing another SQLite store.
@@ -110,14 +110,4 @@ func (s *Store) authorizeSensitiveChange(ctx context.Context, actor Principal, c
 		return err
 	}
 	return tx.Commit()
-}
-
-func secretOperation(pattern, endpoint string) bool {
-	return strings.HasSuffix(pattern, "/rpc/"+endpoint) || strings.HasSuffix(pattern, "/api/v2/"+strings.ReplaceAll(endpoint, ".", "/"))
-}
-
-// Both restore entry points replace executable and secret configuration. The
-// recovery API added on main must retain the existing auth restore boundary.
-func restoreSecretAccess(pattern string) bool {
-	return secretOperation(pattern, "backup.recovery.import.activate") || pattern == "POST /api/v2/backup/recovery/imports/{id}/activate"
 }

@@ -27,39 +27,6 @@ func TestRegisterPatternsAreServeMuxCompatible(t *testing.T) {
 	}, Services{})
 }
 
-func TestRouteTableHasExactlyOneHandlerPerPattern(t *testing.T) {
-	handlers := newHandlerSet(Services{})
-	seen := make(map[string]struct{}, len(endpointRoutes))
-	for _, route := range endpointRoutes {
-		if _, exists := seen[route.pattern]; exists {
-			t.Fatalf("duplicate route pattern %q", route.pattern)
-		}
-		seen[route.pattern] = struct{}{}
-		if _, ok := handlers.values[route.endpoint]; !ok {
-			t.Fatalf("route %q has no handler for endpoint %q", route.pattern, route.endpoint)
-		}
-	}
-	if len(handlers.values) != len(endpointRoutes) {
-		t.Fatalf("handlers=%d routes=%d: handler registration and route table diverged", len(handlers.values), len(endpointRoutes))
-	}
-}
-
-func TestRoutePatternsUsePostRPCExceptStreams(t *testing.T) {
-	for _, route := range endpointRoutes {
-		pattern := routePattern(route)
-		if isStreamEndpoint(route.endpoint) {
-			if pattern != route.pattern {
-				t.Fatalf("stream route %q changed from %q to %q", route.endpoint, route.pattern, pattern)
-			}
-			continue
-		}
-		expected := "POST /api/v2/rpc/" + string(route.endpoint)
-		if pattern != expected {
-			t.Fatalf("route %q pattern=%q want=%q", route.endpoint, pattern, expected)
-		}
-	}
-}
-
 type nodeExtraInfoControllerStub struct {
 	NodeController
 	info contractnode.NodeExtraInfo

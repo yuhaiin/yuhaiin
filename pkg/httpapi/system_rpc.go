@@ -21,66 +21,6 @@ import (
 
 type rpcAPI struct{ services Services }
 
-func addFacadeRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointInfo, api.info)
-	addRPCRoute(handlers, endpointFrontendStatus, api.frontendStatus)
-	addRPCRoute(handlers, endpointFrontendCheck, api.frontendCheck)
-	addRPCRoute(handlers, endpointFrontendApply, api.frontendApply)
-	addRPCRoute(handlers, endpointFrontendRollback, api.frontendRollback)
-	addRPCRoute(handlers, endpointFrontendReset, api.frontendReset)
-	addRPCRoute(handlers, endpointUpdateCheck, api.updateCheck)
-	addRPCRoute(handlers, endpointUpdateApply, api.updateApply)
-	addRPCRoute(handlers, endpointUpdateStatus, api.updateStatus)
-	addRPCRoute(handlers, endpointUpdateHistory, api.updateHistory)
-	addRPCRoute(handlers, endpointUpdateRollback, api.updateRollback)
-	addRPCRoute(handlers, endpointUpdateCancel, api.updateCancel)
-	addRPCRoute(handlers, endpointSettingsGet, api.settings)
-	addRPCRoute(handlers, endpointSettingsPut, api.saveSettings)
-	addRPCRoute(handlers, endpointBackupConfigGet, api.backupConfig)
-	addRPCRoute(handlers, endpointBackupConfigPut, api.saveBackupConfig)
-	addRPCRoute(handlers, endpointRecoveryBackupStatus, api.recoveryBackups)
-	addRPCRoute(handlers, endpointRecoveryBackupCreate, api.createRecoveryBackup)
-	handlers.add(endpointRecoveryBackupDownload, recoveryBackupDownload(services))
-	addRPCRoute(handlers, endpointRecoveryBackupDelete, api.deleteRecoveryBackup)
-	addRPCRoute(handlers, endpointRecoveryBackupRetry, api.retryRecoveryBackup)
-	addRPCRoute(handlers, endpointRecoveryBackupVerify, api.verifyRecoveryBackup)
-	addRPCRoute(handlers, endpointRecoveryBackupRetrieve, api.retrieveRecoveryBackup)
-	addRPCRoute(handlers, endpointRecoveryImportList, api.recoveryImports)
-	handlers.add(endpointRecoveryImportUpload, recoveryImportUpload(services))
-	addRPCRoute(handlers, endpointRecoveryImportPreview, api.previewRecoveryImport)
-	addRPCRoute(handlers, endpointRecoveryImportDiscard, api.discardRecoveryImport)
-	addRPCRoute(handlers, endpointRecoveryImportActivate, api.activateRecoveryImport)
-	addRPCRoute(handlers, endpointRecoveryRestoreStatus, api.recoveryRestoreStatus)
-	addRPCRoute(handlers, endpointToolsDiagnostics, api.diagnostics)
-	addRPCRoute(handlers, endpointToolsInterfaces, api.interfaces)
-	addRPCRoute(handlers, endpointToolsLicenses, api.licenses)
-	handlers.add(endpointToolsLogs, toolsLogs(services))
-	handlers.add(endpointToolsLogsV2, toolsLogs(services))
-	addRPCRoute(handlers, endpointConnectionsTotal, api.totalFlow)
-	addRPCRoute(handlers, endpointConnectionsTraffic, api.traffic)
-	addRPCRoute(handlers, endpointConnectionsTelemetry, api.telemetry)
-	addRPCRoute(handlers, endpointConnectionsStatistics, api.connectionStatistics)
-	addRPCRoute(handlers, endpointConnectionsStatisticsReset, api.resetConnectionStatistics)
-	handlers.add(endpointConnectionsEvents, connectionsEvents(services))
-	addRPCRoute(handlers, endpointConnections, api.connections)
-	addRPCRoute(handlers, endpointConnectionsTrace, api.connectionTrace)
-	addRPCRoute(handlers, endpointConnectionsClose, api.closeConnections)
-	addRPCRoute(handlers, endpointConnectionsFailedHistory, api.failedHistory)
-	addRPCRoute(handlers, endpointConnectionsHistory, api.allHistory)
-	addRPCRoute(handlers, endpointResolverResponsesGet, api.responseRules)
-	addRPCRoute(handlers, endpointResolverResponsesPut, api.saveResponseRules)
-	addRPCRoute(handlers, endpointResolverHostsGet, api.hosts)
-	addRPCRoute(handlers, endpointResolverHostsPut, api.saveHosts)
-	addRPCRoute(handlers, endpointResolverFakeDNSGet, api.fakeDNS)
-	registerDNSHistoryRoutes(handlers, api)
-	addRPCRoute(handlers, endpointFakeIPEntries, api.fakeIPEntries)
-	addRPCRoute(handlers, endpointFakeIPEntryDelete, api.deleteFakeIPEntry)
-	addRPCRoute(handlers, endpointResolverFakeDNSPut, api.saveFakeDNS)
-	addRPCRoute(handlers, endpointResolverServerGet, api.resolverServer)
-	addRPCRoute(handlers, endpointResolverServerPut, api.saveResolverServer)
-}
-
 func (a rpcAPI) info(ctx context.Context, _ *emptyRequest) (*contractsettings.Info, error) {
 	if a.services.Settings == nil {
 		return nil, unavailable("settings controller is unavailable")
@@ -467,14 +407,13 @@ func (a rpcAPI) diagnostics(ctx context.Context, request *contracttools.Diagnost
 }
 
 func (a rpcAPI) updateCancel(ctx context.Context, request *updateCancelRequest) (*emptyResponse, error) {
-	owner, ok := a.services.Update.(UpdateCanceller)
-	if !ok {
+	if a.services.Update == nil {
 		return nil, unavailable("protected update cancellation is unavailable")
 	}
 	if !request.Confirm {
 		return nil, badRequest(errors.New("update cancellation requires confirmation"))
 	}
-	if err := owner.Cancel(ctx, request.ID); err != nil {
+	if err := a.services.Update.Cancel(ctx, request.ID); err != nil {
 		return nil, badRequest(err)
 	}
 	return &emptyResponse{}, nil

@@ -212,17 +212,18 @@ func TestRawDiagnosticsRequireSecretReadIndependently(t *testing.T) {
 	}
 }
 
-func TestSensitiveOperationsProtectRPCAndFriendlyAliases(t *testing.T) {
+func TestSensitiveOperationsNeedSecretAuthority(t *testing.T) {
 	s := testStore(t)
 	admin := testUser(t, s, "admin", Admin)
 	for _, test := range []struct {
 		pattern    string
 		permission Permission
 	}{
-		{"POST /api/v2/rpc/backup.recovery.import.activate", BackupManage}, {"POST /api/v2/backup/recovery/imports/{id}/activate", BackupManage},
-		{"POST /api/v2/rpc/tools.logs", Diagnostics}, {"GET /api/v2/tools/logs", Diagnostics}, {"GET /api/v2/tools/logs/v2", Diagnostics},
-		{"POST /api/v2/rpc/gateway.ca.import", GatewayWrite}, {"POST /api/v2/gateway/ca/import", GatewayWrite},
-		{"POST /api/v2/rpc/gateway.ca.generate", GatewayWrite}, {"POST /api/v2/gateway/ca/generate", GatewayWrite},
+		{"POST /api/v2/rpc/backup.recovery.import.activate", BackupManage},
+		{"GET /api/v2/tools/logs", Diagnostics},
+		{"GET /api/v2/tools/logs/v2", Diagnostics},
+		{"POST /api/v2/rpc/gateway.ca.import", GatewayWrite},
+		{"POST /api/v2/rpc/gateway.ca.generate", GatewayWrite},
 	} {
 		t.Run(test.pattern, func(t *testing.T) {
 			issued, err := s.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{test.permission}, 0)
@@ -239,7 +240,7 @@ func TestSensitiveOperationsProtectRPCAndFriendlyAliases(t *testing.T) {
 			w := httptest.NewRecorder()
 			(&Server{Store: s, Permissions: map[string]Permission{test.pattern: test.permission}}).Wrap(mux).ServeHTTP(w, r)
 			if w.Code != 403 || called {
-				t.Fatal("alias bypassed secret isolation", w.Code)
+				t.Fatal("secret isolation was bypassed", w.Code)
 			}
 		})
 	}
@@ -255,7 +256,7 @@ func TestSecretSideEffectsRequireDurableAuthorizationAudit(t *testing.T) {
 	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_side_effect_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
-	for _, pattern := range []string{"POST /api/v2/gateway/ca/generate", "POST /api/v2/rpc/gateway.ca.import", "POST /api/v2/rpc/backup.recovery.import.activate", "POST /api/v2/backup/recovery/imports/{id}/activate"} {
+	for _, pattern := range []string{"POST /api/v2/rpc/gateway.ca.generate", "POST /api/v2/rpc/gateway.ca.import", "POST /api/v2/rpc/backup.recovery.import.activate"} {
 		t.Run(pattern, func(t *testing.T) {
 			mux := http.NewServeMux()
 			called := false

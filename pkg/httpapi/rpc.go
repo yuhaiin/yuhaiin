@@ -2,84 +2,45 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
-	"fmt"
+	"net/http"
+	"slices"
+
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
-	"net/http"
 )
-
-// rpcHandler is the only handler shape used by new v2 endpoints. HTTP
-// decoding, encoding and status handling stay at this boundary.
-type rpcHandler[Request, Response any] func(context.Context, *Request) (*Response, error)
-
-func addRPCRoute[Request, Response any](handlers *handlerSet, endpoint endpointID, handler rpcHandler[Request, Response]) {
-	handlers.addOperation(endpoint, func(ctx context.Context, body []byte) (any, error) {
-		if limit := rpcBodyLimits[endpoint]; limit > 0 && int64(len(body)) > limit {
-			return nil, badRequest(errors.New("request is too large"))
-		}
-		var request Request
-		if len(body) == 0 {
-			body = []byte("{}")
-		}
-		if err := json.Unmarshal(body, &request); err != nil {
-			return nil, badRequest(fmt.Errorf("decode request json failed: %w", err))
-		}
-		response, err := handler(ctx, &request)
-		if err != nil {
-			return nil, err
-		}
-		return redactResponse(ctx, response)
-	})
-	handlers.add(endpoint, func(w http.ResponseWriter, r *http.Request) error {
-		if limit := rpcBodyLimits[endpoint]; limit > 0 {
-			r.Body = http.MaxBytesReader(w, r.Body, limit)
-		}
-		var request Request
-		if err := readJSONBody(r, &request); err != nil {
-			return writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		}
-		response, err := handler(r.Context(), &request)
-		if err != nil {
-			return writeRPCError(w, err)
-		}
-		if capabilities, managed := secret.FromContext(r.Context()); managed && !capabilities.Reveal {
-			response, err = secret.Redact(response)
-			if err != nil {
-				return writeError(w, http.StatusInternalServerError, "internal_error", "response redaction failed")
-			}
-		}
-		return writeJSON(w, http.StatusOK, response)
-	})
-}
 
 type rpcError struct {
 	status  int
 	code    string
 	message string
+	cause   error
 }
 
 func (e *rpcError) Error() string { return e.message }
+func (e *rpcError) Unwrap() error { return e.cause }
 
+// domainErrors are the errors that keep their own meaning wherever they occur.
+var domainErrors = []struct {
+	status  int
+	code    string
+	matches []error
+}{
+	{http.StatusServiceUnavailable, "audit_unavailable", []error{secret.ErrAudit}},
+	{http.StatusForbidden, "permission_denied", []error{secret.ErrManage, secret.ErrSecurity, secret.ErrExecute, secret.ErrAuthorization, secret.ErrRetrieval}},
+	{http.StatusConflict, "secret_reference_conflict", []error{secret.ErrPreserved}},
+	{http.StatusConflict, "backup_busy", []error{contractbackup.ErrBusy}},
+	{http.StatusConflict, "conflict", []error{store.ErrConflict}},
+}
+
+// badRequest reports err as the caller's mistake, unless it is a domain error or
+// already has a status.
 func badRequest(err error) error {
-	if errors.Is(err, secret.ErrAudit) {
-		return &rpcError{status: http.StatusServiceUnavailable, code: "audit_unavailable", message: err.Error()}
+	if status, code, message := ErrorStatus(err); code != "internal_error" {
+		return &rpcError{status: status, code: code, message: message, cause: err}
 	}
-	if errors.Is(err, secret.ErrManage) || errors.Is(err, secret.ErrSecurity) || errors.Is(err, secret.ErrExecute) || errors.Is(err, secret.ErrAuthorization) || errors.Is(err, secret.ErrRetrieval) {
-		return &rpcError{status: http.StatusForbidden, code: "permission_denied", message: err.Error()}
-	}
-	if errors.Is(err, secret.ErrPreserved) {
-		return &rpcError{status: http.StatusConflict, code: "secret_reference_conflict", message: err.Error()}
-	}
-	if errors.Is(err, contractbackup.ErrBusy) {
-		return &rpcError{status: http.StatusConflict, code: "backup_busy", message: err.Error()}
-	}
-	if errors.Is(err, store.ErrConflict) {
-		return &rpcError{status: http.StatusConflict, code: "conflict", message: err.Error()}
-	}
-	return &rpcError{status: http.StatusBadRequest, code: "bad_request", message: err.Error()}
+	return &rpcError{status: http.StatusBadRequest, code: "bad_request", message: err.Error(), cause: err}
 }
 
 func unavailable(message string) error {
@@ -101,15 +62,10 @@ func writeRPCError(w http.ResponseWriter, err error) error {
 // ErrorStatus classifies an operation error exactly as the HTTP API reports
 // it, so other transports (such as MCP) present the same result.
 func ErrorStatus(err error) (status int, code, message string) {
-	switch {
-	case errors.Is(err, secret.ErrAudit):
-		return http.StatusServiceUnavailable, "audit_unavailable", err.Error()
-	case errors.Is(err, secret.ErrManage) || errors.Is(err, secret.ErrSecurity) || errors.Is(err, secret.ErrExecute) || errors.Is(err, secret.ErrAuthorization) || errors.Is(err, secret.ErrRetrieval):
-		return http.StatusForbidden, "permission_denied", err.Error()
-	case errors.Is(err, secret.ErrPreserved):
-		return http.StatusConflict, "secret_reference_conflict", err.Error()
-	case errors.Is(err, store.ErrConflict):
-		return http.StatusConflict, "conflict", err.Error()
+	for _, known := range domainErrors {
+		if slices.ContainsFunc(known.matches, func(match error) bool { return errors.Is(err, match) }) {
+			return known.status, known.code, err.Error()
+		}
 	}
 	if inUse, ok := errors.AsType[*store.ResourceInUseError](err); ok {
 		return http.StatusConflict, "resource_in_use", inUse.Error()

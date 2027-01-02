@@ -11,28 +11,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addNodeRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointNodesGet, api.nodes)
-	addRPCRoute(handlers, endpointNodesGroups, api.nodeGroups)
-	addRPCRoute(handlers, endpointNodesPost, api.saveNode)
-	addRPCRoute(handlers, endpointNodesImportPreview, api.previewNodeImport)
-	addRPCRoute(handlers, endpointNodesImportCommit, api.commitNodeImport)
-	addRPCRoute(handlers, endpointNodesSelected, api.selectedNodes)
-	addRPCRoute(handlers, endpointNodesSelect, api.selectNodes)
-	addRPCRoute(handlers, endpointNodePeerTunnelPeers, api.peerTunnelPeers)
-	addRPCRoute(handlers, endpointNodesActive, api.activeNodes)
-	addRPCRoute(handlers, endpointNodeStatuses, api.nodeStatuses)
-	addRPCRoute(handlers, endpointNodeGet, api.node)
-	addRPCRoute(handlers, endpointNodePut, api.saveNode)
-	addRPCRoute(handlers, endpointNodeDelete, api.deleteNode)
-	addRPCRoute(handlers, endpointNodeUse, api.useNode)
-	addRPCRoute(handlers, endpointNodeLatency, api.nodeLatency)
-	addRPCRoute(handlers, endpointNodeSpeed, api.nodeSpeed)
-	addRPCRoute(handlers, endpointNodeClose, api.closeNode)
-	addRPCRoute(handlers, endpointNodeExtraInfo, api.nodeExtraInfo)
-}
-
 type nodeStatusRequest struct {
 	IDs []string `json:"ids"`
 }
@@ -40,16 +18,13 @@ type nodeStatusRequest struct {
 func (a rpcAPI) nodeStatuses(ctx context.Context, request *nodeStatusRequest) (*struct {
 	Items []contractnode.RuntimeStatus `json:"items"`
 }, error) {
-	provider, ok := a.services.Node.(interface {
-		Statuses(context.Context, []string) ([]contractnode.RuntimeStatus, error)
-	})
-	if !ok {
+	if a.services.Node == nil {
 		return nil, unavailable("outbound observability is unavailable")
 	}
 	if len(request.IDs) > 100 {
 		return nil, badRequest(errors.New("at most 100 node IDs are permitted"))
 	}
-	items, err := provider.Statuses(ctx, request.IDs)
+	items, err := a.services.Node.Statuses(ctx, request.IDs)
 	if err != nil {
 		return nil, err
 	}
@@ -64,24 +39,6 @@ func (a rpcAPI) previewNodeImport(_ context.Context, request *contractnode.Impor
 		return nil, badRequest(err)
 	}
 	return &preview, nil
-}
-
-func addResolverRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointResolversGet, api.resolvers)
-	addRPCRoute(handlers, endpointResolversPost, api.saveResolver)
-	addRPCRoute(handlers, endpointResolverGet, api.resolver)
-	addRPCRoute(handlers, endpointResolverPut, api.saveResolver)
-	addRPCRoute(handlers, endpointHostEntries, api.hostEntries)
-	addRPCRoute(handlers, endpointHostEntryGet, api.hostEntry)
-	addRPCRoute(handlers, endpointHostEntryPost, api.createHostEntry)
-	addRPCRoute(handlers, endpointHostEntryPut, api.saveHostEntry)
-	addRPCRoute(handlers, endpointHostEntryDelete, api.deleteHostEntry)
-	addRPCRoute(handlers, endpointResolverTest, api.testResolver)
-	addRPCRoute(handlers, endpointResolverQueryTypes, api.resolverQueryTypes)
-	addRPCRoute(handlers, endpointResolverDelete, api.deleteResolver)
-	addRPCRoute(handlers, endpointResolverCacheGet, api.resolverCache)
-	addRPCRoute(handlers, endpointResolverCacheDelete, api.clearResolverCache)
 }
 
 type nodeListRequest struct {
@@ -226,13 +183,10 @@ func (a rpcAPI) closeNode(ctx context.Context, request *idRequest) (*emptyRespon
 }
 
 func (a rpcAPI) peerTunnelPeers(ctx context.Context, request *listRequest) (*contractnode.PeerTunnelPeers, error) {
-	provider, ok := a.services.Node.(interface {
-		PeerTunnelPeers(context.Context, int) (contractnode.PeerTunnelPeers, error)
-	})
-	if !ok {
+	if a.services.Node == nil {
 		return nil, unavailable("peer tunnel discovery is unavailable")
 	}
-	peers, err := provider.PeerTunnelPeers(ctx, request.Page)
+	peers, err := a.services.Node.PeerTunnelPeers(ctx, request.Page)
 	if err != nil {
 		return nil, err
 	}
@@ -351,13 +305,10 @@ type nodeSpeedRequest struct {
 }
 
 func (a rpcAPI) nodeSpeed(ctx context.Context, request *nodeSpeedRequest) (*contractnode.ThroughputMeasurement, error) {
-	provider, ok := a.services.Node.(interface {
-		Speed(context.Context, string, contractnode.SpeedTestRequest) (contractnode.ThroughputMeasurement, error)
-	})
-	if !ok {
+	if a.services.Node == nil {
 		return nil, unavailable("node speed measurement is unavailable")
 	}
-	result, err := provider.Speed(ctx, request.ID, request.SpeedTestRequest)
+	result, err := a.services.Node.Speed(ctx, request.ID, request.SpeedTestRequest)
 	if err != nil {
 		return nil, badRequest(err)
 	}

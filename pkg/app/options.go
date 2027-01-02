@@ -154,6 +154,9 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		app.Frontend = frontend.New(app.ConfigPath, yf.Content)
 	}
 	var inboundStore httpapi.InboundStore
+	var inboundRuntime httpapi.InboundRuntimeController
+	var lanLink httpapi.LANLinkController
+	var trafficControl httpapi.TrafficControlController
 	var registryCatalogs httpapi.RegistryCatalogController
 	var selectors httpapi.SelectorController
 	subscribeController := app.Subscribe
@@ -175,9 +178,8 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 			}
 			log.Error("sync v2 inbound runtime failed", "err", err)
 		}
-		inboundStore = inboundRuntimeStore
+		inboundStore, inboundRuntime, lanLink, trafficControl = inboundRuntimeStore, inboundRuntimeStore, inboundRuntimeStore, inboundRuntimeStore
 		registryCatalogs = routepkg.NewRegistryCatalogService(stores.routeRegistries)
-		selectors = stores.selectors
 		if app.NodeRuntime != nil {
 			selectors = node.NewSelectorService(app.NodeRuntime)
 			subscribeController = node.NewSubscribe(app.NodeRuntime, stores.subscriptions)
@@ -190,6 +192,9 @@ func registerV2HTTP(ctx context.Context, app *AppInstance) error {
 		Gateway:           app.Gateway,
 		Settings:          app.Setting,
 		Inbounds:          inboundStore,
+		InboundRuntime:    inboundRuntime,
+		LANLink:           lanLink,
+		TrafficControl:    trafficControl,
 		Nodes:             app.stores.nodes,
 		Node:              app.Node,
 		Subscriptions:     app.stores.subscriptions,

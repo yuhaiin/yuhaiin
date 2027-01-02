@@ -28,33 +28,20 @@ type SettingsController interface {
 type BackupController interface {
 	Get(context.Context) (contractbackup.Option, error)
 	Save(context.Context, contractbackup.Option) (contractbackup.Option, error)
-}
 
-type RecoveryBackupController interface {
 	RecoveryBackups(context.Context) (contractrecovery.BackupStatus, error)
 	CreateRecoveryBackup(context.Context, contractrecovery.BackupRequest) (contractrecovery.Backup, error)
 	OpenRecoveryBackup(context.Context, string) (io.ReadSeekCloser, contractrecovery.Backup, error)
 	DeleteRecoveryBackup(context.Context, string) error
 	RetryRecoveryBackup(context.Context, string) error
 	VerifyRecoveryBackup(context.Context, contractrecovery.VerifyRequest) (contractrecovery.Manifest, error)
-}
+	RetrieveRecoveryBackup(context.Context, contractrecovery.RetrieveRequest) (contractrecovery.Backup, error)
 
-type RecoveryImportController interface {
 	RecoveryImports(context.Context) ([]contractrecovery.Import, error)
 	UploadRecoveryImport(context.Context, io.ReadCloser, int64) (contractrecovery.Import, error)
 	PreviewRecoveryImport(context.Context, contractrecovery.ImportPreviewRequest) (contractrecovery.Import, error)
 	DiscardRecoveryImport(context.Context, string) error
-}
-
-type RecoveryBackupRetriever interface {
-	RetrieveRecoveryBackup(context.Context, contractrecovery.RetrieveRequest) (contractrecovery.Backup, error)
-}
-
-type RecoveryImportActivator interface {
 	ActivateRecoveryImport(context.Context, contractrecovery.ImportActivateRequest) (contractrecovery.Import, error)
-}
-
-type RecoveryRestoreReporter interface {
 	RecoveryRestoreStatus(context.Context) (contractrecovery.RestoreStatus, error)
 }
 type DiagnosticsController interface {
@@ -65,6 +52,7 @@ type ToolsController interface {
 	Interfaces(context.Context) (contracttools.Interfaces, error)
 	Licenses(context.Context) (contracttools.Licenses, error)
 	TailLogs(context.Context, func(contracttools.LogBatch) error) error
+	RecentLogs(context.Context, contracttools.LogQuery) (contracttools.RecentLogs, error)
 }
 type UpdateController interface {
 	Check(context.Context, string) (contractupdate.CheckResult, error)
@@ -72,6 +60,7 @@ type UpdateController interface {
 	Status(context.Context) contractupdate.Status
 	History(context.Context) (contractupdate.HistoryResult, error)
 	Rollback(context.Context, contractupdate.RollbackRequest) error
+	Cancel(context.Context, string) error
 }
 type FrontendController interface {
 	Status(context.Context) (frontend.Status, error)
@@ -79,10 +68,6 @@ type FrontendController interface {
 	Apply(context.Context, frontend.ApplyRequest) (frontend.Status, error)
 	Rollback(context.Context) (frontend.Status, error)
 	Reset(context.Context) (frontend.Status, error)
-}
-
-type UpdateCanceller interface {
-	Cancel(context.Context, string) error
 }
 
 type ConnectionMonitor interface {
@@ -105,6 +90,8 @@ type ResolverConfigController interface {
 	SaveFakeDNS(context.Context, contractresolver.FakeDNS) (contractresolver.FakeDNS, error)
 	Server(context.Context) (contractresolver.Server, error)
 	SaveServer(context.Context, contractresolver.Server) (contractresolver.Server, error)
+	contractresolver.HostEntries
+	contractresolver.ResponseRulesController
 }
 type ResolverController interface {
 	Test(context.Context, contractresolver.TestRequest) (contractresolver.TestResponse, error)
@@ -125,6 +112,12 @@ type NodeController interface {
 	Use(context.Context, string) error
 	CloseNode(context.Context, string) error
 	Latency(context.Context, string, contractnode.LatencyRequest) (contractnode.LatencyResponse, error)
+	Speed(context.Context, string, contractnode.SpeedTestRequest) (contractnode.ThroughputMeasurement, error)
+	Statuses(context.Context, []string) ([]contractnode.RuntimeStatus, error)
+	PeerTunnelPeers(context.Context, int) (contractnode.PeerTunnelPeers, error)
+	Monitoring(context.Context) (contractnode.MonitoringStatus, error)
+	SaveMonitoring(context.Context, contractnode.MonitoringConfig) (contractnode.MonitoringStatus, error)
+	SetMonitoringNetworkState(context.Context, contractnode.MonitoringNetworkState) (contractnode.MonitoringStatus, error)
 }
 type SubscriptionController interface {
 	Update(context.Context, []string) error
@@ -159,12 +152,17 @@ type SelectorController interface {
 	Save(context.Context, contractnode.Selector) (contractnode.Selector, error)
 	Delete(context.Context, string) error
 	References(context.Context, string) ([]contractroute.Reference, error)
+	Status(context.Context, string) (contractnode.SelectorRuntimeStatus, error)
 }
 type Services struct {
-	Certificates     CertificateController
-	Gateway          GatewayController
-	Settings         SettingsController
-	Inbounds         InboundStore
+	Certificates CertificateController
+	Gateway      GatewayController
+	Settings     SettingsController
+	Inbounds     InboundStore
+	// InboundRuntime, LANLink and TrafficControl come from the listener owner.
+	InboundRuntime   InboundRuntimeController
+	LANLink          LANLinkController
+	TrafficControl   TrafficControlController
 	Nodes            *store.NodeStore
 	Node             NodeController
 	Subscriptions    *store.SubscriptionStore

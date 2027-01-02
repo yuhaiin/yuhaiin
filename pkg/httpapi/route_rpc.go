@@ -11,32 +11,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addRouteRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointRouteActivation, api.routeActivation)
-	addRPCRoute(handlers, endpointRouteApply, api.applyRoute)
-	addRPCRoute(handlers, endpointRouteConfigGet, api.routeConfig)
-	addRPCRoute(handlers, endpointRouteConfigPut, api.saveRouteConfig)
-	addRPCRoute(handlers, endpointRouteGeoIPCountries, api.geoIPCountries)
-	addRPCRoute(handlers, endpointRouteListsGet, api.routeLists)
-	addRPCRoute(handlers, endpointRouteListConfigGet, api.routeListConfig)
-	addRPCRoute(handlers, endpointRouteListConfigPut, api.saveRouteListConfig)
-	addRPCRoute(handlers, endpointRouteListRefresh, api.refreshRouteLists)
-	addRPCRoute(handlers, endpointRouteListActivation, api.routeListActivation)
-	addRPCRoute(handlers, endpointRouteListsPost, api.createRouteList)
-	addRPCRoute(handlers, endpointRouteListGet, api.routeList)
-	addRPCRoute(handlers, endpointRouteListPut, api.saveRouteList)
-	addRPCRoute(handlers, endpointRouteListDelete, api.deleteRouteList)
-	addRPCRoute(handlers, endpointRouteRulesGet, api.routeRules)
-	addRPCRoute(handlers, endpointRouteRulesPost, api.createRouteRule)
-	addRPCRoute(handlers, endpointRouteRulesPriority, api.changeRouteRulePriority)
-	addRPCRoute(handlers, endpointRouteRuleGet, api.routeRule)
-	addRPCRoute(handlers, endpointRouteRulePut, api.saveRouteRule)
-	addRPCRoute(handlers, endpointRouteRuleDelete, api.deleteRouteRule)
-	addRPCRoute(handlers, endpointRouteRulesTest, api.testRouteRule)
-	addRPCRoute(handlers, endpointRouteRulesBlockHistory, api.routeBlockHistory)
-}
-
 func (a rpcAPI) routeActivation(ctx context.Context, _ *emptyRequest) (*contractroute.ActivationStatus, error) {
 	if a.services.Lists == nil && a.services.Rules == nil {
 		return nil, unavailable("route runtime is unavailable")

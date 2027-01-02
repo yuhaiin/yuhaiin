@@ -2,11 +2,12 @@ package httpapi
 
 import (
 	"context"
-	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	managementpermission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
 type updateCancelStub struct {
@@ -16,15 +17,15 @@ type updateCancelStub struct {
 
 func (s *updateCancelStub) Cancel(context.Context, string) error { s.calls++; return nil }
 func TestUpdateCancellationRequiresPermissionConsentAndBoundedInput(t *testing.T) {
-	if endpointPermissions[endpointUpdateCancel] != managementpermission.UpdateManage {
+	if endpointsByName["update.cancel"].permission != managementpermission.UpdateManage {
 		t.Fatal("cancellation lacks update management permission")
 	}
 	for _, body := range []string{`{"id":"operation","confirm":true}`, `{"id":"operation"}`, `{"id":"` + strings.Repeat("x", 5<<10) + `","confirm":true}`} {
 		owner := new(updateCancelStub)
-		handler := newHandlerSet(Services{Update: owner})
+		services := Services{Update: owner}
 		request := httptest.NewRequest(http.MethodPost, "/api/v2/rpc/update.cancel", strings.NewReader(body))
 		response := httptest.NewRecorder()
-		if err := handler.values[endpointUpdateCancel](response, request); err != nil {
+		if err := serveEndpoint(services, "update.cancel", response, request); err != nil {
 			t.Fatal(err)
 		}
 		if body == `{"id":"operation","confirm":true}` {

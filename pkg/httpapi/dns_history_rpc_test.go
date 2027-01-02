@@ -132,9 +132,9 @@ func TestDNSHistoryOperationPermissions(t *testing.T) {
 	if _, err := ops.Invoke(as(managementpermission.DNSHistoryWrite), "dns.history.clear", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, endpoint := range []endpointID{endpointDNSHistoryList, endpointDNSHistoryGet, endpointDNSHistoryStats, endpointDNSHistorySettingsGet} {
-		if endpointPermissions[endpoint] != managementpermission.DNSHistoryRead {
-			t.Errorf("%s = %s", endpoint, endpointPermissions[endpoint])
+	for _, endpoint := range []string{"dns.history.list", "dns.history.get", "dns.history.stats", "dns.history.settings.get"} {
+		if endpointsByName[endpoint].permission != managementpermission.DNSHistoryRead {
+			t.Errorf("%s = %s", endpoint, endpointsByName[endpoint].permission)
 		}
 	}
 }

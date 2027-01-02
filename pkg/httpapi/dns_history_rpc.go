@@ -19,15 +19,6 @@ type DNSHistoryController interface {
 	SaveSettings(context.Context, contractdnshistory.Settings) (contractdnshistory.Settings, error)
 }
 
-func registerDNSHistoryRoutes(handlers *handlerSet, api rpcAPI) {
-	addRPCRoute(handlers, endpointDNSHistoryList, api.dnsHistoryList)
-	addRPCRoute(handlers, endpointDNSHistoryGet, api.dnsHistoryGet)
-	addRPCRoute(handlers, endpointDNSHistoryStats, api.dnsHistoryStats)
-	addRPCRoute(handlers, endpointDNSHistoryClear, api.dnsHistoryClear)
-	addRPCRoute(handlers, endpointDNSHistorySettingsGet, api.dnsHistorySettings)
-	addRPCRoute(handlers, endpointDNSHistorySettingsPut, api.saveDNSHistorySettings)
-}
-
 func (a rpcAPI) dnsHistory() (DNSHistoryController, error) {
 	if a.services.DNSHistory == nil {
 		return nil, unavailable("dns history is unavailable")

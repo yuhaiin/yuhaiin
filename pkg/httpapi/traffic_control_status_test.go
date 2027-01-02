@@ -13,7 +13,7 @@ import (
 )
 
 type trafficControlStatusStub struct {
-	InboundStore
+	TrafficControlController
 	queues []trafficcontrol.QueueStatus
 }
 
@@ -38,7 +38,7 @@ func TestTrafficControlStatusRPCEncodesQueueSojourn(t *testing.T) {
 						t.Errorf("handler: %v", err)
 					}
 				})
-			}, Services{Inbounds: trafficControlStatusStub{queues: []trafficcontrol.QueueStatus{
+			}, Services{TrafficControl: trafficControlStatusStub{queues: []trafficcontrol.QueueStatus{
 				{ID: "test", Counters: trafficcontrol.FairStats{MaxSojourn: int64(sojourn)}},
 			}}})
 			response := httptest.NewRecorder()
@@ -63,7 +63,7 @@ func TestTrafficControlStatusRPCEncodesQueueSojourn(t *testing.T) {
 }
 
 func TestTrafficControlStatusRPC(t *testing.T) {
-	api := rpcAPI{services: Services{Inbounds: trafficControlStatusStub{}}}
+	api := rpcAPI{services: Services{TrafficControl: trafficControlStatusStub{}}}
 	got, err := api.trafficControlStatus(context.Background(), &emptyRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestTrafficControlStatusRPC(t *testing.T) {
 	if got.Global.Sessions != 10 || got.NAT.DeniedPackets != 7 || len(got.InboundScopes) != 1 || got.InboundScopes[0].ID != "mixed" {
 		t.Fatalf("invalid traffic control diagnostics: %+v", got)
 	}
-	api.services.Inbounds = nil
+	api.services.TrafficControl = nil
 	if _, err = api.trafficControlStatus(context.Background(), &emptyRequest{}); err == nil {
 		t.Fatal("missing backend reported healthy")
 	}

@@ -21,20 +21,6 @@ type SystemNetworkController interface {
 	OutboundRouting(context.Context) contractsysnet.OutboundRouting
 }
 
-func addSystemNetworkRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointSystemNetworkConfigGet, api.systemNetworkConfig)
-	addRPCRoute(handlers, endpointSystemNetworkConfigPut, api.saveSystemNetwork)
-	addRPCRoute(handlers, endpointSystemNetworkStatus, api.systemNetworkStatus)
-	addRPCRoute(handlers, endpointSystemNetworkInterfaces, api.systemNetworkInterfaces)
-	addRPCRoute(handlers, endpointSystemNetworkPreview, api.previewSystemNetwork)
-	addRPCRoute(handlers, endpointSystemNetworkRoutes, api.systemNetworkRoutes)
-	addRPCRoute(handlers, endpointSystemNetworkOutbound, api.systemNetworkOutbound)
-	addRPCRoute(handlers, endpointSystemNetworkProtection, api.networkProtection)
-	addRPCRoute(handlers, endpointSystemNetworkProtectionPut, api.saveNetworkProtection)
-	addRPCRoute(handlers, endpointSystemNetworkProtectionRules, api.networkProtectionRules)
-}
-
 // NetworkProtectionController is the kill switch. Its status is read from
 // the operating system on every call; the settings are kept by the
 // privileged protection service, not in Yuhaiin's configuration.

@@ -43,7 +43,7 @@ func TestInboundRuntimeRPCReportsFailedStartAndRetriesPersistedConfiguration(t *
 				t.Errorf("handler: %v", err)
 			}
 		})
-	}, Services{Inbounds: configStore})
+	}, Services{Inbounds: configStore, InboundRuntime: configStore})
 	call := func(operation, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		response := httptest.NewRecorder()

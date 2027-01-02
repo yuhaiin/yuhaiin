@@ -8,20 +8,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addSubscriptionRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointSubscriptionsGet, api.subscriptions)
-	addRPCRoute(handlers, endpointSubscriptionsPut, api.saveSubscriptions)
-	addRPCRoute(handlers, endpointSubscriptionsDelete, api.deleteSubscriptions)
-	addRPCRoute(handlers, endpointSubscriptionsUpdate, api.updateSubscriptions)
-	addRPCRoute(handlers, endpointShareFeeds, api.shareFeeds)
-	addRPCRoute(handlers, endpointShareFeedCreate, api.createShareFeed)
-	addRPCRoute(handlers, endpointShareFeedPut, api.updateShareFeed)
-	addRPCRoute(handlers, endpointShareFeedDelete, api.deleteShareFeed)
-	addRPCRoute(handlers, endpointShareFeedRotate, api.rotateShareFeed)
-	addRPCRoute(handlers, endpointShareFeedPreview, api.previewShareFeed)
-}
-
 func (a rpcAPI) subscriptions(ctx context.Context, _ *emptyRequest) (*contractsubscription.LinkList, error) {
 	if a.services.Subscriptions == nil {
 		return nil, unavailable("subscription store is unavailable")

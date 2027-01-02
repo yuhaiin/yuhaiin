@@ -115,9 +115,10 @@ func newMCPConfigFixture(t *testing.T) *mcpConfigFixture {
 	nodes := &storeNodes{store: store.NewNodeStore(db.DB())}
 	rules := store.NewRouteRuleStore(db.DB())
 	routes := &routeRuntime{rules: rules}
+	inbounds := inbound.NewStore(store.NewInboundStore(db.DB()), runtime)
 	services := httpapi.Services{
 		Nodes: nodes.store, Node: nodes,
-		Inbounds:  inbound.NewStore(store.NewInboundStore(db.DB()), runtime),
+		Inbounds: inbounds, InboundRuntime: inbounds,
 		Gateway:   gateways,
 		Resolvers: store.NewResolverStore(db.DB()), Resolver: storeResolvers{store.NewResolverStore(db.DB())},
 		ResolverConfig: store.NewResolverConfigStore(db.DB()),
