@@ -94,7 +94,9 @@ func OpenRuntimeWithOptions(ctx context.Context, directory string, options Runti
 	if err != nil {
 		return nil, err
 	}
-	secret.SetReferenceKey(passwords.ReferenceKey())
+	if err := secret.SetReferenceKey(passwords.ReferenceKey()); err != nil {
+		return nil, err
+	}
 	code, err := store.StartInitialization(ctx, options.InitializationCode)
 	if err != nil {
 		return nil, err

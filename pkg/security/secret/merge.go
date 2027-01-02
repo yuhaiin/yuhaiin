@@ -196,7 +196,8 @@ func (m merger) secret(next, old reflect.Value, mode string) (reflect.Value, err
 }
 
 func (m merger) secretValue(next, old reflect.Value, mode string) (reflect.Value, error) {
-	if isMarker(next) {
+	// Each URL has its own marker. A list of one would pass for a marker itself.
+	if mode != "urls" && isMarker(next) {
 		return m.resolve(next, old)
 	}
 	switch mode {

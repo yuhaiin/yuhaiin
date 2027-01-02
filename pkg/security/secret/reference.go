@@ -1,11 +1,13 @@
 package secret
 
 import (
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json/v2"
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -28,10 +30,20 @@ func init() {
 // SetReferenceKey installs a key derived from a persistent secret, so forms
 // loaded before a restart can still be saved. Without it references are valid
 // only within this process.
-func SetReferenceKey(secret []byte) {
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte("yuhaiin secret reference key v1"))
-	referenceKey.Store((*[32]byte)(mac.Sum(nil)))
+//
+// The secret also authenticates other values, some of which anyone can request.
+// HKDF uses it as a message and never as an HMAC key, so none of those values
+// reveals a part of the derived key.
+func SetReferenceKey(secret []byte) error {
+	if len(secret) < 16 {
+		return errors.New("secret reference key is too short")
+	}
+	key, err := hkdf.Key(sha256.New, secret, nil, "yuhaiin secret references v1", 32)
+	if err != nil {
+		return err
+	}
+	referenceKey.Store((*[32]byte)(key))
+	return nil
 }
 
 func sign(domain string, data []byte) []byte {
