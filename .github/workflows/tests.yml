@@ -63,7 +63,7 @@ jobs:
               ./pkg/net/proxy/softether/... ./pkg/net/proxy/openvpn/...
               ./pkg/net/proxy/l2tp/... ./pkg/net/proxy/tailscale/...
               ./pkg/net/proxy/direct ./pkg/net/proxy/hysteria2/... ./pkg/net/peerrendezvous
-              ./pkg/net/trafficcontrol/... ./pkg/net/admission ./pkg/net/fq ./pkg/net/congestion/... ./pkg/net/relay/... ./pkg/net/nat/...
+              ./pkg/net/trafficcontrol/... ./pkg/net/ethernet ./pkg/net/mschap ./pkg/net/admission ./pkg/net/fq ./pkg/net/congestion/... ./pkg/net/relay/... ./pkg/net/nat/...
               ./pkg/net/proxy/tun/... ./pkg/net/dns/resolver ./pkg/net/dns/server
           - group: gateway
             packages: >-
@@ -71,9 +71,9 @@ jobs:
               ./pkg/management/tls ./pkg/net/proxy/http ./pkg/net/proxy/tls
               ./pkg/net/proxy/sshserver ./pkg/inbound/... ./pkg/httpapi/...
               ./pkg/net/localwrap ./pkg/net/processnet
-              ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route
+              ./pkg/store/... ./pkg/db/sqlite ./pkg/db/sqldb ./pkg/route ./pkg/accesscontrol
               ./pkg/contract/connection ./pkg/contract/inbound
-              ./pkg/contract/node ./pkg/contract/certificate ./pkg/register
+              ./pkg/contract/node ./pkg/contract/certificate ./pkg/contract/variant ./pkg/register
               ./pkg/resolver ./pkg/statistics
           - group: application
             packages: >-

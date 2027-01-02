@@ -11,6 +11,8 @@ import (
 	"time"
 	"unsafe"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -20,6 +22,7 @@ import (
 )
 
 func init() {
+	register.RegisterTransport(contractinbound.TransportHTTPMock, NewServer)
 	register.RegisterProtocol("http_mock", NewClient)
 }
 
@@ -53,7 +56,7 @@ type server struct {
 	netapi.Listener
 }
 
-type ServerConfig struct{}
+type ServerConfig = contractinbound.HTTPMockTransport
 
 func NewServer(_ ServerConfig, lis netapi.Listener) (netapi.Listener, error) {
 	return &server{Listener: lis}, nil

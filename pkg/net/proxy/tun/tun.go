@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -17,6 +20,14 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 )
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolTun, func(c contractinbound.TunProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		config := device.NewTunConfig(c)
+		config.FakeIPRanges = s.FakeIPRanges
+		return NewTun(config, lis, s.Handler)
+	})
+}
 
 func NewTun(o device.TunConfig, l netapi.Listener, handler netapi.Handler) (s netapi.Accepter, err error) {
 	if o.Stack != "" && o.Stack != "lightweight" {

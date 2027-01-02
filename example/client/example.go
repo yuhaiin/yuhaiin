@@ -24,11 +24,11 @@ func main() {
 		Name:   "example",
 		Origin: "example",
 		Chain: []contractnode.Protocol{
-			protocol(contractnode.Simple{
+			contractnode.NewTypedProtocol(contractnode.Simple{
 				Host: "127.0.0.1",
 				Port: 1080,
 			}),
-			protocol(contractnode.Socks5{}),
+			contractnode.NewTypedProtocol(contractnode.Socks5{}),
 		},
 	})
 	if err != nil {
@@ -54,12 +54,4 @@ func main() {
 	_, _ = buf.ReadFrom(resp.Body)
 	defer resp.Body.Close()
 	log.Println(buf.String())
-}
-
-func protocol[T contractnode.ProtocolPayload](value T) contractnode.Protocol {
-	protocol, err := contractnode.NewTypedProtocol(value)
-	if err != nil {
-		panic(err)
-	}
-	return protocol
 }

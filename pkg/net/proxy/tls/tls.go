@@ -10,6 +10,8 @@ import (
 	"strings"
 	"uuid"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
@@ -213,39 +215,25 @@ func TlsAutoConfig(ca *cert.Ca, nextProto []string, servername []string, leafAlg
 	return config
 }
 
-type TlsAutoServerConfig struct {
-	LeafAlgorithm x509.PublicKeyAlgorithm `json:"-"`
-	CACert        []byte                  `json:"ca_cert,omitzero"`
-	CAKey         []byte                  `json:"ca_key,omitzero"`
-	NextProtos    []string                `json:"next_protos,omitzero"`
-	ServerNames   []string                `json:"servernames,omitzero"`
-	ECH           TlsAutoECH              `json:"ech,omitzero"`
-}
-
-type TlsAutoECH struct {
-	Enable     bool   `json:"enable,omitzero"`
-	Config     []byte `json:"config,omitzero"`
-	PrivateKey []byte `json:"private_key,omitzero"`
-}
-
-// NewTLSAutoConfig builds the shared automatic certificate configuration for TCP and QUIC.
-func NewTLSAutoConfig(c TlsAutoServerConfig) (*tls.Config, error) {
-	if len(c.CACert) == 0 && len(c.CAKey) == 0 {
+// NewTLSAutoConfig issues certificates from the CA of c, also for QUIC. An
+// unknown leaf algorithm selects the one of the CA.
+func NewTLSAutoConfig(c contractinbound.TLSAutoTransport, leaf x509.PublicKeyAlgorithm) (*tls.Config, error) {
+	if len(c.CACertBase64) == 0 && len(c.CAKeyBase64) == 0 {
 		return nil, fmt.Errorf("tls_auto has no CA; save the inbound to generate one")
 	}
-	ca, err := cert.ParseCa(c.CACert, c.CAKey)
+	ca, err := cert.ParseCa(c.CACertBase64, c.CAKeyBase64)
 	if err != nil {
 		return nil, err
 	}
 
-	config := TlsAutoConfig(ca, c.NextProtos, c.ServerNames, c.LeafAlgorithm)
+	config := TlsAutoConfig(ca, c.NextProtos, c.ServerNames, leaf)
 	LogPQFallback(config)
 
-	if c.ECH.Enable {
+	if c.ECH != nil && c.ECH.Enabled {
 		config.EncryptedClientHelloKeys = []tls.EncryptedClientHelloKey{
 			{
-				Config:     ECHConfig(c.ECH.Config),
-				PrivateKey: c.ECH.PrivateKey,
+				Config:     ECHConfig(c.ECH.ConfigBase64),
+				PrivateKey: c.ECH.PrivateKeyBase64,
 			},
 		}
 	}
@@ -253,8 +241,8 @@ func NewTLSAutoConfig(c TlsAutoServerConfig) (*tls.Config, error) {
 	return config, nil
 }
 
-func NewTlsAutoServer(c TlsAutoServerConfig, ii netapi.Listener) (netapi.Listener, error) {
-	config, err := NewTLSAutoConfig(c)
+func NewTlsAutoServer(c contractinbound.TLSAutoTransport, ii netapi.Listener) (netapi.Listener, error) {
+	config, err := NewTLSAutoConfig(c, x509.UnknownPublicKeyAlgorithm)
 	if err != nil {
 		return nil, err
 	}

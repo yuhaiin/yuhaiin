@@ -34,10 +34,7 @@ func main() {
 	}
 	defer instance.Close()
 
-	direct, err := contractnode.NewTypedProtocol(contractnode.Direct{})
-	if err != nil {
-		panic(err)
-	}
+	direct := contractnode.NewTypedProtocol(contractnode.Direct{})
 
 	pp, err := instance.Node.Save(context.TODO(), contractnode.Node{
 		ID:      "example-direct",

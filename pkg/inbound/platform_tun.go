@@ -46,7 +46,7 @@ func listenPlatformTun(config contract.Inbound, handler netapi.Handler, ranges [
 }
 
 func platformSpec(c contract.TunProtocol, routes []string, managed bool) platformvpn.Spec {
-	spec := platformvpn.Spec{Stack: tunConfig(c), Routes: slices.Clone(routes), AutoFakeIPRoute: c.AutoFakeIPRoute}
+	spec := platformvpn.Spec{Stack: device.NewTunConfig(c), Routes: slices.Clone(routes), AutoFakeIPRoute: c.AutoFakeIPRoute}
 	if managed {
 		spec.RouteMode = platformvpn.RouteModeSystemNetwork
 	}

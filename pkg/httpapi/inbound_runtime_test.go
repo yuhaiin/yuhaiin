@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/all"
+
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"

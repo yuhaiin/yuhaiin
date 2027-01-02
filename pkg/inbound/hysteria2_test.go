@@ -2,6 +2,7 @@ package inbound
 
 import (
 	"bytes"
+	"net/netip"
 	"path/filepath"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestHysteria2TLSAutoPersistsCA(t *testing.T) {
 	}
 	// Build the QUIC TLS configuration through the actual inbound constructor.
 	// Disabled runtime fixtures use a channel handler only to exercise the listener.
-	listener, err := listenHysteria2(saved, nil)
+	listener, err := listen(saved, nil, [2]netip.Prefix{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,13 +53,13 @@ func TestHysteria2RejectsUnsupportedTransports(t *testing.T) {
 	config := contract.Inbound{ID: "hy2", Network: contract.NewTypedNetwork(contract.TCPUDPNetwork{Host: "127.0.0.1:0", UDP: contract.UDPUdpOnly}), Protocol: contract.NewTypedProtocol(contract.Hysteria2Protocol{Auth: "secret"})}
 	for _, transport := range []contract.Transport{contract.NewTypedTransport(contract.MuxTransport{}), contract.NewTypedTransport(contract.HTTP2Transport{}), contract.NewTypedTransport(contract.WebSocketTransport{})} {
 		config.Transports = []contract.Transport{transport}
-		if server, err := listenHysteria2(config, nil); err == nil {
+		if server, err := listen(config, nil, [2]netip.Prefix{}); err == nil {
 			_ = server.Close()
 			t.Fatalf("accepted %s", transport.Type)
 		}
 	}
 	config.Transports = nil
-	if _, err := listenHysteria2(config, nil); err == nil {
+	if _, err := listen(config, nil, [2]netip.Prefix{}); err == nil {
 		t.Fatal("accepted missing TLS")
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/all"
+
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"

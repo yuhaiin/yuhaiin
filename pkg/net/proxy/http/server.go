@@ -11,6 +11,9 @@ import (
 	"net/http/httputil"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
@@ -32,6 +35,12 @@ type ServerConfig struct {
 	Authenticate proxyauth.Verifier `json:"-"`
 	Username     string             `json:"username,omitzero"`
 	Password     string             `json:"password,omitzero"`
+}
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolHTTP, func(c contractinbound.HTTPProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		return NewServer(ServerConfig{Authenticate: s.Verify("http"), Username: c.Username, Password: c.Password}, lis, s.Handler)
+	})
 }
 
 func newServer(o ServerConfig, lis net.Listener, handler netapi.Handler) *Server {

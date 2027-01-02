@@ -29,11 +29,10 @@ func TestSet(t *testing.T) {
 
 	runtime := newTestRuntime(t)
 	p1 := testNode(t, "a", "feefe")
-	fixed, err := contractnode.NewTypedProtocol(contractnode.Fixed{
+	fixed := contractnode.NewTypedProtocol(contractnode.Fixed{
 		Host: host,
 		Port: int32(portInt),
 	})
-	assert.NoError(t, err)
 	p2 := contractnode.Node{
 		ID:      "b",
 		Name:    "fafaf",

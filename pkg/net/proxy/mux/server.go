@@ -6,6 +6,9 @@ import (
 	"io"
 	"net"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/libp2p/go-yamux/v5"
@@ -18,7 +21,11 @@ type MuxServer struct {
 	connChan chan net.Conn
 }
 
-type ServerConfig struct{}
+type ServerConfig = contractinbound.MuxTransport
+
+func init() {
+	register.RegisterTransport(contractinbound.TransportMux, NewServer)
+}
 
 func NewServer(_ ServerConfig, ii netapi.Listener) (netapi.Listener, error) {
 	return netapi.NewListener(newServer(ii), ii), nil

@@ -6,12 +6,21 @@ import (
 	"sync"
 	"sync/atomic"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
 type Server struct {
 	netapi.Listener
 	crypto *encryptedHandshaker
+}
+
+func init() {
+	register.RegisterTransport(contractinbound.TransportAEAD, func(c contractinbound.AEADTransport, lis netapi.Listener) (netapi.Listener, error) {
+		return NewServer(Config(c), lis)
+	})
 }
 
 func NewServer(cfg Config, ii netapi.Listener) (netapi.Listener, error) {

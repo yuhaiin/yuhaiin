@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -43,18 +42,11 @@ func linkNode(group, name, host string, port int32, chain ...contractnode.Protoc
 	if host == "" || port < 1 || port > 65535 {
 		return contractnode.Node{}, errors.New("invalid share link endpoint")
 	}
-	endpoint, err := contractnode.NewTypedProtocol(contractnode.Simple{Host: host, Port: port})
-	if err != nil {
-		return contractnode.Node{}, err
-	}
+	endpoint := contractnode.NewTypedProtocol(contractnode.Simple{Host: host, Port: port})
 	return contractnode.Node{
 		Name: name, Group: group, Origin: "remote", Enabled: true,
 		Chain: append([]contractnode.Protocol{endpoint}, chain...),
 	}, nil
-}
-
-func linkProtocol[T contractnode.ProtocolPayload](value T) (contractnode.Protocol, error) {
-	return contractnode.NewTypedProtocol(value)
 }
 
 func parseLinkPort(text string) (int32, error) {
@@ -103,10 +95,7 @@ func parseSSLink(u *url.URL, group string) (contractnode.Node, error) {
 	if !ok || method == "" {
 		return contractnode.Node{}, errors.New("invalid shadowsocks credentials")
 	}
-	ss, err := linkProtocol(contractnode.Shadowsocks{Method: method, Password: password})
-	if err != nil {
-		return contractnode.Node{}, err
-	}
+	ss := contractnode.NewTypedProtocol(contractnode.Shadowsocks{Method: method, Password: password})
 	chain := []contractnode.Protocol{}
 	// Shadowsocks plugins precede the encryption layer in the outbound chain.
 	opts := map[string]string{}
@@ -123,23 +112,14 @@ func parseSSLink(u *url.URL, group string) (contractnode.Node, error) {
 		if err != nil {
 			return contractnode.Node{}, errors.New("invalid obfs host")
 		}
-		obfs, err := linkProtocol(contractnode.ObfsHTTP{Host: host, Port: proxyPort})
-		if err != nil {
-			return contractnode.Node{}, err
-		}
+		obfs := contractnode.NewTypedProtocol(contractnode.ObfsHTTP{Host: host, Port: proxyPort})
 		chain = append(chain, obfs)
 	case opts["v2ray"] == "true" && opts["mode"] == "websocket":
 		if opts["tls"] == "true" {
-			tls, err := linkProtocol(contractnode.TLS{ServerNames: []string{opts["host"]}})
-			if err != nil {
-				return contractnode.Node{}, err
-			}
+			tls := contractnode.NewTypedProtocol(contractnode.TLS{ServerNames: []string{opts["host"]}})
 			chain = append(chain, tls)
 		}
-		ws, err := linkProtocol(contractnode.Websocket{Host: opts["host"], Path: opts["path"]})
-		if err != nil {
-			return contractnode.Node{}, err
-		}
+		ws := contractnode.NewTypedProtocol(contractnode.Websocket{Host: opts["host"], Path: opts["path"]})
 		chain = append(chain, ws)
 	}
 	chain = append(chain, ss)
@@ -155,14 +135,8 @@ func parseTrojanLink(u *url.URL, group string) (contractnode.Node, error) {
 		return contractnode.Node{}, errors.New("missing trojan password")
 	}
 	sni := u.Query().Get("sni")
-	tls, err := linkProtocol(contractnode.TLS{ServerNames: nonEmptyStrings(sni)})
-	if err != nil {
-		return contractnode.Node{}, err
-	}
-	trojan, err := linkProtocol(contractnode.Trojan{Password: u.User.Username(), Peer: u.Query().Get("peer")})
-	if err != nil {
-		return contractnode.Node{}, err
-	}
+	tls := contractnode.NewTypedProtocol(contractnode.TLS{ServerNames: nonEmptyStrings(sni)})
+	trojan := contractnode.NewTypedProtocol(contractnode.Trojan{Password: u.User.Username(), Peer: u.Query().Get("peer")})
 	return linkNode(group, "[trojan]"+u.Fragment, u.Hostname(), port, tls, trojan)
 }
 
@@ -209,14 +183,11 @@ func parseSSRLink(raw, group string) (contractnode.Node, error) {
 		}
 		return string(decoded)
 	}
-	protocol, err := linkProtocol(contractnode.Shadowsocksr{
+	protocol := contractnode.NewTypedProtocol(contractnode.Shadowsocksr{
 		Server: host, Port: segments[base], Protocol: segments[base+1],
 		Method: segments[base+2], Obfs: segments[base+3],
 		Password: string(password), ObfsParam: decodeParam("obfsparam"), ProtoParam: decodeParam("protoparam"),
 	})
-	if err != nil {
-		return contractnode.Node{}, err
-	}
 	return linkNode(group, "[ssr]"+decodeParam("remarks"), host, port, protocol)
 }
 
@@ -263,27 +234,18 @@ func parseVMessLink(raw, group string) (contractnode.Node, error) {
 		if sni == "" {
 			sni = params.Host
 		}
-		tls, err := linkProtocol(contractnode.TLS{ServerNames: nonEmptyStrings(sni), InsecureSkipVerify: !params.VerifyCert})
-		if err != nil {
-			return contractnode.Node{}, err
-		}
+		tls := contractnode.NewTypedProtocol(contractnode.TLS{ServerNames: nonEmptyStrings(sni), InsecureSkipVerify: !params.VerifyCert})
 		chain = append(chain, tls)
 	}
 	switch params.Network {
 	case "", "tcp":
 	case "ws":
-		ws, err := linkProtocol(contractnode.Websocket{Host: params.Host, Path: params.Path})
-		if err != nil {
-			return contractnode.Node{}, err
-		}
+		ws := contractnode.NewTypedProtocol(contractnode.Websocket{Host: params.Host, Path: params.Path})
 		chain = append(chain, ws)
 	default:
 		return contractnode.Node{}, errors.New("unsupported vmess transport")
 	}
-	vmess, err := linkProtocol(contractnode.Vmess{UUID: params.UUID, AlterID: string(params.AlterID), Security: params.Security})
-	if err != nil {
-		return contractnode.Node{}, err
-	}
+	vmess := contractnode.NewTypedProtocol(contractnode.Vmess{UUID: params.UUID, AlterID: string(params.AlterID), Security: params.Security})
 	chain = append(chain, vmess)
 	name := params.Name
 	if name == "" {
@@ -386,67 +348,21 @@ func decodeSharedPoint(raw json.RawMessage) (contractnode.Node, error) {
 	return point, nil
 }
 
-func decodeSharedPayload[T contractnode.ProtocolPayload](data json.RawMessage) (contractnode.Protocol, error) {
-	var value T
-	if err := json.Unmarshal(data, &value); err != nil {
-		return contractnode.Protocol{}, errors.New("invalid shared protocol payload")
-	}
-	return contractnode.NewTypedProtocol(value)
-}
-
 func decodeSharedProtocol(name string, data json.RawMessage) (contractnode.Protocol, error) {
+	typ := name
 	switch name {
-	case "simple":
-		return decodeSharedPayload[contractnode.Simple](data)
-	case "tls":
-		// The whole protocol is needed to read a disabled layer of an earlier version.
-		var protocol contractnode.Protocol
-		if err := json.Unmarshal(slices.Concat([]byte(`{"type":"tls","tls":`), data, []byte(`}`)), &protocol); err != nil {
-			return contractnode.Protocol{}, errors.New("invalid shared protocol payload")
-		}
-		return protocol, nil
-	case "shadowsocks":
-		return decodeSharedPayload[contractnode.Shadowsocks](data)
-	case "shadowsocksr":
-		return decodeSharedPayload[contractnode.Shadowsocksr](data)
-	case "vmess":
-		return decodeSharedPayload[contractnode.Vmess](data)
-	case "websocket":
-		return decodeSharedPayload[contractnode.Websocket](data)
-	case "quic":
-		return decodeSharedPayload[contractnode.Quic](data)
 	case "obfsHttp":
-		return decodeSharedPayload[contractnode.ObfsHTTP](data)
-	case "trojan":
-		return decodeSharedPayload[contractnode.Trojan](data)
-	case "none":
-		return decodeSharedPayload[contractnode.None](data)
-	case "socks5":
-		return decodeSharedPayload[contractnode.Socks5](data)
-	case "http":
-		return decodeSharedPayload[contractnode.HTTP](data)
-	case "direct":
-		return decodeSharedPayload[contractnode.Direct](data)
-	case "reject":
-		return decodeSharedPayload[contractnode.Reject](data)
-	case "yuubinsya":
-		return decodeSharedPayload[contractnode.Yuubinsya](data)
-	case "vless":
-		return decodeSharedPayload[contractnode.Vless](data)
-	case "wireguard":
-		return decodeSharedPayload[contractnode.Wireguard](data)
-	case "drop":
-		return decodeSharedPayload[contractnode.Drop](data)
-	case "reality":
-		return decodeSharedPayload[contractnode.Reality](data)
-	case "fixed", "fixedv2":
-		if name == "fixed" {
-			return decodeSharedPayload[contractnode.Fixed](data)
-		}
-		return decodeSharedPayload[contractnode.FixedV2](data)
+		typ = "obfs_http"
 	case "pointAsEndpoint":
-		return decodeSharedPayload[contractnode.PointAsEndpoint](data)
+		typ = "point_as_endpoint"
+	case "simple", "tls", "shadowsocks", "shadowsocksr", "vmess", "websocket", "quic", "trojan", "none", "socks5", "http",
+		"direct", "reject", "yuubinsya", "vless", "wireguard", "drop", "reality", "fixed", "fixedv2":
 	default:
 		return contractnode.Protocol{}, fmt.Errorf("unsupported shared protocol %q", name)
 	}
+	var protocol contractnode.Protocol
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"type":%q,%q:%s}`, typ, typ, data), &protocol); err != nil {
+		return contractnode.Protocol{}, errors.New("invalid shared protocol payload")
+	}
+	return protocol, nil
 }

@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/resolver"
@@ -80,10 +82,10 @@ TGV6S/Av/lWZyEMrO6yxhoM=
 `)
 	fmt.Println(string(pkb))
 
-	nlis, err := tls.NewTlsAutoServer(tls.TlsAutoServerConfig{
-		CACert:      cab,
-		CAKey:       pkb,
-		ServerNames: []string{"www.example.t.com"},
+	nlis, err := tls.NewTlsAutoServer(contractinbound.TLSAutoTransport{
+		CACertBase64: cab,
+		CAKeyBase64:  pkb,
+		ServerNames:  []string{"www.example.t.com"},
 	}, netapi.NewListener(lis, nil))
 	must(err)
 	defer func() { must(nlis.Close()) }()

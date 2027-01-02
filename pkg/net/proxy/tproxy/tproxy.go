@@ -6,6 +6,9 @@ import (
 	"context"
 	"net"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
@@ -19,10 +22,13 @@ type Tproxy struct {
 	cancel  context.CancelFunc
 }
 
-type ServerConfig struct {
+func init() {
+	register.RegisterServer(contractinbound.ProtocolTProxy, func(c contractinbound.TProxyProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		return NewTproxy(lis, s.Handler)
+	})
 }
 
-func NewTproxy(_ ServerConfig, ii netapi.Listener, handler netapi.Handler) (netapi.Accepter, error) {
+func NewTproxy(ii netapi.Listener, handler netapi.Handler) (netapi.Accepter, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	t := &Tproxy{

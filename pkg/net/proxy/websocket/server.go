@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
@@ -21,7 +24,10 @@ type Server struct {
 	close    context.CancelFunc
 }
 
-type ServerConfig struct {
+type ServerConfig = contractinbound.WebSocketTransport
+
+func init() {
+	register.RegisterTransport(contractinbound.TransportWebSocket, NewServer)
 }
 
 func NewServer(_ ServerConfig, ii netapi.Listener) (netapi.Listener, error) {

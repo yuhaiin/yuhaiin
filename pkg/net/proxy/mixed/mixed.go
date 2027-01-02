@@ -7,6 +7,9 @@ import (
 	"net"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -35,6 +38,15 @@ type ServerConfig struct {
 	AuthenticateSocks5 proxyauth.Verifier `json:"-"`
 	Username           string             `json:"username,omitzero"`
 	Password           string             `json:"password,omitzero"`
+}
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolMixed, func(c contractinbound.MixedProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		return NewServer(ServerConfig{
+			AuthenticateHTTP: s.Verify("http"), AuthenticateSocks5: s.Verify("socks5"),
+			Username: c.Username, Password: c.Password,
+		}, lis, s.Handler)
+	})
 }
 
 func NewServer(o ServerConfig, ii netapi.Listener, handler netapi.Handler) (netapi.Accepter, error) {

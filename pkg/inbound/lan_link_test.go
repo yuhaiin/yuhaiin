@@ -250,10 +250,7 @@ func (f *lanLinkFixture) client(id string) contract.LANLinkClientStatus {
 
 func (f *lanLinkFixture) saveOutbound(n contractnode.Node, link transport.LANLink) {
 	f.t.Helper()
-	protocol, err := contractnode.NewTypedProtocol(link)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	protocol := contractnode.NewTypedProtocol(link)
 	n.Origin, n.Enabled, n.Chain = "manual", true, []contractnode.Protocol{protocol}
 	if _, err := f.nodes.Save(f.ctx, n); err != nil {
 		f.t.Fatal(err)

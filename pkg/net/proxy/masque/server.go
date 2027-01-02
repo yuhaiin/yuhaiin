@@ -13,6 +13,11 @@ import (
 	"strings"
 	"sync"
 
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
+
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque/connectip"
@@ -51,6 +56,27 @@ type Server struct {
 }
 
 var _ netapi.Accepter = (*Server)(nil)
+
+func init() {
+	register.RegisterStandaloneServer(contractinbound.ProtocolMasque, func(c contractinbound.MasqueProtocol, s register.Server) (netapi.Accepter, error) {
+		if s.Inbound.Authentication != nil {
+			return nil, errors.New("masque: use authToken; user-scoped authentication is not supported yet")
+		}
+		network := s.Inbound.Network
+		if network.Type != contractinbound.NetworkTCPUDP || network.TCPUDP.UDP != contractinbound.UDPUdpOnly {
+			return nil, errors.New("masque requires tcp_udp network with udp_only")
+		}
+		tlsConfig, err := ytls.QUICServerConfig("masque", s.Inbound.Transports, false)
+		if err != nil {
+			return nil, err
+		}
+		return NewServer(ServerConfig{
+			Listen: network.TCPUDP.Host, Path: c.Path, AuthToken: c.AuthToken,
+			ServerAddresses: c.ServerAddresses, ClientAddresses: c.ClientAddresses,
+			MTU: c.MTU, MaxSessions: c.MaxSessions,
+		}, tlsConfig, s.Handler)
+	})
+}
 
 func (s *Server) Interface() string { return "masque" }
 

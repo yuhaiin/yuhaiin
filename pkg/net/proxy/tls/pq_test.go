@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 )
@@ -76,7 +78,7 @@ func TestTLSAutoLeafAlgorithm(t *testing.T) {
 		}
 		caPEM, _ := ca.CertBytes()
 		caKey, _ := ca.PrivateKeyBytes()
-		server, err := NewTLSAutoConfig(TlsAutoServerConfig{CACert: caPEM, CAKey: caKey, LeafAlgorithm: tt.leaf, ServerNames: []string{"a.example"}})
+		server, err := NewTLSAutoConfig(contractinbound.TLSAutoTransport{CACertBase64: caPEM, CAKeyBase64: caKey, ServerNames: []string{"a.example"}}, tt.leaf)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,12 +142,12 @@ func TestSavedHybridECHConfig(t *testing.T) {
 	}
 	caPEM, _ := ca.CertBytes()
 	caKey, _ := ca.PrivateKeyBytes()
-	srvCfg, err := NewTLSAutoConfig(TlsAutoServerConfig{
-		CACert:      caPEM,
-		CAKey:       caKey,
-		ServerNames: []string{"inner.example.com", "outer.example.com"},
-		ECH:         TlsAutoECH{Enable: true, Config: echCfg, PrivateKey: privBytes},
-	})
+	srvCfg, err := NewTLSAutoConfig(contractinbound.TLSAutoTransport{
+		CACertBase64: caPEM,
+		CAKeyBase64:  caKey,
+		ServerNames:  []string{"inner.example.com", "outer.example.com"},
+		ECH:          &contractinbound.ECHConfig{Enabled: true, ConfigBase64: echCfg, PrivateKeyBase64: privBytes},
+	}, x509.UnknownPublicKeyAlgorithm)
 	if err != nil {
 		t.Fatalf("NewTLSAutoConfig(PQ ECH): %v", err)
 	}
@@ -182,7 +184,7 @@ func TestHybridKeyExchangeWithFallback(t *testing.T) {
 		{name: "TLS 1.2 server", version: tls.VersionTLS12, fallback: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			server, err := NewTLSAutoConfig(TlsAutoServerConfig{CACert: caPEM, CAKey: caKey, ServerNames: []string{"pq.example.com"}})
+			server, err := NewTLSAutoConfig(contractinbound.TLSAutoTransport{CACertBase64: caPEM, CAKeyBase64: caKey, ServerNames: []string{"pq.example.com"}}, x509.UnknownPublicKeyAlgorithm)
 			if err != nil {
 				t.Fatal(err)
 			}

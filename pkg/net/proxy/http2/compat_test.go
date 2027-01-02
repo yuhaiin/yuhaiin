@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+
 	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -111,8 +113,8 @@ func TestCompatibilityOverTLS(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			assert.NoError(t, err)
 			t.Cleanup(func() { listener.Close() })
-			tlsListener, err := ytls.NewTlsAutoServer(ytls.TlsAutoServerConfig{
-				CACert: caCert, CAKey: caKey,
+			tlsListener, err := ytls.NewTlsAutoServer(contractinbound.TLSAutoTransport{
+				CACertBase64: caCert, CAKeyBase64: caKey,
 				ServerNames: []string{"*.example.com"}, NextProtos: tc.alpn,
 			}, netapi.NewListener(listener, nil))
 			assert.NoError(t, err)

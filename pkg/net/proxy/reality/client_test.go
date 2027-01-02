@@ -56,9 +56,9 @@ func TestClient(t *testing.T) {
 		t.Fatal("REALITY listener did not bind a TCP address")
 	}
 	rlis, err := NewServer(ServerConfig{
-		Dest: decoy.Listener.Addr().String(), ShortID: []string{"123456"},
-		ServerName: []string{"example.com"},
-		PrivateKey: base64.RawURLEncoding.EncodeToString(key.Bytes()),
+		Dest: decoy.Listener.Addr().String(), ShortIDs: []string{"123456"},
+		ServerNames: []string{"example.com"},
+		PrivateKey:  base64.RawURLEncoding.EncodeToString(key.Bytes()),
 	}, lis)
 	if err != nil {
 		t.Fatal(err)

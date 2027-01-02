@@ -15,6 +15,11 @@ import (
 	"sync"
 	"time"
 
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
+
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -59,6 +64,32 @@ type Server struct {
 }
 
 var _ netapi.Accepter = (*Server)(nil)
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolSSTP, func(c contractinbound.SSTPProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		network := s.Inbound.Network
+		if network.Type != contractinbound.NetworkTCPUDP || network.TCPUDP.UDP != contractinbound.UDPDisabled && network.TCPUDP.UDP != contractinbound.UDPTCPOnly {
+			return nil, errors.New("sstp inbound requires TCP-only networking")
+		}
+		if len(s.Inbound.Transports) != 0 {
+			return nil, errors.New("sstp inbound does not support transports")
+		}
+		if c.TLS == nil {
+			return nil, errors.New("sstp: TLS configuration is required")
+		}
+		if s.MSCHAPv2 == nil {
+			return nil, errors.New("sstp requires MS-CHAPv2-capable identity provider")
+		}
+		tlsConfig, err := ytls.ParseServerTLSConfig(ytls.InboundServerConfig(*c.TLS))
+		if err != nil {
+			return nil, err
+		}
+		return NewServer(ServerConfig{
+			ServerAddress: c.ServerAddress, ClientAddresses: c.ClientAddresses,
+			DNS: c.DNS, MTU: c.MTU, MaxSessions: c.MaxSessions, Authenticate: s.MSCHAPv2(),
+		}, tlsConfig, lis, s.Handler)
+	})
+}
 
 func (s *Server) Interface() string { return "sstp" }
 
