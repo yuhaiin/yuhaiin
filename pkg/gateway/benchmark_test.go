@@ -197,7 +197,7 @@ func BenchmarkRequestOutboundSelectionAndPool(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		_, release, err := transports.borrow(selection, "https://example.com", contract.Upstream{})
+		_, release, err := transports.borrow(selection, contract.Upstream{})
 		if err != nil {
 			b.Fatal(err)
 		}

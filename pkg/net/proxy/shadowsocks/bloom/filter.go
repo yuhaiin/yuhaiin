@@ -9,8 +9,11 @@ import (
 type Filter interface {
 	Add([]byte)       // add an entry to the filter
 	Test([]byte) bool // test if an entry is in the filter
-	Size() int        // size of the filter in bytes
-	Reset()           // reset the filter to initial state
+	// TestHash is Test for an entry that is already hashed, so that one hash can
+	// be tested against several filters.
+	TestHash(x, y uint64) bool
+	Size() int // size of the filter in bytes
+	Reset()    // reset the filter to initial state
 }
 
 // Classic Bloom Filter
@@ -41,7 +44,10 @@ func (f *classicFilter) Add(b []byte) {
 }
 
 func (f *classicFilter) Test(b []byte) bool {
-	x, y := f.h(b)
+	return f.TestHash(f.h(b))
+}
+
+func (f *classicFilter) TestHash(x, y uint64) bool {
 	for i := range f.k {
 		offset := f.getOffset(x, y, i)
 		if f.b[offset/8]&(1<<(offset%8)) == 0 {

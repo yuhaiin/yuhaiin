@@ -93,6 +93,7 @@ type UserUsage struct {
 	db              *sqldb.DB
 	mu              sync.Mutex
 	flushMu         sync.Mutex
+	unprunedAudit   int // completed audit rows since the last pruning, guarded by flushMu
 	sessions        map[*usageSession]struct{}
 	live            map[string]*usageLive
 	pending         *usageBatch

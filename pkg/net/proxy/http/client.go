@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -58,7 +59,7 @@ func (c *client) Conn(ctx context.Context, s netapi.Address) (net.Conn, error) {
 		return nil, fmt.Errorf("write request failed: %w", err)
 	}
 
-	cconn := pool.NewBufioConnSize(conn, configuration.UDPBufferSize.Load())
+	cconn := pool.NewBufferedConnSize(conn, configuration.UDPBufferSize.Load())
 
 	var resp *http.Response
 	err = cconn.BufioRead(func(r *bufio.Reader) error {
@@ -84,6 +85,13 @@ func (c *client) Conn(ctx context.Context, s netapi.Address) (net.Conn, error) {
 type clientConn struct {
 	net.Conn
 	resp *http.Response
+}
+
+func (c *clientConn) CloseWrite() error {
+	if conn, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return conn.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 func (c *clientConn) Close() error {

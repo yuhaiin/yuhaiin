@@ -17,6 +17,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
+	"golang.org/x/sys/cpu"
 )
 
 // PacketIO transfers complete IP packets, without link/virtio headers. ReadPacket
@@ -42,35 +43,42 @@ type flowShard struct {
 const connectionCharge = 6144
 
 type Stack struct {
-	buffers                                                   bufferPool
-	outputMu                                                  sync.Mutex
-	outputCount                                               atomic.Int64
-	outputWaiters                                             outputQueue
-	config                                                    Config
-	link                                                      PacketIO
-	packetWriter                                              PacketBufferWriter
-	headroom, gsoMax                                          int
-	done                                                      chan struct{}
-	once                                                      sync.Once
-	txMu                                                      sync.RWMutex
-	wg                                                        sync.WaitGroup
-	closeErr                                                  error
-	scheduler                                                 *scheduler
-	output                                                    fq.OutputQueue[*ownedBuffer]
-	inputGovernor                                             *admission.Governor
-	forwarded                                                 chan Datagram
-	pings                                                     chan *PingRequest
-	shards                                                    [32]flowShard
-	timeWait                                                  timeWaitQueue
-	mu                                                        sync.Mutex
-	listeners                                                 map[netip.AddrPort]*TCPListener
-	udp                                                       map[netip.AddrPort]*UDPConn
-	fragments                                                 fragmentTable
-	nextPort                                                  atomic.Uint32
-	nextID                                                    atomic.Uint32
-	flows                                                     atomic.Int64
+	buffers          bufferPool
+	outputMu         sync.Mutex
+	outputCount      atomic.Int64
+	outputWaiters    outputQueue
+	config           Config
+	link             PacketIO
+	packetWriter     PacketBufferWriter
+	headroom, gsoMax int
+	done             chan struct{}
+	once             sync.Once
+	injectMu         sync.RWMutex
+	wg               sync.WaitGroup
+	closeErr         error
+	scheduler        *scheduler
+	output           fq.OutputQueue[*ownedBuffer]
+	inputGovernor    *admission.Governor
+	forwarded        chan Datagram
+	pings            chan *PingRequest
+	shards           [32]flowShard
+	timeWait         timeWaitQueue
+	mu               sync.Mutex
+	listeners        map[netip.AddrPort]*TCPListener
+	udp              map[netip.AddrPort]*UDPConn
+	fragments        fragmentTable
+	nextPort         atomic.Uint32
+	nextID           atomic.Uint32
+	flows            atomic.Int64
+	// Input, output and the applications update these from different threads.
+	_                                                         cpu.CacheLinePad
 	memory                                                    atomic.Int64
-	packetsIn, packetsOut, drops, retransmissions             atomic.Uint64
+	_                                                         cpu.CacheLinePad
+	packetsIn                                                 atomic.Uint64
+	_                                                         cpu.CacheLinePad
+	packetsOut                                                atomic.Uint64
+	_                                                         cpu.CacheLinePad
+	drops, retransmissions                                    atomic.Uint64
 	rstSent, rstReceived, invalidInputDrops, rateLimitedDrops atomic.Uint64
 	icmpMu                                                    sync.Mutex
 	icmpTokens                                                float64
@@ -107,12 +115,17 @@ func (s *Stack) Stats() Statistics {
 
 // New takes ownership of link only on success. Close joins all stack workers.
 func New(config Config, link PacketIO) (*Stack, error) {
+	if link == nil {
+		return nil, errors.New("lightweight: nil PacketIO")
+	}
+	return newStack(config, link)
+}
+
+// newStack without a link leaves packet I/O to inject and takeOutput.
+func newStack(config Config, link PacketIO) (*Stack, error) {
 	c, err := config.normalize()
 	if err != nil {
 		return nil, err
-	}
-	if link == nil {
-		return nil, errors.New("lightweight: nil PacketIO")
 	}
 	s := &Stack{config: c, link: link, done: make(chan struct{}), forwarded: make(chan Datagram, min(c.QueuePackets, 256)), listeners: make(map[netip.AddrPort]*TCPListener), udp: make(map[netip.AddrPort]*UDPConn), icmpTokens: 100}
 	if writer, ok := link.(PacketBufferWriter); ok {
@@ -145,9 +158,51 @@ func New(config Config, link PacketIO) (*Stack, error) {
 	_, _ = rand.Read(seed[:])
 	s.nextPort.Store(binary.BigEndian.Uint32(seed[:]) % 16384)
 	s.wg.Go(s.scheduler.loop)
-	s.wg.Go(s.readLoop)
-	s.wg.Go(s.writeLoop)
+	if link != nil {
+		s.wg.Go(s.readLoop)
+		s.wg.Go(s.writeLoop)
+	}
 	return s, nil
+}
+
+// inject processes one packet in the caller's goroutine and does not retain it.
+// It never waits for output or for the application. Packets of one flow must
+// come from one goroutine to stay in order.
+func (s *Stack) inject(b []byte) error {
+	// Close waits for packets in processing before it releases the buffers.
+	s.injectMu.RLock()
+	defer s.injectMu.RUnlock()
+	if s.closed() {
+		return net.ErrClosed
+	}
+	s.accept(b, false)
+	return nil
+}
+
+// takeOutput waits for the first packet and returns it with those queued behind
+// it. The caller releases them.
+func (s *Stack) takeOutput(dst []*ownedBuffer) (int, error) {
+	n := s.dequeueOutputBatch(dst)
+	if n == 0 {
+		return 0, net.ErrClosed
+	}
+	s.packetsOut.Add(uint64(n))
+	return n, nil
+}
+
+// accept counts one received packet and processes it unless the input limit
+// drops it.
+func (s *Stack) accept(b []byte, checksumVerified bool) {
+	s.packetsIn.Add(1)
+	if s.inputGovernor != nil && !s.inputGovernor.AdmitPacket(time.Now()) {
+		s.rateLimitedDrops.Add(1)
+		s.drops.Add(1)
+		return
+	}
+	if s.inputVerified(b, checksumVerified) != nil {
+		s.invalidInputDrops.Add(1)
+		s.drops.Add(1)
+	}
 }
 func (s *Stack) Done() <-chan struct{} { return s.done }
 func (s *Stack) closed() bool {
@@ -180,11 +235,11 @@ func (s *Stack) fits(n int) bool {
 func (s *Stack) release(n int) { s.memory.Add(-int64(n)); s.wakeOutput() }
 func (s *Stack) shutdown() {
 	s.once.Do(func() {
-		s.txMu.Lock()
 		close(s.done)
 		s.output.Close()
-		s.txMu.Unlock()
-		s.closeErr = s.link.Close()
+		if s.link != nil {
+			s.closeErr = s.link.Close()
+		}
 		// Publish closed before taking table snapshots. Registrations check under
 		// the table lock, so none can appear after their respective snapshot.
 		for i := range s.shards {
@@ -212,6 +267,8 @@ func (s *Stack) shutdown() {
 func (s *Stack) Close() error {
 	s.shutdown()
 	s.wg.Wait()
+	s.injectMu.Lock()   // Wait for packets being injected; later ones are refused.
+	s.injectMu.Unlock() //nolint:staticcheck // Nothing else needs the lock.
 	for _, p := range s.output.Drain() {
 		p.release()
 	}
@@ -255,20 +312,11 @@ func (s *Stack) readLoop() {
 	for {
 		b, verified, err := read()
 		if len(b) > 0 && len(b) <= 65575 {
-			s.packetsIn.Add(1)
 			processed++
 			if processed&255 == 0 {
 				runtime.Gosched()
 			} // Yield during sustained PPS floods.
-			if s.inputGovernor != nil && !s.inputGovernor.AdmitPacket(time.Now()) {
-				s.rateLimitedDrops.Add(1)
-				s.drops.Add(1)
-				continue
-			}
-			if e := s.inputVerified(b, verified); e != nil {
-				s.invalidInputDrops.Add(1)
-				s.drops.Add(1)
-			}
+			s.accept(b, verified)
 		}
 		if err != nil {
 			if s.retryPacketIO(err, attempts) {
@@ -327,13 +375,12 @@ func (s *Stack) writeLoop() {
 }
 
 func (s *Stack) emitOwned(packet *ownedBuffer) error {
-	s.txMu.RLock()
-	defer s.txMu.RUnlock()
-	if s.closed() {
-		return net.ErrClosed
-	}
+	// Close drains what is accepted before the queue closes.
 	if s.output.Enqueue(packet) {
 		return nil
+	}
+	if s.closed() {
+		return net.ErrClosed
 	}
 	return ErrLimit
 }

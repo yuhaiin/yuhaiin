@@ -2,7 +2,9 @@
 package obfs
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
 	"net"
 	"sync"
@@ -19,8 +21,7 @@ func WrapPacketConnSalamander(conn net.PacketConn, password []byte) (net.PacketC
 	if len(password) < 4 {
 		return nil, fmt.Errorf("hysteria2: salamander password too short")
 	}
-	c := &connWrapper{PacketConn: conn, keyInput: make([]byte, len(password)+saltSize), readBuf: make([]byte, 65535+saltSize), writeBuf: make([]byte, 2048)}
-	copy(c.keyInput, password)
+	c := &connWrapper{PacketConn: conn, password: bytes.Clone(password), readBuf: make([]byte, 65535+saltSize), writeBuf: make([]byte, 2048)}
 	if udp, ok := conn.(udpLike); ok {
 		return &udpWrapper{connWrapper: c, udpLike: udp}, nil
 	}
@@ -29,17 +30,27 @@ func WrapPacketConnSalamander(conn net.PacketConn, password []byte) (net.PacketC
 
 type connWrapper struct {
 	net.PacketConn
-	readMu, writeMu, keyMu sync.Mutex
-	keyInput               []byte
-	readBuf                []byte
-	writeBuf               []byte
+	readMu, writeMu sync.Mutex
+	password        []byte
+	readBuf         []byte
+	writeBuf        []byte
 }
 
-func (c *connWrapper) key(salt []byte) [32]byte {
-	c.keyMu.Lock()
-	defer c.keyMu.Unlock()
-	copy(c.keyInput[len(c.keyInput)-saltSize:], salt)
-	return blake2b.Sum256(c.keyInput)
+// xor applies the key stream of salt, a repeated BLAKE2b(PSK||salt), to src.
+// Both directions call it concurrently. dst and src must not overlap.
+func (c *connWrapper) xor(dst, src, salt []byte) {
+	var inputBuf [128]byte // longer passwords are allocated
+	input := append(append(inputBuf[:0], c.password...), salt...)
+	key := blake2b.Sum256(input)
+	// Repeat the key so that XORBytes works on long runs.
+	var stream [8 * len(key)]byte
+	for i := 0; i < len(stream); i += len(key) {
+		copy(stream[i:], key[:])
+	}
+	for len(src) > 0 {
+		n := subtle.XORBytes(dst, src, stream[:])
+		dst, src = dst[n:], src[n:]
+	}
 }
 
 func (c *connWrapper) ReadFrom(dst []byte) (int, net.Addr, error) {
@@ -53,10 +64,7 @@ func (c *connWrapper) ReadFrom(dst []byte) (int, net.Addr, error) {
 		if n <= saltSize || n-saltSize > len(dst) {
 			continue
 		}
-		key := c.key(c.readBuf[:saltSize])
-		for i := 0; i < n-saltSize; i++ {
-			dst[i] = c.readBuf[i+saltSize] ^ key[i%len(key)]
-		}
+		c.xor(dst, c.readBuf[saltSize:n], c.readBuf[:saltSize])
 		return n - saltSize, addr, nil
 	}
 }
@@ -74,10 +82,7 @@ func (c *connWrapper) WriteTo(src []byte, addr net.Addr) (int, error) {
 	if _, err := rand.Read(out[:saltSize]); err != nil {
 		return 0, err
 	}
-	key := c.key(out[:saltSize])
-	for i, v := range src {
-		out[i+saltSize] = v ^ key[i%len(key)]
-	}
+	c.xor(out[saltSize:], src, out[:saltSize])
 	n, err := c.PacketConn.WriteTo(out, addr)
 	if err != nil {
 		return 0, err

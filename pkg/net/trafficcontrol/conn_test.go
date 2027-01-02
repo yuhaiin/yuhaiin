@@ -9,6 +9,9 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
 )
 
 func TestWrappedStreamPacesBothDirectionsAndSeesLiveCaps(t *testing.T) {
@@ -199,14 +202,33 @@ func TestWrappedTCPHalfClosePreservesResponse(t *testing.T) {
 	if err := peer.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	// Exercise the buffer-lending adapter as well as ordinary half-close.
-	reader := c.(interface {
-		ReadWithBuffer(func() []byte) ([]byte, error)
-	})
-	var response []byte
+	if _, ok := c.(netapi.BufferReader); ok {
+		t.Fatal("ordinary connection advertised buffered reads")
+	}
+	response, err := io.ReadAll(c)
+	if err != nil || string(response) != "response" {
+		t.Fatalf("half-close lost response: %q, %v", response, err)
+	}
+}
+
+func TestWrappedBufferedStreamLendsBuffer(t *testing.T) {
+	peer, raw := pipe.Pipe()
+	defer peer.Close()
+	m := NewManager()
+	if err := m.Apply(Config{Enabled: true, Global: Profile{Upload: Rate{BytesPerSecond: 1 << 20}}}); err != nil {
+		t.Fatal(err)
+	}
+	c := WrapConn(t.Context(), raw, func() Policy { return m.Resolve("", "") })
+	defer c.Close()
+	reader, ok := c.(netapi.BufferReader)
+	if !ok {
+		t.Fatal("shaping hid buffered reads")
+	}
+	go func() { _, _ = peer.Write([]byte("request")); _ = peer.CloseWrite() }()
+	var request []byte
 	for {
-		data, err := reader.ReadWithBuffer(func() []byte { return make([]byte, 32) })
-		response = append(response, data...)
+		data, err := reader.ReadWithBuffer(func() []byte { return make([]byte, 3) })
+		request = append(request, data...)
 		if err == io.EOF {
 			break
 		}
@@ -214,7 +236,10 @@ func TestWrappedTCPHalfClosePreservesResponse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if string(response) != "response" {
-		t.Fatalf("half-close lost response: %q", response)
+	if string(request) != "request" {
+		t.Fatalf("buffered read = %q", request)
+	}
+	if got := m.Usage().AdmittedUploadBytes; got != 7 {
+		t.Fatalf("admitted = %d bytes, want 7", got)
 	}
 }

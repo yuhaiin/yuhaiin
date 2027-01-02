@@ -350,13 +350,12 @@ func (s *Matchers) UpdateSnapshot(ctx context.Context, snapshot store.RouteSnaps
 	})
 }
 
-// match evaluates the entry. needIPs reports that the result depends on whether
-// a list of unresolved matches the addresses of addr.
-func (e *MatchEntry) match(ctx context.Context, addr netapi.Address, unresolved *hostMatcher) (matched, needIPs bool) {
-	if unresolved == nil {
+// match evaluates the entry. needIPs reports that the result depends on the
+// addresses of addr, which eval marks as unknown.
+func (e *MatchEntry) match(ctx context.Context, addr netapi.Address, eval evaluation) (matched, needIPs bool) {
+	if eval == (evaluation{}) {
 		return e.matcher.Match(ctx, addr), false
 	}
-	eval := evaluation{unresolved: unresolved}
 	value := eval.evaluate(ctx, e.matcher, addr)
 	return value == matchTrue, value == matchUnknown && eval.needIPs
 }
@@ -366,9 +365,15 @@ func (e *MatchEntry) match(ctx context.Context, addr netapi.Address, unresolved 
 const earlyMatchRules = 16
 
 func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
+	return s.match(ctx, addr, true)
+}
+
+// match is Match with an optional match history, which only connections and
+// rule tests show.
+func (s *Matchers) match(ctx context.Context, addr netapi.Address, recordHistory bool) ModeEnum {
 	// resolved is set once the addresses of a domain were looked up, whether or
 	// not that succeeded.
-	resolved := false
+	resolved := !addr.IsFqdn() || netapi.GetContext(ctx).ConnOptions().RouteIPsKnown()
 	for {
 		if ctx.Err() != nil {
 			return ProxyMode
@@ -380,14 +385,19 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 			s.prepareContext(ctx, config)
 		}
 		state := netapi.GetContext(ctx)
+		// Resolving a domain costs time and reveals it to a resolver, so evaluate
+		// the rules without its addresses first. unknown describes what depends
+		// on them while they are missing.
+		var unknown evaluation
 		if geo := s.list.LoadGeoip(); geo != nil {
 			state.SetGeo("")
-			if country, err := geo.LookupAddr(ctx, addr); err == nil {
+			if !resolved {
+				unknown.geoUnknown = true
+			} else if country, err := geo.LookupAddr(ctx, addr); err == nil {
 				state.SetGeo(country)
 				metrics.Counter.AddGeoCountry(country)
 			}
 			state.ConnOptions().SetMaxminddb(geo)
-			resolved = true // by LookupAddr
 		} else if state.ConnOptions().Maxminddb() != nil {
 			state.SetGeo("")
 			state.ConnOptions().SetMaxminddb(nil)
@@ -397,14 +407,11 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 			return ProxyMode
 		}
 		hosts := s.list.SearchHost(addr)
-		// A domain can also match lists by its addresses. Looking them up costs
-		// time and reveals the domain to a resolver, so evaluate the rules
-		// without them first. unresolved is set while they are missing.
-		var unresolved *hostMatcher
+		// A domain can also match lists by its addresses.
 		var ipHosts []string
 		if trie := s.list.HostTrie(); addr.IsFqdn() && len(trie.ipLists) != 0 {
 			if !resolved {
-				unresolved = trie
+				unknown.unresolved = trie
 			} else if ips, err := state.ConnOptions().RouteIPs(ctx, addr); err == nil {
 				ipHosts = s.list.SearchIPs(ips)
 			}
@@ -420,19 +427,23 @@ func (s *Matchers) Match(ctx context.Context, addr netapi.Address) ModeEnum {
 		store.ResetRuleMatches()
 		store.ConnOptions().SetMatchedLists(nil, s.listNames)
 		store.ConnOptions().AddLists(hosts...).AddLists(ipHosts...).AddLists(processes...)
-		store.ReserveRuleMatches(min(len(matchers), earlyMatchRules))
+		if recordHistory {
+			store.ReserveRuleMatches(min(len(matchers), earlyMatchRules))
+		}
 		needIPs := false
 		for i, entry := range matchers {
-			if i == earlyMatchRules {
+			if recordHistory && i == earlyMatchRules {
 				store.ReserveRuleMatches(len(matchers) - i)
 			}
 			if entry.mode.Mode() == ModeGateway && (skipGateway(ctx) || addr.Network() != "tcp") {
 				continue
 			}
-			store.NewRuleMatch(entry.id, entry.name)
-			store.SetRuleMatchTemplate(entry.traceTemplate)
+			if recordHistory {
+				store.NewRuleMatch(entry.id, entry.name)
+				store.SetRuleMatchTemplate(entry.traceTemplate)
+			}
 			var matched bool
-			if matched, needIPs = entry.match(ctx, addr, unresolved); needIPs {
+			if matched, needIPs = entry.match(ctx, addr, unknown); needIPs {
 				break
 			}
 			if matched {

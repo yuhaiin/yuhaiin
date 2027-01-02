@@ -185,6 +185,53 @@ func TestHTTPSMITMHTTP2AndPassthrough(t *testing.T) {
 	}
 }
 
+// Clients resume their TLS sessions with the gateway until its CA changes.
+func TestHTTPSMITMResumesSessions(t *testing.T) {
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, r.Host) }))
+	defer up.Close()
+	backendPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: up.Certificate().Raw})
+	p := &mockOutbound{destination: strings.TrimPrefix(up.URL, "https://")}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u", PreserveHost: true}, BackendPools: []contract.Upstream{{ID: "u", TrustPEM: string(backendPEM), Backends: []contract.Backend{{URL: up.URL}}}}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}}}}}
+	m, _ := newTestManager(t, config, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
+		return Selection{Identity: "up", Proxy: p, Destination: dst}, nil
+	})
+	address, _ := interceptListener(t, m, "example.com:443", p.destination)
+	sessions := tls.NewLRUClientSessionCache(8)
+	get := func(host string) (resumed bool) {
+		t.Helper()
+		roots := x509.NewCertPool()
+		roots.AppendCertsFromPEM([]byte(m.CAStatus().CertificatePEM))
+		tr := &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ClientSessionCache: sessions}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "tcp", address)
+		}}
+		defer tr.CloseIdleConnections()
+		resp, err := (&http.Client{Transport: tr, Timeout: 3 * time.Second}).Get("https://" + host + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if body, err := io.ReadAll(resp.Body); err != nil || string(body) != host {
+			t.Fatalf("%s: body=%q err=%v", host, body, err)
+		}
+		if err := resp.TLS.PeerCertificates[0].VerifyHostname(host); err != nil {
+			t.Fatal(err)
+		}
+		return resp.TLS.DidResume
+	}
+	if get("example.com") || !get("example.com") {
+		t.Fatal("the second connection did not resume the session of the first")
+	}
+	if get("www.example.com") {
+		t.Fatal("another host resumed the session")
+	}
+	if _, err := m.Authority.Generate(t.Context(), m.CAStatus().Revision); err != nil {
+		t.Fatal(err)
+	}
+	if get("example.com") {
+		t.Fatal("a session outlived the CA that authenticated it")
+	}
+}
+
 func TestPlaintextInterceptionAndProbeReplay(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) }))
 	defer up.Close()

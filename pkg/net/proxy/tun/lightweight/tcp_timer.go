@@ -8,6 +8,12 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 )
 
+// scheduleSlack is how close an installed deadline may come before schedule
+// postpones it. Each packet moves deadlines such as RTO, delayed ACK and
+// keepalive; leaving the earlier one in place costs at most one early run, which
+// finds nothing due and installs the next deadline.
+const scheduleSlack = 10 * time.Millisecond
+
 func (c *TCPConn) schedule(now time.Time) {
 	if c.state == Closed {
 		c.stack.scheduler.set(&c.job, time.Time{})
@@ -50,6 +56,12 @@ func (c *TCPConn) schedule(now time.Time) {
 			at = earliest(at, c.lastActive.Add(idle))
 		}
 	}
+	// A writer wakeup installs its immediate job itself, so nothing that it may
+	// do after this observation is lost by keeping the current job.
+	if !c.outputReady.Load() && (at.Equal(c.scheduled) ||
+		!at.IsZero() && !c.scheduled.After(at) && c.scheduled.Sub(now) >= scheduleSlack) {
+		return
+	}
 	// Serialize the readiness observation and heap update with writer wakeups.
 	// Otherwise a writer can install an immediate job after our observation,
 	// only for this stale deadline (possibly zero) to overwrite/remove it.
@@ -58,6 +70,7 @@ func (c *TCPConn) schedule(now time.Time) {
 		at = earliest(at, now)
 	}
 	c.stack.scheduler.set(&c.job, at)
+	c.scheduled = at
 	c.stack.outputMu.Unlock()
 }
 func (c *TCPConn) markLost(v *sendSegment, now time.Time) bool {
@@ -103,6 +116,7 @@ func (c *TCPConn) retransmit(now time.Time) {
 func (c *TCPConn) onTimer(time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.scheduled = time.Time{}
 	// Ignore the scheduler's clock: waiting for the lock may take milliseconds, and
 	// loss detection relies on transmission times that follow the send order.
 	now := time.Now()

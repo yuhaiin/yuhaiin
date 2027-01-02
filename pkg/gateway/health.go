@@ -79,7 +79,7 @@ func (e *Engine) probeBackend(ctx context.Context, u *upstream, b *backend) {
 		u.recordHealth(b, true)
 		return
 	}
-	tr, release, err := e.pool.borrow(s, raw.Scheme+"://"+raw.Host, u.config)
+	tr, release, err := e.pool.borrow(s, u.config)
 	if err != nil {
 		u.recordHealth(b, true)
 		return

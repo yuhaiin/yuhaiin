@@ -6,7 +6,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"io"
 	"net"
-	"sync"
 	"sync/atomic"
 	"syscall"
 
@@ -198,13 +197,12 @@ type Packet struct {
 	writeBack    WriteBack
 	inboundName  string
 	inboundID    string
-	// Payload will set to nil when ref count is negative, get it by [Packet.GetPayload]
+	// Payload is released when ref count is negative, get it by [Packet.GetPayload]
 	// ! DON'T use Payload directly
 	payload   []byte
 	MigrateID uint64
 
-	payloadRef int
-	mu         sync.Mutex
+	payloadRef atomic.Int32
 	dnsRequest bool
 }
 
@@ -227,6 +225,9 @@ func WithInboundName(name string) func(*Packet) {
 }
 
 func WithInboundID(id string) func(*Packet) { return func(p *Packet) { p.inboundID = id } }
+
+// SetInbound names the inbound that received the packet.
+func (p *Packet) SetInbound(name, id string) { p.inboundName, p.inboundID = name, id }
 
 func NewPacket(src net.Addr, dst Address, payload []byte, writeBack WriteBack, opts ...func(*Packet)) *Packet {
 	pp := &Packet{
@@ -253,39 +254,36 @@ func (p *Packet) InboundName() string { return p.inboundName }
 func (p *Packet) InboundID() string   { return p.inboundID }
 func (p *Packet) IsDNSRequest() bool  { return p.dnsRequest }
 
+// GetPayload returns nil once the last reference is released.
 func (p *Packet) GetPayload() []byte {
-	p.mu.Lock()
-	buf := p.payload
-	p.mu.Unlock()
-	return buf
-}
-
-func (p *Packet) IncRef() {
-	p.mu.Lock()
-
-	// the buf is already released when ref count is negative
-	if p.payloadRef >= 0 {
-		p.payloadRef++
+	if p.payloadRef.Load() < 0 {
+		return nil
 	}
-
-	p.mu.Unlock()
+	return p.payload
 }
 
-func (p *Packet) DecRef() {
-	p.mu.Lock()
-
-	// the buf is already released when ref count is negative
-	if p.payloadRef >= 0 {
-		p.payloadRef--
-
-		// because ref count default is 0, so here no equal
-		if p.payloadRef < 0 {
-			pool.PutBytes(p.payload)
-			p.payload = nil
+// addRef reports the new count, or false if the payload is already released.
+func (p *Packet) addRef(delta int32) (int32, bool) {
+	for {
+		ref := p.payloadRef.Load()
+		if ref < 0 {
+			return ref, false
+		}
+		if p.payloadRef.CompareAndSwap(ref, ref+delta) {
+			return ref + delta, true
 		}
 	}
+}
 
-	p.mu.Unlock()
+func (p *Packet) IncRef() { p.addRef(1) }
+
+func (p *Packet) DecRef() {
+	// The count starts at 0 for the creator's reference, so the payload is
+	// released when it becomes negative. p.payload is never written again:
+	// GetPayload may still run concurrently.
+	if ref, ok := p.addRef(-1); ok && ref < 0 {
+		pool.PutBytes(p.payload)
+	}
 }
 
 func (p *Packet) WriteBack(b []byte, addr net.Addr) (int, error) {

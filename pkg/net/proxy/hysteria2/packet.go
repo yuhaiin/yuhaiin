@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -16,11 +17,18 @@ type datagram struct {
 	addr string
 }
 
+// parsedAddr remembers the address of the last datagram: replies of a session
+// mostly come from one peer.
+type parsedAddr struct {
+	text string
+	addr netapi.Address
+}
+
 type packetConn struct {
 	conn          hyUDPConn
 	local         net.Addr
 	done          chan struct{}
-	packets       chan datagram
+	lastSource    atomic.Pointer[parsedAddr]
 	readDeadline  pipe.PipeDeadline
 	writeDeadline pipe.PipeDeadline
 	writeMu       sync.Mutex // Upstream HyUDPConn.Send is not safe for concurrent writes.
@@ -28,50 +36,32 @@ type packetConn struct {
 }
 
 func newPacketConn(conn hyUDPConn, local net.Addr) *packetConn {
-	p := &packetConn{conn: conn, local: local, done: make(chan struct{}), packets: make(chan datagram, 128), readDeadline: pipe.MakePipeDeadline(), writeDeadline: pipe.MakePipeDeadline()}
-	go p.receive()
-	return p
-}
-
-func (p *packetConn) receive() {
-	defer close(p.packets)
-	for {
-		data, addr, err := p.conn.Receive()
-		if err != nil {
-			return
-		}
-		select {
-		case <-p.done:
-			return
-		case p.packets <- datagram{data, addr}:
-		default: // UDP is unreliable; bound memory when the application stops reading.
-		}
-	}
+	return &packetConn{conn: conn, local: local, done: make(chan struct{}), readDeadline: pipe.MakePipeDeadline(), writeDeadline: pipe.MakePipeDeadline()}
 }
 
 func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	expired := p.readDeadline.Wait()
 	select {
 	case <-p.done:
 		return 0, nil, net.ErrClosed
-	case <-p.readDeadline.Wait():
+	case <-expired:
 		return 0, nil, os.ErrDeadlineExceeded
 	default:
 	}
-	select {
-	case <-p.done:
-		return 0, nil, net.ErrClosed
-	case <-p.readDeadline.Wait():
-		return 0, nil, os.ErrDeadlineExceeded
-	case packet, ok := <-p.packets:
-		if !ok {
-			return 0, nil, net.ErrClosed
-		}
-		addr, err := netapi.ParseAddress("udp", packet.addr)
+	data, source, err := p.conn.Receive(p.done, expired)
+	if err != nil {
+		return 0, nil, err
+	}
+	last := p.lastSource.Load()
+	if last == nil || last.text != source {
+		addr, err := netapi.ParseAddress("udp", source)
 		if err != nil {
 			return 0, nil, err
 		}
-		return copy(b, packet.data), addr, nil
+		last = &parsedAddr{text: source, addr: addr}
+		p.lastSource.Store(last)
 	}
+	return copy(b, data), last.addr, nil
 }
 
 func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {

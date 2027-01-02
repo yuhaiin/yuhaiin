@@ -23,6 +23,25 @@ type authorityState struct {
 	ca       *cert.Ca
 	cache    *cert.Cache
 	revision uint64
+	// server is shared by the intercepted connections, so that clients can
+	// resume their TLS sessions. Its ticket keys end with the CA.
+	server *tls.Config
+}
+
+type certificateKey struct{}
+
+func newAuthorityState(ca *cert.Ca, revision uint64) *authorityState {
+	return &authorityState{ca: ca, cache: cert.NewCache(ca, 512), revision: revision, server: &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		NextProtos: []string{"h2", "http/1.1"},
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			certificate, _ := hello.Context().Value(certificateKey{}).(*tls.Certificate)
+			if certificate == nil {
+				return nil, errors.New("no certificate for the intercepted connection")
+			}
+			return certificate, nil
+		},
+	}}
 }
 
 // Authority exposes public status and write-only management operations. The
@@ -44,7 +63,7 @@ func NewAuthority(ctx context.Context, store CAStore) (*Authority, error) {
 		if err != nil {
 			return nil, errors.New("stored gateway CA is invalid")
 		}
-		a.state.Store(&authorityState{ca, cert.NewCache(ca, 512), revision})
+		a.state.Store(newAuthorityState(ca, revision))
 	}
 	return a, nil
 }
@@ -91,13 +110,21 @@ func (a *Authority) save(ctx context.Context, ca *cert.Ca, revision uint64) (con
 	if err != nil {
 		return contract.CAStatus{}, err
 	}
-	a.state.Store(&authorityState{ca, cert.NewCache(ca, 512), next})
+	a.state.Store(newAuthorityState(ca, next))
 	return a.Status(), nil
 }
 func (a *Authority) Certificate(host string) (*tls.Certificate, error) {
+	certificate, _, err := a.serverFor(host)
+	return certificate, err
+}
+
+// serverFor returns the certificate of host and the TLS configuration of its
+// CA. The handshake context must carry the certificate under certificateKey.
+func (a *Authority) serverFor(host string) (*tls.Certificate, *tls.Config, error) {
 	s := a.state.Load()
 	if s == nil {
-		return nil, errors.New("gateway CA has not been generated")
+		return nil, nil, errors.New("gateway CA has not been generated")
 	}
-	return s.cache.Get(x509.ECDSA, hostname(host))
+	certificate, err := s.cache.Get(x509.ECDSA, hostname(host))
+	return certificate, s.server, err
 }

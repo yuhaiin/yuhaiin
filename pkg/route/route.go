@@ -414,7 +414,7 @@ func (s *Route) matchResolver(ctx context.Context, domain string) (ModeEnum, net
 	// GeoIP and IP rules may resolve the name with this context; those lookups
 	// are not the client's DNS answer.
 	resume := netapi.DNSTraceFromContext(ctx).Nest()
-	mode := s.ms.Match(ctx, host)
+	mode := s.ms.match(ctx, host, false)
 	resume()
 
 	if mode.Mode() == ModeBlock {

@@ -147,7 +147,6 @@ func (u *udp) handleResponse(packet *udpSession) error {
 	for {
 		_ = packet.SetReadDeadline(time.Now().Add(time.Minute))
 		n, _, err := packet.ReadFrom(buf)
-		_ = packet.SetReadDeadline(time.Time{})
 		if err != nil {
 			if !errors.Is(err, os.ErrDeadlineExceeded) {
 				log.Warn("dns udp read failed, try to re-dial", "err", err)
@@ -250,11 +249,8 @@ func (u *udp) loopWrite() {
 		if err := pk.SetWriteDeadline(time.Now().Add(configuration.ResolverTimeout)); err != nil {
 			return fmt.Errorf("set packetConn write deadline: %w", err)
 		}
-		_, err = pk.WriteTo(p.question, p.addr)
-		if resetErr := pk.SetWriteDeadline(time.Time{}); resetErr != nil && err == nil {
-			err = resetErr
-		}
-		if err != nil {
+		// Every write sets its own deadline, so there is none to remove.
+		if _, err := pk.WriteTo(p.question, p.addr); err != nil {
 			retire(pk, err)
 			return fmt.Errorf("write to packetConn failed: %w", err)
 		}

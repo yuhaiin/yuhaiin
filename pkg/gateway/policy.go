@@ -17,7 +17,39 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-type condition func(*http.Request, *netapi.Context) bool
+type condition func(*evaluation) bool
+
+// evaluation is one request under evaluation. The values that are derived from
+// it are computed at most once, whatever the number of rules.
+type evaluation struct {
+	request    *http.Request
+	ctx        *netapi.Context
+	host, url  string
+	query      url.Values
+	hostParsed bool
+}
+
+func (e *evaluation) hostname() string {
+	if !e.hostParsed {
+		e.host, e.hostParsed = hostname(e.request.Host), true
+	}
+	return e.host
+}
+
+func (e *evaluation) fullURL() string {
+	if e.url == "" {
+		e.url = e.request.URL.String()
+	}
+	return e.url
+}
+
+func (e *evaluation) queryValues(key string) []string {
+	if e.query == nil {
+		e.query = e.request.URL.Query()
+	}
+	return e.query[key]
+}
+
 type compiledRule struct {
 	rule  contract.Rule
 	match condition
@@ -79,8 +111,9 @@ func conditionUsesField(c contract.Condition, field string) bool {
 
 func (p *Policy) evaluate(r *http.Request, ctx *netapi.Context, trace bool) contract.TestResult {
 	result := contract.TestResult{Action: p.fallback, Steps: []contract.MatchStep{}}
+	current := &evaluation{request: r, ctx: ctx}
 	for _, rule := range p.rules {
-		matched := rule.match(r, ctx)
+		matched := rule.match(current)
 		if trace {
 			result.Steps = append(result.Steps, contract.MatchStep{RuleID: rule.rule.ID, Name: rule.rule.Name, Matched: matched})
 		}
@@ -112,7 +145,7 @@ func compileCondition(c contract.Condition, depth int) (condition, error) {
 		n++
 	}
 	if n == 0 {
-		return func(*http.Request, *netapi.Context) bool { return true }, nil
+		return func(*evaluation) bool { return true }, nil
 	}
 	if n != 1 {
 		return nil, errors.New("condition requires exactly one of all, any, not, field")
@@ -122,7 +155,7 @@ func compileCondition(c contract.Condition, depth int) (condition, error) {
 		if err != nil {
 			return nil, err
 		}
-		return func(r *http.Request, ctx *netapi.Context) bool { return !f(r, ctx) }, nil
+		return func(e *evaluation) bool { return !f(e) }, nil
 	}
 	if len(c.All) > 0 || len(c.Any) > 0 {
 		children := c.All
@@ -141,40 +174,40 @@ func compileCondition(c contract.Condition, depth int) (condition, error) {
 			}
 			fs = append(fs, f)
 		}
-		return func(r *http.Request, ctx *netapi.Context) bool {
+		return func(e *evaluation) bool {
 			for _, f := range fs {
-				if f(r, ctx) != all {
+				if f(e) != all {
 					return !all
 				}
 			}
 			return all
 		}, nil
 	}
-	var get func(*http.Request, *netapi.Context) []string
-	var scalar func(*http.Request, *netapi.Context) string
+	var get func(*evaluation) []string
+	var scalar func(*evaluation) string
 	switch c.Field {
 	case "host":
-		scalar = func(r *http.Request, _ *netapi.Context) string { return hostname(r.Host) }
+		scalar = func(e *evaluation) string { return e.hostname() }
 	case "path":
-		scalar = func(r *http.Request, _ *netapi.Context) string { return r.URL.Path }
+		scalar = func(e *evaluation) string { return e.request.URL.Path }
 	case "url":
-		scalar = func(r *http.Request, _ *netapi.Context) string { return r.URL.String() }
+		scalar = func(e *evaluation) string { return e.fullURL() }
 	case "method":
-		scalar = func(r *http.Request, _ *netapi.Context) string { return r.Method }
+		scalar = func(e *evaluation) string { return e.request.Method }
 	case "header":
 		if !httpguts.ValidHeaderFieldName(c.Key) {
 			return nil, errors.New("invalid header key")
 		}
-		get = func(r *http.Request, _ *netapi.Context) []string { return r.Header.Values(c.Key) }
+		get = func(e *evaluation) []string { return e.request.Header.Values(c.Key) }
 	case "query":
 		if c.Key == "" {
 			return nil, errors.New("query key is required")
 		}
-		get = func(r *http.Request, _ *netapi.Context) []string { return r.URL.Query()[c.Key] }
+		get = func(e *evaluation) []string { return e.queryValues(c.Key) }
 	case "inbound":
-		scalar = func(_ *http.Request, ctx *netapi.Context) string { return ctx.GetInboundID() }
+		scalar = func(e *evaluation) string { return e.ctx.GetInboundID() }
 	case "process":
-		scalar = func(_ *http.Request, ctx *netapi.Context) string { return ctx.GetProcessName() }
+		scalar = func(e *evaluation) string { return e.ctx.GetProcessName() }
 	default:
 		return nil, fmt.Errorf("unsupported HTTP condition field %q", c.Field)
 	}
@@ -183,9 +216,9 @@ func compileCondition(c contract.Condition, depth int) (condition, error) {
 			return nil, errors.New("present operator does not accept values")
 		}
 		if scalar != nil {
-			return func(r *http.Request, ctx *netapi.Context) bool { return scalar(r, ctx) != "" }, nil
+			return func(e *evaluation) bool { return scalar(e) != "" }, nil
 		}
-		return func(r *http.Request, ctx *netapi.Context) bool { return len(get(r, ctx)) > 0 }, nil
+		return func(e *evaluation) bool { return len(get(e)) > 0 }, nil
 	}
 	if len(c.Values) == 0 {
 		return nil, errors.New("condition requires at least one value")
@@ -251,10 +284,10 @@ func compileCondition(c contract.Condition, depth int) (condition, error) {
 		return nil, fmt.Errorf("unsupported condition operator %q", c.Operator)
 	}
 	if scalar != nil {
-		return func(r *http.Request, ctx *netapi.Context) bool { return test(scalar(r, ctx)) }, nil
+		return func(e *evaluation) bool { return test(scalar(e)) }, nil
 	}
-	return func(r *http.Request, ctx *netapi.Context) bool {
-		return slices.ContainsFunc(get(r, ctx), test)
+	return func(e *evaluation) bool {
+		return slices.ContainsFunc(get(e), test)
 	}, nil
 }
 

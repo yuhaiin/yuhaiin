@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -45,13 +46,21 @@ func NewIPv6Batch(batchSize int, conn net.PacketConn) *Batch {
 	}
 }
 
-func (b *Batch) WriteBatch(buf [][]byte, addr *net.UDPAddr) error {
+// WriteBatch sends each packet of buf without its first offset bytes.
+func (b *Batch) WriteBatch(buf [][]byte, addr *net.UDPAddr, offset int) error {
 	buffsPtr := b.pool.Get().(*[]ipv6.Message)
 	defer b.pool.Put(buffsPtr)
-	buffs := *buffsPtr
+	for chunk := range slices.Chunk(buf, len(*buffsPtr)) {
+		if err := b.writeBatch(*buffsPtr, chunk, addr, offset); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
+func (b *Batch) writeBatch(buffs []ipv6.Message, buf [][]byte, addr *net.UDPAddr, offset int) error {
 	for i, b := range buf {
-		buffs[i].Buffers = [][]byte{b}
+		buffs[i].Buffers = [][]byte{b[offset:]}
 		buffs[i].Addr = addr
 		buffs[i].OOB = buffs[i].OOB[:0]
 	}

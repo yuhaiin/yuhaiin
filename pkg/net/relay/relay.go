@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"reflect"
+	"slices"
 	"syscall"
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
@@ -121,18 +122,22 @@ func RelayContext(ctx context.Context, rw1, rw2 io.ReadWriteCloser, logMsgs ...a
 }
 
 func relayWithWriters(rw1, rw2 io.ReadWriteCloser, up, down io.Writer, logMsgs ...any) {
-	logMsgs = append(logMsgs, slog.Any("rw1_type", reflect.TypeOf(rw1)), slog.Any("rw2_type", reflect.TypeOf(rw2)))
+	logCopyError := func(msg string, err error) {
+		if err != nil {
+			logE(msg, err, append(slices.Clone(logMsgs), slog.Any("rw1_type", reflect.TypeOf(rw1)), slog.Any("rw2_type", reflect.TypeOf(rw2)))...)
+		}
+	}
 	wait := make(chan struct{})
 	go func() {
 		defer close(wait)
 		_, err := Copy(up, rw1)
-		logE("relay rw1 -> rw2", err, logMsgs...)
+		logCopyError("relay rw1 -> rw2", err)
 		closeWrite(rw2) // make another Copy exit
 		closeRead(rw1)
 	}()
 
 	_, err := Copy(down, rw2)
-	logE("relay rw2 -> rw1", err, logMsgs...)
+	logCopyError("relay rw2 -> rw1", err)
 	closeWrite(rw1)
 	closeRead(rw2)
 

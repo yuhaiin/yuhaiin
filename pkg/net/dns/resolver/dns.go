@@ -221,6 +221,18 @@ func (c *client) LookupIP(ctx context.Context, domain string, opts ...func(*neta
 
 	log.Debug("lookup ipv4 and ipv6", "domain", domain)
 
+	// A cached answer needs no goroutine. If it is gone by the time it is read,
+	// the lookups only run one after the other.
+	question := netapi.DNSQuestion{Name: system.AbsDomain(domain), Qtype: dns.TypeA, Qclass: dns.ClassINET}
+	if _, _, cached := c.rawStore.LoadOptimistically(CacheKeyFromQuestion(question)); cached {
+		a, aerr := c.lookupIP(ctx, domain, dns.TypeA)
+		aaaa, aaaaerr := c.lookupIP(ctx, domain, dns.TypeAAAA)
+		if aerr != nil && aaaaerr != nil {
+			return nil, mergerError(aerr, aaaaerr)
+		}
+		return &netapi.IPs{A: a, AAAA: aaaa}, nil
+	}
+
 	wg := getWaitGroup()
 	defer putWaitGroup(wg)
 

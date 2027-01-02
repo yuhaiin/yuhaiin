@@ -246,6 +246,9 @@ func (s *ConnOptions) TakeDNSRouteDecision(domain string) (any, bool) {
 	return r.decision, true
 }
 
+// RouteIPsKnown reports that RouteIPs will not look anything up.
+func (s *ConnOptions) RouteIPsKnown() bool { return s.routeCache != nil }
+
 func (s *ConnOptions) RouteIPs(ctx context.Context, addr Address) (*IPs, error) {
 	if rc := s.routeCache; rc != nil {
 		return rc.ips, rc.err

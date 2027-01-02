@@ -55,6 +55,8 @@ func TestFakeIPCacheBoundsAndLeaseSurvivesReplacement(t *testing.T) {
 		t.Fatal("cannot acquire lease")
 	}
 	defer release()
+	// Without a hit since, the entry gets no second round.
+	p.cache.entries[p.cache.ips[ip]].referenced.Store(false)
 	for i := range fakeIPCacheCapacity {
 		if got := p.GetFakeIPForDomain(fmt.Sprintf("cache-%d.example", i)); !got.IsValid() {
 			t.Fatal("cannot fill cache")
@@ -283,5 +285,33 @@ func BenchmarkFakeIPCacheMemory(b *testing.B) {
 				runtime.KeepAlive(domains)
 			}
 		})
+	}
+}
+
+// A mapping in use survives any number of one-time lookups.
+func TestFakeIPCacheKeepsReferencedEntries(t *testing.T) {
+	c := newFakeIPCache(8)
+	now := time.Now()
+	addr := netip.MustParseAddr("198.18.0.1")
+	c.put("hot.example", addr, now.UnixNano())
+	for i := range 100 {
+		index, ok := c.domains["hot.example"]
+		if !ok {
+			t.Fatalf("evicted after %d other entries", i)
+		}
+		c.entries[index].touch(now)
+		addr = addr.Next()
+		c.put(fmt.Sprintf("once-%d.example", i), addr, now.UnixNano())
+		if len(c.domains) != len(c.ips) || len(c.domains) > 8 {
+			t.Fatalf("domains = %d, ips = %d", len(c.domains), len(c.ips))
+		}
+	}
+	// Unused, it is replaced within two rounds.
+	for i := range 16 {
+		addr = addr.Next()
+		c.put(fmt.Sprintf("late-%d.example", i), addr, now.UnixNano())
+	}
+	if _, ok := c.domains["hot.example"]; ok {
+		t.Fatal("an unused entry was never replaced")
 	}
 }

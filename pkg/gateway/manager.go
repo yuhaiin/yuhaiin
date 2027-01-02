@@ -73,7 +73,8 @@ type Manager struct {
 	serveACMEHTTP01     func(string, http.ResponseWriter, *http.Request) bool
 	internalConnections sync.Map
 	sessionsMu          sync.Mutex
-	sessions            map[net.Conn]interceptSession
+	sessions            map[net.Conn]*singleListener
+	interceptServer     *http.Server
 	sessionsClosed      bool
 }
 
@@ -95,7 +96,8 @@ func WithLocalAudit(f func(*netapi.Context, string, bool)) Option {
 }
 
 func NewManager(ctx context.Context, configs ConfigStore, authority *Authority, selectOutbound SelectOutbound, options ...Option) (*Manager, error) {
-	m := &Manager{store: configs, Authority: authority, selectOutbound: selectOutbound, listeners: make(map[string]*listenerRuntime), sessions: make(map[net.Conn]interceptSession)}
+	m := &Manager{store: configs, Authority: authority, selectOutbound: selectOutbound, listeners: make(map[string]*listenerRuntime), sessions: make(map[net.Conn]*singleListener)}
+	m.interceptServer = m.newInterceptServer()
 	for _, option := range options {
 		option(m)
 	}

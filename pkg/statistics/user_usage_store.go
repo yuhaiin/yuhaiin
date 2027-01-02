@@ -170,12 +170,14 @@ func (r *UserUsage) persistUsage(ctx context.Context, batch *usageBatch) error {
 	}
 	defer audit.Close()
 	now := time.Now().UnixMilli()
-	completed := false
+	completed := 0
 	// SQLite copies bound TEXT (SQLITE_TRANSIENT), so one encoding buffer is
 	// reused for every audit row instead of allocating and copying each one.
 	var data bytes.Buffer
 	for _, a := range batch.audit {
-		completed = completed || a.Result != "active"
+		if a.Result != "active" {
+			completed++
+		}
 		data.Reset()
 		if err := json.MarshalWrite(&data, a); err != nil {
 			return err
@@ -189,10 +191,12 @@ func (r *UserUsage) persistUsage(ctx context.Context, batch *usageBatch) error {
 			return err
 		}
 	}
-	if completed {
-		r.mu.Lock()
-		limit := r.options.MaxAuditRows
-		r.mu.Unlock()
+	r.mu.Lock()
+	limit := r.options.MaxAuditRows
+	r.mu.Unlock()
+	// maintainUsage applies the limit as well, whatever was added.
+	prune := completed != 0 && pruneDue(r.unprunedAudit+completed, limit)
+	if prune {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM user_usage_audit WHERE id IN (SELECT id FROM user_usage_audit WHERE result!='active' ORDER BY started_at DESC,id DESC LIMIT -1 OFFSET ?)`, limit); err != nil {
 			return err
 		}
@@ -200,7 +204,13 @@ func (r *UserUsage) persistUsage(ctx context.Context, batch *usageBatch) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO user_usage_flush(id,batch_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET batch_id=excluded.batch_id`, batch.id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if r.unprunedAudit += completed; prune {
+		r.unprunedAudit = 0
+	}
+	return nil
 }
 
 func (r *UserUsage) maintainUsage(ctx context.Context, o UsageOptions, now time.Time) error {

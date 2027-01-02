@@ -30,6 +30,8 @@ func sqlitePragmas() []string {
 			"PRAGMA synchronous = FULL",
 			"PRAGMA foreign_keys = ON",
 			"PRAGMA busy_timeout = 30000",
+			"PRAGMA temp_store = MEMORY",
+			"PRAGMA cache_size = -4096", // KiB
 		}
 	}
 
@@ -38,6 +40,8 @@ func sqlitePragmas() []string {
 		"PRAGMA synchronous = NORMAL",
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA busy_timeout = 5000",
+		"PRAGMA temp_store = MEMORY",
+		"PRAGMA cache_size = -4096", // KiB
 	}
 }
 
@@ -47,5 +51,6 @@ func sqliteReadPragmas() []string {
 		"PRAGMA query_only = ON",
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA busy_timeout = 5000",
+		"PRAGMA temp_store = MEMORY",
 	}
 }

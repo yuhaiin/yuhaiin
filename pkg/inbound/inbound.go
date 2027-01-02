@@ -65,8 +65,8 @@ type Inbound struct {
 
 	close context.CancelFunc
 
-	// udpChannel cache channel for udp
-	// the nat table is already use ringbuffer. so here just use buffer channel
+	// udpChannel queues DNS requests; other packets go to the nat table, which
+	// has its own queues.
 	udpChannel chan *netapi.Packet
 
 	interfaces *set.Set[string]
@@ -380,6 +380,19 @@ func (l *Inbound) HandleStream(meta *netapi.StreamMeta) {
 func (l *Inbound) HandlePacket(packet *netapi.Packet) {
 	metrics.Counter.AddPacketRequest()
 
+	// The NAT table queues per source and is safe for concurrent use, so packets
+	// enter it from the goroutine of their listener. That keeps the order of
+	// each source without funneling every inbound through one goroutine. DNS
+	// requests may wait for authorization and keep their own goroutine.
+	if !l.isDNSPacket(packet) {
+		if l.ctx.Err() == nil {
+			l.handlePacket(packet)
+		} else {
+			packet.DecRef()
+		}
+		return
+	}
+
 	select {
 	case l.udpChannel <- packet:
 	case <-l.ctx.Done():
@@ -413,9 +426,13 @@ func (l *Inbound) loopudp() {
 	}
 }
 
+func (l *Inbound) isDNSPacket(packet *netapi.Packet) bool {
+	return l.dnsHandler != nil && (packet.IsDNSRequest() || l.shouldHijackDNS(packet.Dst().Port()))
+}
+
 func (l *Inbound) handlePacket(packet *netapi.Packet) {
 	defer packet.DecRef()
-	dnsRequest := l.dnsHandler != nil && (packet.IsDNSRequest() || l.shouldHijackDNS(packet.Dst().Port()))
+	dnsRequest := l.isDNSPacket(packet)
 	if !packet.Identity.Valid() {
 		if dnsRequest {
 			rejectDNSTrace(l.beginDNSTrace("udp", packet.Src(), packet.Identity, packet.InboundID(), packet.InboundName()), packet.GetPayload(), netapi.DNSStageAuthorization, "identity_invalid", errIdentityInvalid)
@@ -754,8 +771,7 @@ func (h *handlerWrap) HandlePacket(packet *netapi.Packet) {
 	if h.counters != nil {
 		h.counters.packets.Add(1)
 	}
-	netapi.WithInboundName(h.name)(packet)
-	netapi.WithInboundID(h.id)(packet)
+	packet.SetInbound(h.name, h.id)
 	h.handler.HandlePacket(packet)
 }
 

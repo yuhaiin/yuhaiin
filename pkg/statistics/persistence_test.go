@@ -5,35 +5,45 @@ import (
 	"testing"
 	"time"
 
-	contractconnection "github.com/Asutorufa/yuhaiin/pkg/contract/connection"
-
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 )
 
-func TestPendingMetadataSurvivesConcurrentCommit(t *testing.T) {
-	store, err := storagesqlite.Open(t.Context(), t.TempDir()+"/state.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	s, h := newSQLiteInfoStore(store.DB()), newSQLiteHistory(store.DB())
-	defer s.Close()
-	defer h.Close()
-	p := newConnectionPersistence(store.DB(), s, h)
-	// Stop the worker so the allInfos read/commit/overlay interleaving is deterministic.
-	close(p.stop)
-	<-p.done
-	p.Store(1, performanceInfo(1))
-	ids := []uint64{1}
-	infos := p.loadMany(ids, func(ids []uint64) []contractconnection.Connection {
-		infos := s.loadMany(ids)
-		if err := p.flush(); err != nil {
+func TestConnectionHistoryIsPrunedInBatches(t *testing.T) {
+	c := NewSQLiteConnStore(t.TempDir()+"/state.db", nil)
+	defer c.Close()
+	limit := int(configuration.HistorySize)
+	count := func() (rows int) {
+		t.Helper()
+		if err := c.sqliteDB.Read().QueryRow(`SELECT COUNT(*) FROM connection_history`).Scan(&rows); err != nil {
 			t.Fatal(err)
 		}
-		return infos
-	})
-	if infos[0].Addr != performanceInfo(1).Addr {
-		t.Fatalf("metadata lost between database snapshot and overlay: %+v", infos[0])
+		return rows
+	}
+	id := uint64(0)
+	add := func(n int) {
+		t.Helper()
+		for range n {
+			id++
+			info := performanceInfo(id)
+			info.Addr = formatUint64(id)
+			c.persistence.Store(info)
+		}
+		if err := c.persistence.flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(limit + 50)
+	if got := count(); got > limit+limit/10 {
+		t.Fatalf("rows = %d, limit %d", got, limit)
+	}
+	for range 40 {
+		add(limit / 40)
+		if got := count(); got > limit+limit/10+limit/40 {
+			t.Fatalf("rows = %d, limit %d", got, limit)
+		}
+	}
+	if got := len(c.history.Get().Items); got != limit {
+		t.Fatalf("listed %d rows, want %d", got, limit)
 	}
 }
 

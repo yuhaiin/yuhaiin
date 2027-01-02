@@ -64,12 +64,12 @@ func TestGatewayPoolDoesNotReuseRetiredAuthenticationGeneration(t *testing.T) {
 	address, _ := netapi.ParseAddress("tcp", "192.0.2.8:80")
 	first := &proxyauth.Identity{UserID: "alice", CredentialID: "phone", Context: t.Context()}
 	selection := Selection{Identity: "direct", Proxy: netapi.NewErrProxy(nil), Destination: address, TrafficScope: "phone", TrafficGeneration: first}
-	old, release, err := pool.borrow(selection, "http://service.example", contract.Upstream{})
+	old, release, err := pool.borrow(selection, contract.Upstream{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	release()
-	same, release, err := pool.borrow(selection, "http://service.example", contract.Upstream{})
+	same, release, err := pool.borrow(selection, contract.Upstream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGatewayPoolDoesNotReuseRetiredAuthenticationGeneration(t *testing.T) {
 		t.Fatal("unchanged identity lost keepalive")
 	}
 	selection.TrafficGeneration = &proxyauth.Identity{UserID: first.UserID, CredentialID: first.CredentialID, Context: t.Context()}
-	fresh, release, err := pool.borrow(selection, "http://service.example", contract.Upstream{})
+	fresh, release, err := pool.borrow(selection, contract.Upstream{})
 	if err != nil {
 		t.Fatal(err)
 	}

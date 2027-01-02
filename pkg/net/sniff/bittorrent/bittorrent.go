@@ -1,14 +1,8 @@
 package bittorrent
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
-	"io"
-	"math"
-	"time"
-
-	"github.com/Asutorufa/yuhaiin/pkg/utils/system"
 )
 
 type SniffHeader struct{}
@@ -36,66 +30,42 @@ func SniffBittorrent(b []byte) (*SniffHeader, error) {
 	return nil, errNotBittorrent
 }
 
+const (
+	utpHeaderLen = 20
+	// ST_SYN (4) in the high nibble, protocol version 1 in the low one.
+	utpSynVersion1 = 4<<4 | 1
+)
+
+// SniffUTP reports whether b is the SYN that opens a uTP (BEP 29) connection.
+//
+// Only SYN is accepted. A match routes the flow directly, and the other types
+// have no reliable signature: a WireGuard handshake initiation starts like a
+// valid ST_DATA header. The timestamp does not help either, because its clock
+// has an arbitrary epoch and wraps every 71 minutes. A SYN has received nothing
+// yet, so its timestamp difference and ack number are zero.
 func SniffUTP(b []byte) (*SniffHeader, error) {
-	if len(b) < 20 {
+	if len(b) < utpHeaderLen {
 		return nil, ErrNoClue
 	}
 
-	buffer := bytes.NewBuffer(b)
-
-	var typeAndVersion uint8
-
-	if binary.Read(buffer, binary.BigEndian, &typeAndVersion) != nil {
-		return nil, ErrNoClue
-	} else if b[0]>>4&0xF > 4 || b[0]&0xF != 1 {
+	if b[0] != utpSynVersion1 ||
+		binary.BigEndian.Uint32(b[8:12]) != 0 || // timestamp_difference_microseconds
+		binary.BigEndian.Uint16(b[18:20]) != 0 { // ack_nr
 		return nil, errNotBittorrent
 	}
 
-	var extension uint8
-
-	if binary.Read(buffer, binary.BigEndian, &extension) != nil {
-		return nil, ErrNoClue
-	} else if extension != 0 && extension != 1 {
-		return nil, errNotBittorrent
-	}
-
+	// Extensions follow the fixed header as [next type, length, data...]. Known
+	// types are 1 (selective ack) and 2 (extension bits).
+	extension, rest := b[1], b[utpHeaderLen:]
 	for extension != 0 {
-		if extension != 1 {
+		if extension > 2 {
 			return nil, errNotBittorrent
 		}
-		if binary.Read(buffer, binary.BigEndian, &extension) != nil {
-			return nil, ErrNoClue
+		if len(rest) < 2 || len(rest)-2 < int(rest[1]) {
+			return nil, errNotBittorrent
 		}
-
-		var length uint8
-		if err := binary.Read(buffer, binary.BigEndian, &length); err != nil {
-			return nil, ErrNoClue
-		}
-		if ReadBytes(buffer, int(length)) != nil {
-			return nil, ErrNoClue
-		}
-	}
-
-	if ReadBytes(buffer, 2) != nil {
-		return nil, ErrNoClue
-	}
-
-	var timestamp uint32
-	if err := binary.Read(buffer, binary.BigEndian, &timestamp); err != nil {
-		return nil, ErrNoClue
-	}
-	if math.Abs(float64(system.NowUnixMicro()-int64(timestamp))) > float64(24*time.Hour) {
-		return nil, errNotBittorrent
+		extension, rest = rest[0], rest[2+int(rest[1]):]
 	}
 
 	return &SniffHeader{}, nil
-}
-
-func ReadBytes(buf *bytes.Buffer, n int) error {
-	if buf.Len() < n {
-		return io.EOF
-	}
-
-	buf.Next(n)
-	return nil
 }

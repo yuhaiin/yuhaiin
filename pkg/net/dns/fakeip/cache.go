@@ -25,6 +25,10 @@ type fakeIPCacheEntry struct {
 	domain    string
 	ip        netip.Addr
 	lastTouch atomic.Int64
+	// referenced is set by a hit and gives the entry another round before it is
+	// replaced (the CLOCK algorithm). Unlike moving an entry in a list, it needs
+	// no more than the shared lock.
+	referenced atomic.Bool
 }
 
 func newFakeIPCache(capacity int) fakeIPCache {
@@ -36,6 +40,9 @@ func newFakeIPCache(capacity int) fakeIPCache {
 // Pool readers hold the shared RLock; only the sampled touch timestamp changes
 // on a hit. Queue the corresponding durable touch before dropping that lock.
 func (e *fakeIPCacheEntry) touch(now time.Time) bool {
+	if !e.referenced.Load() { // do not write to a shared cache line on each hit
+		e.referenced.Store(true)
+	}
 	previous := e.lastTouch.Load()
 	return now.UnixNano()-previous >= sqliteFakeIPTouchInterval.Nanoseconds() && e.lastTouch.CompareAndSwap(previous, now.UnixNano())
 }
@@ -68,11 +75,16 @@ func (c *fakeIPCache) put(domain string, ip netip.Addr, lastUsedAt int64) {
 		c.domains = make(map[string]int, c.capacity)
 		c.ips = make(map[netip.Addr]int, c.capacity)
 	}
+	// Hits are excluded here, so this ends within two rounds.
 	index := c.next
+	for c.entries[index].ip.IsValid() && c.entries[index].referenced.Swap(false) {
+		index = (index + 1) % len(c.entries)
+	}
 	if c.entries[index].ip.IsValid() {
 		c.remove(index)
 	}
 	e := &c.entries[index]
+	e.referenced.Store(false)
 	e.domain, e.ip = strings.Clone(domain), ip
 	e.lastTouch.Store(lastUsedAt)
 	c.domains[e.domain], c.ips[ip] = index, index

@@ -37,7 +37,7 @@ func TestMultiValueConditionMatches(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := match(httptest.NewRequest("GET", tc.url, nil), ctx); got != tc.want {
+			if got := match(&evaluation{request: httptest.NewRequest("GET", tc.url, nil), ctx: ctx}); got != tc.want {
 				t.Fatalf("matched %v, want %v", got, tc.want)
 			}
 		})
@@ -71,7 +71,7 @@ func TestMultiValueHeadersAndQuery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !match(r, ctx) {
+		if !match(&evaluation{request: r, ctx: ctx}) {
 			t.Fatalf("query/header values did not match: %+v", c)
 		}
 	}
@@ -103,7 +103,7 @@ func BenchmarkConditionMultiValues(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					if !match(r, ctx) {
+					if !match(&evaluation{request: r, ctx: ctx}) {
 						b.Fatal("unexpected miss")
 					}
 				}

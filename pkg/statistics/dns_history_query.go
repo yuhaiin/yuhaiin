@@ -220,8 +220,10 @@ func (h *DNSHistory) List(ctx context.Context, r contract.ListRequest) (contract
 		return contract.ListResponse{}, err
 	}
 	var total int
-	if err := h.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM dns_query_history`+w.sql(), w.args...).Scan(&total); err != nil {
-		return contract.ListResponse{}, err
+	if !r.SkipTotal {
+		if err := h.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM dns_query_history`+w.sql(), w.args...).Scan(&total); err != nil {
+			return contract.ListResponse{}, err
+		}
 	}
 	if r.Page < 0 || r.Page > dnsHistoryMaxPage || r.Page > 1 && r.Cursor != "" {
 		return contract.ListResponse{}, badDNSHistoryRequest("invalid page")

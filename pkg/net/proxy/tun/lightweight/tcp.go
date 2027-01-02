@@ -188,11 +188,14 @@ func (s *Stack) newTCP(k flowKey, state TCPState) (*TCPConn, error) {
 	if k.local.Addr().Is6() {
 		peerMSS = 1220
 	}
-	cc, err := congestion.New(s.config.CongestionControl, congestion.Config{MSS: uint64(min(mss, peerMSS)), MaxWindow: uint64(s.config.SendBuffer)})
-	if err != nil {
-		return nil, err
+	c := &TCPConn{stack: s, key: k, state: state, iss: iss, sndUna: iss, sndNxt: iss, sndEnd: iss, mss: min(mss, peerMSS), pathMSS: mss, peerScale: -1, receiveLimit: s.config.ReceiveBuffer, rto: time.Second, born: time.Now(), lastActive: time.Now()}
+	// A passive open knows the peer's options and sets its controller next.
+	if state != SynReceived {
+		if err := c.newController(); err != nil {
+			return nil, err
+		}
 	}
-	c := &TCPConn{stack: s, key: k, state: state, iss: iss, sndUna: iss, sndNxt: iss, sndEnd: iss, mss: min(mss, peerMSS), pathMSS: mss, peerScale: -1, receiveLimit: s.config.ReceiveBuffer, rto: time.Second, controller: cc, born: time.Now(), lastActive: time.Now()}
+	var err error
 	c.detector, err = recovery.New(s.config.LossRecovery)
 	if err != nil {
 		return nil, err
@@ -478,12 +481,11 @@ func (c *TCPConn) negotiate(o tcpOptions) error {
 	if c.peerScale < 0 {
 		c.ownScale = 0
 	}
-	cc, err := congestion.New(c.stack.config.CongestionControl, congestion.Config{MSS: uint64(c.mss), MaxWindow: uint64(c.stack.config.SendBuffer)})
-	if err != nil {
-		return err
-	}
-	c.controller = cc
-	return nil
+	return c.newController()
+}
+func (c *TCPConn) newController() (err error) {
+	c.controller, err = congestion.New(c.stack.config.CongestionControl, congestion.Config{MSS: uint64(c.mss), MaxWindow: uint64(c.stack.config.SendBuffer)})
+	return err
 }
 func (s *Stack) reset(p Packet) {
 	b := p.Payload

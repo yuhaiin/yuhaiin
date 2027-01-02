@@ -6,16 +6,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 )
 
 type FilterReport = contract.FilterReport
+
+// urlFilter keeps the pattern as text: a list can have 50000 rules, and a
+// regular expression for each takes far more memory and time.
 type urlFilter struct {
-	expression *regexp.Regexp
-	exception  bool
+	pattern   string // from the first "/", empty for every URL of the host
+	end       bool   // anchored at the end
+	exception bool
 }
 type filterPolicy struct {
 	byHost  map[string][]urlFilter
@@ -90,27 +93,34 @@ func parseURLFilter(text string) (string, urlFilter, error) {
 		return "", f, errors.New("invalid filter domain")
 	}
 	host = hostname(host)
-	var pattern strings.Builder
-	pattern.WriteString("^")
-	if strings.Contains(text, "/") {
-		path = "/" + path
-		for _, part := range strings.SplitAfter(path, "*") {
-			star := strings.HasSuffix(part, "*")
-			if star {
-				part = strings.TrimSuffix(part, "*")
-			}
-			pattern.WriteString(regexp.QuoteMeta(part))
-			if star {
-				pattern.WriteString(".*")
-			}
+	if i := strings.IndexByte(text, '/'); i >= 0 {
+		f.pattern = text[i:]
+	}
+	f.end = end
+	return host, f, nil
+}
+
+// match reports whether the pattern matches the start of path, or all of it
+// with a final anchor. "*" stands for any text.
+func (f urlFilter) match(path string) bool {
+	part, rest, wildcard := strings.Cut(f.pattern, "*")
+	if !strings.HasPrefix(path, part) {
+		return false
+	}
+	path = path[len(part):]
+	for wildcard {
+		part, rest, wildcard = strings.Cut(rest, "*")
+		if f.end && !wildcard {
+			return strings.HasSuffix(path, part)
 		}
+		// The first occurrence leaves the most text for the other parts.
+		i := strings.Index(path, part)
+		if i < 0 {
+			return false
+		}
+		path = path[i+len(part):]
 	}
-	if end {
-		pattern.WriteString("$")
-	}
-	re, err := regexp.Compile(pattern.String())
-	f.expression = re
-	return host, f, err
+	return !f.end || path == ""
 }
 
 func (p *filterPolicy) blocked(r *http.Request) bool {
@@ -126,12 +136,14 @@ func (p *filterPolicy) blocked(r *http.Request) bool {
 			path = r.URL.RequestURI()
 		}
 		for _, f := range filters {
-			if f.expression.MatchString(path) {
-				if f.exception {
-					return false
-				}
-				blocked = true
+			// Once blocked, only an exception can change the result.
+			if (blocked && !f.exception) || !f.match(path) {
+				continue
 			}
+			if f.exception {
+				return false
+			}
+			blocked = true
 		}
 		_, rest, ok := strings.Cut(host, ".")
 		if !ok {

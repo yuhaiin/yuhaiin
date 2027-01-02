@@ -94,6 +94,15 @@ func (c *UDPConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	return n, addr, err
 }
 
+// ReadFromUDPAddrPort is ReadFrom without allocating the address.
+func (c *UDPConn) ReadFromUDPAddrPort(b []byte) (int, netip.AddrPort, error) {
+	n, addr, err := c.UDPConn.ReadFromUDPAddrPort(b)
+	if err != nil && c.invalid.Load() {
+		err = errors.Join(err, netstate.ErrInvalidated)
+	}
+	return n, addr, err
+}
+
 func (c *UDPConn) Close() error {
 	c.once.Do(func() {
 		c.closed.Store(true)

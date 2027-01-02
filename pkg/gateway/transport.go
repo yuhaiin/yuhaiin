@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -36,10 +37,12 @@ func ProxyIdentity(proxy netapi.Proxy) string {
 }
 
 type transportKey struct {
-	identity, destination, origin, serverName, trust string
-	trafficScope                                     string
-	trafficGeneration                                *proxyauth.Identity
-	connectMS, idleMS, requestMS, maxConns           int
+	// The request origin is not part of the key: a transport pools its
+	// connections per origin itself.
+	identity, destination, serverName, trust string
+	trafficScope                             string
+	trafficGeneration                        *proxyauth.Identity
+	connectMS, idleMS, requestMS, maxConns   int
 }
 type transportEntry struct {
 	transport *http.Transport
@@ -53,20 +56,21 @@ type transportEntry struct {
 type TransportPool struct {
 	mu       sync.Mutex
 	entries  map[transportKey]*transportEntry
+	roots    map[string]*x509.CertPool // parsed bundles by PEM text
 	clock    uint64
 	capacity int
 	closed   bool
 }
 
 func NewTransportPool(capacity int) *TransportPool {
-	return &TransportPool{entries: make(map[transportKey]*transportEntry), capacity: max(capacity, 1)}
+	return &TransportPool{entries: make(map[transportKey]*transportEntry), roots: make(map[string]*x509.CertPool), capacity: max(capacity, 1)}
 }
 
-func (p *TransportPool) borrow(s Selection, origin string, u contract.Upstream) (*http.Transport, func(), error) {
+func (p *TransportPool) borrow(s Selection, u contract.Upstream) (*http.Transport, func(), error) {
 	if s.Proxy == nil || s.Destination == nil || s.Identity == "" {
 		return nil, nil, errors.New("outbound selection is incomplete")
 	}
-	key := transportKey{identity: s.Identity, destination: s.Destination.String(), origin: origin, serverName: u.ServerName, trust: u.TrustPEM, trafficScope: s.TrafficScope, trafficGeneration: s.TrafficGeneration, connectMS: u.ConnectTimeoutMS, idleMS: u.IdleTimeoutMS, requestMS: u.RequestTimeoutMS, maxConns: u.MaxConnections}
+	key := transportKey{identity: s.Identity, destination: s.Destination.String(), serverName: u.ServerName, trust: u.TrustPEM, trafficScope: s.TrafficScope, trafficGeneration: s.TrafficGeneration, connectMS: u.ConnectTimeoutMS, idleMS: u.IdleTimeoutMS, requestMS: u.RequestTimeoutMS, maxConns: u.MaxConnections}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.clock++
@@ -74,9 +78,14 @@ func (p *TransportPool) borrow(s Selection, origin string, u contract.Upstream) 
 	if e == nil {
 		config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.ServerName}
 		if u.TrustPEM != "" {
-			roots, err := cert.LoadRootCAs(u.TrustPEM)
-			if err != nil {
-				return nil, nil, fmt.Errorf("upstream trust: %w", err)
+			// The bundles come from the upstreams of one configuration.
+			roots := p.roots[u.TrustPEM]
+			if roots == nil {
+				var err error
+				if roots, err = cert.LoadRootCAs(u.TrustPEM); err != nil {
+					return nil, nil, fmt.Errorf("upstream trust: %w", err)
+				}
+				p.roots[u.TrustPEM] = roots
 			}
 			config.RootCAs = roots
 		}

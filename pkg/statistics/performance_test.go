@@ -47,82 +47,34 @@ func BenchmarkAllInfos(b *testing.B) {
 	}
 }
 
-func TestAllInfosReadsCurrentPersistedData(t *testing.T) {
+func TestAllInfosListsTrackedConnections(t *testing.T) {
 	c := NewSQLiteConnStore(filepath.Join(t.TempDir(), "state.db"), nil)
 	defer c.Close()
 	c.storeConnection(performanceConnection(1), performanceInfo(1))
 	if err := c.persistence.flush(); err != nil {
 		t.Fatal(err)
 	}
-	// Runtime membership remains authoritative, including metadata write
-	// failures. Persisted rows for untracked connections must not be exposed.
+	// Runtime membership is authoritative: metadata alone is not a connection,
+	// and a connection without metadata is listed by its ID.
 	c.connStore.Store(2, performanceConnection(2))
 	c.infoStore.Store(3, performanceInfo(3))
-	info := performanceInfo(1)
-	info.Addr = "updated.example:443"
-	data, err := encodeStatisticJSON(info)
-	if err != nil {
-		t.Fatal(err)
+	infos := make(map[string]string)
+	for _, info := range c.allInfos() {
+		infos[info.ID] = info.Addr
 	}
-	if _, err = c.sqliteDB.Write().ExecContext(t.Context(), "UPDATE connection_sessions SET summary_json=? WHERE id=1", data); err != nil {
-		t.Fatal(err)
-	}
-	infos := c.allInfos()
-	if len(infos) != 2 {
+	if len(infos) != 2 || infos["1"] != performanceInfo(1).Addr || infos["2"] != "" {
 		t.Fatalf("infos=%+v", infos)
 	}
-	for _, info := range infos {
-		switch info.ID {
-		case "1":
-			if info.Addr != "updated.example:443" {
-				t.Fatal("metadata cached stale SQLite state")
-			}
-		case "2":
-			if info.Addr != "" {
-				t.Fatal("missing metadata did not return ID-only fallback")
-			}
-		default:
-			t.Fatalf("unexpected connection ID %s", info.ID)
-		}
-	}
-}
-
-func TestSQLiteConnectionRecordIsAtomic(t *testing.T) {
-	c := NewSQLiteConnStore(filepath.Join(t.TempDir(), "state.db"), nil)
-	defer c.Close()
-	if _, err := c.sqliteDB.Write().Exec(`CREATE TRIGGER fail_history BEFORE INSERT ON connection_history BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+	var sessions int
+	if err := c.sqliteDB.Read().QueryRow(`SELECT COUNT(*) FROM connection_sessions`).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
-	s := c.infoStore.(*sqliteInfoStore)
-	h := c.history.(*SQLiteHistory)
-	info := performanceInfo(1)
-	if err := storeSQLiteConnection(s, h, 1, info); err == nil {
-		t.Fatal("failed history write accepted")
+	if sessions != 0 {
+		t.Fatalf("%d open connections written to disk", sessions)
 	}
-	var count int
-	if err := c.sqliteDB.Read().QueryRow(`SELECT COUNT(*) FROM connection_sessions`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
-		t.Fatal("session persisted despite failed history write")
-	}
-	if _, err := c.sqliteDB.Write().Exec(`DROP TRIGGER fail_history`); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := storeSQLiteConnection(s, h, 1, info); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var session, history string
-	if err := c.sqliteDB.Read().QueryRow(`SELECT summary_json FROM connection_sessions WHERE id=1`).Scan(&session); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.sqliteDB.Read().QueryRow(`SELECT last_connection_json,hit_count FROM connection_history`).Scan(&history, &count); err != nil {
-		t.Fatal(err)
-	}
-	if session != history || count != 2 {
-		t.Fatalf("session/history mismatch or lost hit count: %d", count)
+	c.Remove(1)
+	if _, ok := c.infoStore.Load(1); ok {
+		t.Fatal("closed connection kept its metadata")
 	}
 }
 

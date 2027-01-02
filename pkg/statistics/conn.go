@@ -1,6 +1,7 @@
 package statistics
 
 import (
+	"errors"
 	"io"
 	"net"
 
@@ -34,6 +35,22 @@ func (s *conn) Close() error {
 		s.onClose()
 	}
 	return err
+}
+
+// Keep transport half-close available through accounting. Without it, relay falls
+// back to Close when the client sends EOF and loses the rest of the response.
+func (s *conn) CloseWrite() error {
+	if conn, ok := s.Conn.(interface{ CloseWrite() error }); ok {
+		return conn.CloseWrite()
+	}
+	return errors.ErrUnsupported
+}
+
+func (s *conn) CloseRead() error {
+	if conn, ok := s.Conn.(interface{ CloseRead() error }); ok {
+		return conn.CloseRead()
+	}
+	return errors.ErrUnsupported
 }
 
 func (s *conn) Write(b []byte) (_ int, err error) {

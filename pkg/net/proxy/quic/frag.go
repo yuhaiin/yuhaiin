@@ -172,21 +172,36 @@ _retry:
 }
 
 func (c *ConnectionPacketConn) Write(b []byte, id uint64) error {
-	buf := pool.GetBytes(8 + len(b))
-	defer pool.PutBytes(buf)
+	// Reserve the type byte of a single frame, so that a datagram which needs no
+	// splitting is sent from this buffer.
+	frame := pool.GetBytes(1 + 8 + len(b))
+	defer pool.PutBytes(frame)
 
-	binary.BigEndian.PutUint64(buf, id)
-	copy(buf[8:], b)
+	frame[0] = byte(FragmentTypeSingle)
+	binary.BigEndian.PutUint64(frame[1:], id)
+	copy(frame[1+8:], b)
 
-	return c.write(buf)
+	return c.write(frame)
 }
 
-func (c *ConnectionPacketConn) write(buf []byte) error {
+// write sends a single frame, split when it exceeds the datagram size.
+func (c *ConnectionPacketConn) write(single []byte) error {
 	maxSize := c.MaxDatagramFrameSize.Load()
 	retry := false
 
+	if int64(len(single)) < maxSize {
+		err := c.conn.SendDatagram(single)
+		te, ok := err.(*quic.DatagramTooLargeError)
+		if !ok {
+			return err
+		}
+		c.MaxDatagramFrameSize.Store(te.MaxDatagramPayloadSize)
+		maxSize = te.MaxDatagramPayloadSize
+		retry = true
+	}
+
 _retry:
-	buffers := c.frag.Split(buf, int(maxSize))
+	buffers := c.frag.Split(single[1:], int(maxSize))
 	defer func() {
 		for _, v := range buffers {
 			pool.PutBytes(v)

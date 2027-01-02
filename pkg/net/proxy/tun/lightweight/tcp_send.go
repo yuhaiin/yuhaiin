@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
@@ -258,6 +257,7 @@ func (c *TCPConn) recordTransmission(v *sendSegment, now time.Time, retrans bool
 	}
 	if newTransmission {
 		v.firstSent = now
+		c.txSent++
 	}
 	v.appLimited = c.appLimitedUntil > 0
 	c.controller.OnPacketSent(congestion.SentPacket{Now: now, Bytes: uint64(v.length()), BytesInFlight: c.flight(), Delivered: c.delivered, AppLimited: v.appLimited, IdleRestart: idle, Retransmission: retrans})
@@ -450,28 +450,21 @@ func (c *TCPConn) transmitGroup(index int, now time.Time, budget int) int {
 
 // New transmissions form a suffix. Only loss and PMTU feedback can make a
 // sent entry runnable again; scan that prefix only while such repair is pending.
-// Binary search remains valid across ACK pops, partial splits and queue compaction.
 func (c *TCPConn) nextSendIndex() int {
-	values := c.tx.values()
-	n := len(c.sentSegments())
 	if c.repairPending {
-		for i, v := range values[:n] {
+		for i, v := range c.sentSegments() {
 			if v.resend || v.lossReported {
 				return i
 			}
 		}
 		c.repairPending = false
 	}
-	return n
+	return c.txSent
 }
 
 // Transmissions always form a prefix. Do not scan megabytes of queued,
 // untransmitted application data for every SACK at a remote bottleneck.
-func (c *TCPConn) sentSegments() []*sendSegment {
-	values := c.tx.values()
-	n := sort.Search(len(values), func(i int) bool { return values[i].transmissions == 0 })
-	return values[:n]
-}
+func (c *TCPConn) sentSegments() []*sendSegment { return c.tx.values()[:c.txSent] }
 
 // deliverySample keeps a value snapshot: ACK processing can release or mutate
 // the source descriptor before the controller consumes its timing information.
@@ -565,6 +558,7 @@ func (c *TCPConn) processAck(ack, wnd, seq uint32, o tcpOptions, now time.Time, 
 			}
 			if n == v.length() {
 				c.tx.pop()
+				c.txSent--
 				c.txBytes -= len(v.data)
 				fin := v.flags&flagFIN != 0
 				c.stack.buffers.releaseSegment(v)

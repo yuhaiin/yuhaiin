@@ -3,6 +3,7 @@ package aead
 import (
 	"crypto/cipher"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -54,7 +55,7 @@ func (w *writer) Write(p []byte) (n int, err error) {
 		return
 	}
 
-	buf := pool.GetBytes(2 + w.aead.Overhead() + w.maxPayloadSize + w.aead.Overhead())
+	buf := pool.GetBytes(2 + w.aead.Overhead() + min(len(p), w.maxPayloadSize) + w.aead.Overhead())
 	defer pool.PutBytes(buf)
 
 	for pLen := len(p); pLen > 0; {
@@ -86,9 +87,12 @@ func (w *writer) Write(p []byte) (n int, err error) {
 }
 
 type reader struct {
-	io.Reader
 	cipher.AEAD
-	nonce    []byte
+	frames         FrameReader
+	nonce          []byte
+	maxPayloadSize int
+
+	// buf is pooled. It exists only while leftover holds a part of it.
 	buf      []byte
 	leftover []byte
 
@@ -97,44 +101,40 @@ type reader struct {
 
 func NewReader(r io.Reader, nonce []byte, aead cipher.AEAD, maxPayloadSize int) *reader {
 	return &reader{
-		Reader: r,
-		AEAD:   aead,
-		buf:    make([]byte, maxPayloadSize+aead.Overhead()),
-		nonce:  nonce,
+		frames:         NewFrameReader(r, 2+aead.Overhead()),
+		AEAD:           aead,
+		maxPayloadSize: maxPayloadSize,
+		nonce:          nonce,
 	}
 }
 
-// read and decrypt a record into the internal buffer. Return decrypted payload length and any error encountered.
-func (r *reader) read() (int, error) {
-	// decrypt payload size
-	buf := r.buf[:2+r.Overhead()]
-	_, err := io.ReadFull(r.Reader, buf)
+// header reads and decrypts the payload size of the next record.
+func (r *reader) header() (int, error) {
+	buf, err := r.frames.Header()
 	if err != nil {
 		return 0, err
 	}
-
 	_, err = r.Open(buf[:0], r.nonce, buf, nil)
 	increment(r.nonce)
 	if err != nil {
 		return 0, err
 	}
-
 	size := int(binary.BigEndian.Uint16(buf[:2]))
-
-	// decrypt payload
-	buf = r.buf[:size+r.Overhead()]
-	_, err = io.ReadFull(r.Reader, buf)
-	if err != nil {
-		return 0, err
+	if size > r.maxPayloadSize {
+		return 0, fmt.Errorf("aead: payload size %d exceeds %d", size, r.maxPayloadSize)
 	}
-
-	_, err = r.Open(buf[:0], r.nonce, buf, nil)
-	increment(r.nonce)
-	if err != nil {
-		return 0, err
-	}
-
 	return size, nil
+}
+
+// payload reads the payload of a record into buf and decrypts it in place.
+func (r *reader) payload(buf []byte, size int) error {
+	sealed := size + r.Overhead()
+	if err := r.frames.Payload(buf, sealed); err != nil {
+		return err
+	}
+	_, err := r.Open(buf[:0], r.nonce, buf[:sealed], nil)
+	increment(r.nonce)
+	return err
 }
 
 // Read reads from the embedded io.Reader, decrypts and writes to b.
@@ -144,19 +144,40 @@ func (r *reader) Read(b []byte) (int, error) {
 
 	// copy decrypted bytes (if any) from previous record first
 	if len(r.leftover) > 0 {
-		n := copy(b, r.leftover)
-		r.leftover = r.leftover[n:]
-		return n, nil
+		return r.readLeftover(b), nil
 	}
 
-	n, err := r.read()
-
-	m := copy(b, r.buf[:n])
-	if m < n { // insufficient len(b), keep leftover for next read
-		r.leftover = r.buf[m:n]
+	size, err := r.header()
+	if err != nil {
+		return 0, err
 	}
 
-	return m, err
+	want := r.frames.BufferSize(size + r.Overhead())
+	if len(b) >= want {
+		// The rest of b may be used as scratch space, so nothing is copied.
+		if err := r.payload(b, size); err != nil {
+			return 0, err
+		}
+		return size, nil
+	}
+
+	buf := pool.GetBytes(want)
+	if err := r.payload(buf, size); err != nil {
+		pool.PutBytes(buf)
+		return 0, err
+	}
+	r.buf, r.leftover = buf, buf[:size]
+	return r.readLeftover(b), nil
+}
+
+func (r *reader) readLeftover(b []byte) int {
+	n := copy(b, r.leftover)
+	r.leftover = r.leftover[n:]
+	if len(r.leftover) == 0 {
+		pool.PutBytes(r.buf)
+		r.buf, r.leftover = nil, nil
+	}
+	return n
 }
 
 // increment little-endian encoded unsigned integer b. Wrap around on overflow.

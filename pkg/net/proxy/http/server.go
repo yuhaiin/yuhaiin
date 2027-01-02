@@ -1,7 +1,7 @@
 package http
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -188,7 +188,8 @@ func (h *Server) connect(w http.ResponseWriter, req *http.Request) error {
 	}
 	// CONNECT may arrive in the same packet as ClientHello or application data.
 	// Hijack's reader owns those bytes; replay them before reading the socket.
-	client = &hijackedConn{Conn: client, reader: buffered.Reader}
+	pending, _ := buffered.Peek(buffered.Reader.Buffered())
+	client = pool.NewBytesConn(client, bytes.Clone(pending))
 
 	sm := &netapi.StreamMeta{
 		Source:      source,
@@ -201,13 +202,6 @@ func (h *Server) connect(w http.ResponseWriter, req *http.Request) error {
 	netapi.WithIdentityHandler(h.handler, netapi.TrafficIdentity(req.Context())).HandleStream(sm)
 	return nil
 }
-
-type hijackedConn struct {
-	net.Conn
-	reader *bufio.Reader
-}
-
-func (c *hijackedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 
 func (s *Server) AcceptPacket() (*netapi.Packet, error) {
 	return nil, io.EOF
