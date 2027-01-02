@@ -101,7 +101,7 @@ func TestHistoryStoresOwnCapabilitiesAndRefusesInventedLegacyMetadata(t *testing
 	if err := errors.Join(err, installed.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveHistory(directory, installed.Name(), "fixture", "commit"); err != nil {
+	if _, err := SaveHistory(directory, installed.Name(), "fixture", "commit"); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := ListHistory(directory)

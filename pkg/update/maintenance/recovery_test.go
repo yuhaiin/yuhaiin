@@ -9,21 +9,30 @@ import (
 
 func TestIndependentUpdateRecoveryAtEachDurableBoundary(t *testing.T) {
 	source, target := binaries(t)
-	for _, boundary := range []string{"prepared", "capturing", "backup_ready", "swapping_before", "swapping_after", "starting", "healthy", "foreign_target", "symlink_target"} {
+	for _, boundary := range []string{"prepared", "capturing", "backup_ready", "swapping_before", "swapping_linked", "swapping_renamed", "swapping_after", "starting", "healthy", "foreign_target", "symlink_target"} {
 		t.Run(boundary, func(t *testing.T) {
 			directory, r, host, _ := deployment(t, source, target)
 			if err := host.Stop(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			phases := []string{"capturing", "backup_ready", "swapping", "starting", "healthy"}
-			last := map[string]int{"prepared": -1, "capturing": 0, "backup_ready": 1, "swapping_before": 2, "swapping_after": 2, "starting": 3, "healthy": 4, "foreign_target": 2, "symlink_target": 2}[boundary]
+			last := map[string]int{"prepared": -1, "capturing": 0, "backup_ready": 1, "swapping_before": 2, "swapping_linked": 2, "swapping_renamed": 2, "swapping_after": 2, "starting": 3, "healthy": 4, "foreign_target": 2, "symlink_target": 2}[boundary]
 			for _, phase := range phases[:last+1] {
 				if err := SetPhase(t.Context(), directory, r.ID, phase, ""); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if last >= 2 && boundary != "swapping_before" {
-				if err := swapExecutable(r); err != nil {
+			if last >= 2 {
+				swap := swapExecutable
+				switch boundary {
+				case "swapping_before":
+					swap = func(Record) error { return nil }
+				case "swapping_linked":
+					swap = func(r Record) error { return os.Link(r.TargetPath, r.TargetPath+".update-backup") }
+				case "swapping_renamed":
+					swap = func(r Record) error { return os.Rename(r.TargetPath, r.TargetPath+".update-backup") }
+				}
+				if err := swap(r); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -75,6 +84,9 @@ func TestIndependentUpdateRecoveryAtEachDurableBoundary(t *testing.T) {
 				}
 				if err := verify(t.Context(), r.TargetPath, r.Source); err != nil {
 					t.Fatal(err)
+				}
+				if _, err := os.Lstat(r.TargetPath + ".update-backup"); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("recovery kept the executable copy", err)
 				}
 			}
 			if err := Recover(t.Context(), directory, r.ID, host); err != nil {

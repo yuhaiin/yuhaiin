@@ -6,12 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
-	buildversion "github.com/Asutorufa/yuhaiin/internal/version"
 	"io"
 	"net/http"
 	"os"
 	"runtime"
 	"strings"
+
+	buildversion "github.com/Asutorufa/yuhaiin/internal/version"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/update"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
@@ -30,10 +31,8 @@ func (s *Service) inspectCompatibility(ctx context.Context, m compatibility.Mani
 	if m.Platform == "linux" && strings.HasSuffix(m.Asset, "-glibc") && s.targetABI != "glibc" {
 		return contract.CompatibilityStatus{State: "incompatible", Reason: "target_libc_mismatch"}, nil
 	}
-	if host, ok := s.installer.(ProtectedInstaller); ok && m.UpdateGuard != 1 {
-		if supported, _ := host.ProtectedUpdateSupported(); supported {
-			return contract.CompatibilityStatus{State: "unknown", Reason: "target_update_receipt_unsupported"}, nil
-		}
+	if _, ok := s.installer.(SupervisedInstaller); ok && m.UpdateGuard < 1 {
+		return contract.CompatibilityStatus{State: "unknown", Reason: "target_update_receipt_unsupported"}, nil
 	}
 	inspector, ok := s.installer.(CompatibilityInspector)
 	if !ok {

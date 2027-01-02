@@ -9,13 +9,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
 	backupfs "github.com/Asutorufa/yuhaiin/pkg/backup/internal/backupfs"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
@@ -25,24 +25,6 @@ import (
 type Service interface {
 	Stop(context.Context) error
 	Start(context.Context) error
-}
-
-func acquireRecoveryCaptureLease(ctx context.Context, directory string) (*os.File, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	for {
-		lease, err := lockfile.Acquire(filepath.Join(directory, ".recovery-maintenance.lock"))
-		if err == nil || !errors.Is(err, syscall.EWOULDBLOCK) {
-			return lease, err
-		}
-		// The previous helper can still be unwinding after the restarted API
-		// becomes reachable. Wait briefly without stopping any live owners.
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
 }
 
 // RestartService is the independent host's crash fallback. It must take
@@ -60,7 +42,7 @@ func RestartService(ctx context.Context, directory, id string, service Service) 
 	if _, err := backupfs.ArchivePath(directory, id); err != nil {
 		return err
 	}
-	operation, err := lockfile.Acquire(filepath.Join(directory, ".recovery-maintenance.lock"))
+	operation, err := maintenancelock.Acquire(directory)
 	if err != nil {
 		return err
 	}
@@ -140,7 +122,7 @@ func Capture(ctx context.Context, directory, id string, service Service) (result
 	if err != nil {
 		return err
 	}
-	operation, err := acquireRecoveryCaptureLease(ctx, directory)
+	operation, err := maintenancelock.Wait(ctx, directory)
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -208,7 +190,7 @@ func CaptureStopped(ctx context.Context, directory, id string, operation *os.Fil
 	if err != nil {
 		return err
 	}
-	actual, err := os.Lstat(filepath.Join(directory, ".recovery-maintenance.lock"))
+	actual, err := os.Lstat(filepath.Join(directory, maintenancelock.Name))
 	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(held, actual) {
 		return errors.New("capture maintenance owner does not match deployment")
 	}

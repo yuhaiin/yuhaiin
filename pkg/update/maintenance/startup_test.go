@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,5 +45,40 @@ func TestRenewalWaitsForIndependentPinnedVerification(t *testing.T) {
 	}
 	if err := (&Startup{recovered: true}).AwaitVerification(t.Context()); err != nil {
 		t.Fatal("explicit offline recovery waits for a nonexistent helper", err)
+	}
+}
+
+// A failed update never started its target, so it must not keep the operator
+// from running another executable. After the target ran, nothing may start
+// before the recovery point is restored.
+func TestStartupAfterUnsuccessfulUpdate(t *testing.T) {
+	source, target := binaries(t)
+	for _, tc := range []struct {
+		phases []string
+		starts bool
+	}{
+		{[]string{"failed"}, true},
+		{[]string{"capturing", "backup_ready", "swapping", "failed"}, true},
+		{[]string{"capturing", "backup_ready", "swapping", "starting", "manual_recovery"}, false},
+	} {
+		directory, r, _, _ := deployment(t, source, target)
+		for _, phase := range tc.phases {
+			if err := SetPhase(t.Context(), directory, r.ID, phase, "fixture"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		other := filepath.Join(t.TempDir(), "yuhaiin")
+		if err := os.WriteFile(other, []byte("installed by hand"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, executable := range []string{r.TargetPath, other} {
+			startup, err := PrepareStartup(t.Context(), directory, executable, "", "")
+			if startup != nil || (err == nil) != tc.starts {
+				t.Fatal(tc.phases, err)
+			}
+			if err != nil && !strings.Contains(err.Error(), r.BackupJobID+".yhb") {
+				t.Fatal("the refusal does not name the recovery point:", err)
+			}
+		}
 	}
 }

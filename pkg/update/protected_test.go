@@ -24,14 +24,11 @@ type protectionFixture struct {
 	launchError           error
 }
 
-func (h *protectionFixture) Supported() (bool, string) { return true, "" }
-func (h *protectionFixture) Start(context.Context, string) error {
-	return errors.New("legacy installer must not run")
-}
-func (h *protectionFixture) ProtectedUpdateSupported() (bool, string)     { return true, "" }
-func (h *protectionFixture) DataDirectory() string                        { return h.directory }
-func (h *protectionFixture) ActiveExecutable() string                     { return h.executable }
-func (h *protectionFixture) StartProtected(context.Context, string) error { return h.launchError }
+func (h *protectionFixture) Supported() (bool, string)                     { return true, "" }
+func (h *protectionFixture) RecoveryPointSupported() (bool, string)        { return true, "" }
+func (h *protectionFixture) DataDirectory() string                         { return h.directory }
+func (h *protectionFixture) ActiveExecutable() string                      { return h.executable }
+func (h *protectionFixture) StartSupervised(context.Context, string) error { return h.launchError }
 func (h *protectionFixture) UpdateRecoveryReadiness(context.Context) (contract.RecoveryReadiness, error) {
 	return h.readiness, nil
 }
@@ -118,29 +115,29 @@ func TestProtectedHandoffRetainsAmbiguousAdmissionAndOnlyCancelsBeforeClaim(t *t
 	}
 }
 
-func TestUpdateConsentRequiresProtectionForMigrations(t *testing.T) {
-	h := &protectionFixture{readiness: contract.RecoveryReadiness{Enabled: true, Supported: true, Ready: true}}
+func TestUpdateRequiresProtectionForMigrations(t *testing.T) {
+	h := &protectionFixture{}
 	s := NewService(Options{Installer: h, Recovery: h})
-	complete := contract.ApplyRequest{ConfirmMaintenance: true, ConfirmManualRecovery: true, ConfirmNoRecoveryPoint: true}
-	for _, state := range []string{"compatible", "migration_required", "incompatible", "unknown"} {
-		status := contract.CompatibilityStatus{State: state}
-		if err := s.validateUpdateConsent(t.Context(), status, contract.ApplyRequest{}); err == nil {
-			t.Fatal("missing maintenance consent accepted", state)
+	for _, tc := range []struct {
+		state          string
+		enabled, ready bool
+		want           bool
+	}{
+		{"compatible", true, true, true},
+		{"migration_required", true, true, true},
+		{"incompatible", true, true, false},
+		{"unknown", true, true, false},
+		{"compatible", true, false, false},
+		{"compatible", false, true, true},
+		{"migration_required", false, true, false},
+	} {
+		h.readiness = contract.RecoveryReadiness{Enabled: tc.enabled, Ready: tc.ready}
+		if err := s.validateUpdate(t.Context(), contract.CompatibilityStatus{State: tc.state}, ""); (err == nil) != tc.want {
+			t.Error(tc, err)
 		}
-		err := s.validateUpdateConsent(t.Context(), status, complete)
-		if (err == nil) != (state == "compatible" || state == "migration_required") {
-			t.Fatal("wrong protected admission", state, err)
-		}
 	}
-	h.readiness.Enabled = false
-	if err := s.validateUpdateConsent(t.Context(), contract.CompatibilityStatus{State: "migration_required"}, complete); err == nil {
-		t.Fatal("unprotected migration accepted")
-	}
-	if err := s.validateUpdateConsent(t.Context(), contract.CompatibilityStatus{State: "compatible"}, complete); err != nil {
-		t.Fatal(err)
-	}
-	complete.OperationID = "not-an-operation"
-	if err := s.validateUpdateConsent(t.Context(), contract.CompatibilityStatus{State: "compatible"}, complete); err == nil {
+	h.readiness = contract.RecoveryReadiness{Ready: true}
+	if err := s.validateUpdate(t.Context(), contract.CompatibilityStatus{State: "compatible"}, "not-an-operation"); err == nil {
 		t.Fatal("malformed operation ID accepted")
 	}
 }

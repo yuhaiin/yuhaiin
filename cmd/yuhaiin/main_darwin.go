@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/xml"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/Asutorufa/yuhaiin/cmd/yuhaiin/internal/servicehost"
@@ -108,24 +106,11 @@ func uninstallProtectionDarwin() error {
 }
 
 func restart(args []string) error {
-	out, err := exec.Command("launchctl", "list", service).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("error running launchctl list %s: %v, %s", service, err, out)
-	}
-	pid := getPid(out)
-	if err := servicehost.BootoutDarwin(); err != nil {
+	ctx := context.Background()
+	if err := (servicehost.Installed{}).Stop(ctx); err != nil {
 		return err
 	}
-	if pid > 0 {
-		if err := servicehost.WaitDarwinExit(pid); err != nil {
-			return err
-		}
-	}
-	if err := servicehost.BootstrapDarwin(); err != nil {
-		return err
-	}
-	_, err = servicehost.StartDarwin(service)
-	return err
+	return servicehost.Installed{}.Start(ctx)
 }
 
 func stop(args []string) error {
@@ -135,23 +120,16 @@ func stop(args []string) error {
 	return nil
 }
 
-func start(args []string) error {
-	_, err := servicehost.StartDarwin(service)
-	return err
-}
+func start(args []string) error { return servicehost.Installed{}.Start(context.Background()) }
 
 func uninstallSystemDaemonDarwin(args []string) (ret error) {
 	if len(args) > 0 {
 		return errors.New("uninstall subcommand takes no arguments")
 	}
 
-	running := exec.Command("launchctl", "print", "system/"+service).Run() == nil
-
-	if running {
-		if err := servicehost.BootoutDarwin(); err != nil {
-			fmt.Printf("launchctl bootout %s: %v\n", sysPlist, err)
-			ret = err
-		}
+	if err := (servicehost.Installed{}).Stop(context.Background()); err != nil {
+		fmt.Printf("stop %s: %v\n", service, err)
+		ret = err
 	}
 
 	if err := os.Remove(sysPlist); err != nil {
@@ -252,14 +230,7 @@ func installSystemDaemonDarwin(args []string) (err error) {
 		return err
 	}
 
-	if err := servicehost.BootstrapDarwin(); err != nil {
-		return err
-	}
-	if _, err := servicehost.StartDarwin(service); err != nil {
-		return err
-	}
-
-	return nil
+	return servicehost.Installed{}.Start(context.Background())
 }
 
 func launchdArgumentXML(args []string) string {
@@ -322,34 +293,4 @@ func sameFile(path1, path2 string) (bool, error) {
 		return false, fmt.Errorf("EvalSymlinks(%s): %w", path2, err)
 	}
 	return dst1 == dst2, nil
-}
-
-func getPid(data []byte) int {
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-
-	for scanner.Scan() {
-		text := scanner.Text()
-		text = strings.TrimSpace(text)
-		text = strings.TrimSuffix(text, ";")
-		fields := strings.Split(text, "=")
-		if len(fields) != 2 {
-			continue
-		}
-		key := strings.TrimSpace(fields[0])
-		key = strings.TrimPrefix(key, "\"")
-		key = strings.TrimSuffix(key, "\"")
-		value := strings.TrimSpace(fields[1])
-		value = strings.TrimPrefix(value, "\"")
-		value = strings.TrimSuffix(value, "\"")
-
-		if strings.ToLower(key) == "pid" {
-			pid, err := strconv.Atoi(value)
-			if err != nil {
-				continue
-			}
-			return pid
-		}
-	}
-
-	return -1
 }

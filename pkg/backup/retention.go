@@ -3,8 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"os"
 	"path/filepath"
 	"time"
@@ -32,12 +31,12 @@ func (b *Backup) DeleteRecoveryBackup(ctx context.Context, id string) error {
 }
 
 func (b *Backup) deleteRecoveryBackup(ctx context.Context, job backupstore.RecoveryJob) (resultErr error) {
-	lease, err := lockfile.Acquire(filepath.Join(b.dir, ".recovery-maintenance.lock"))
+	lease, err := maintenancelock.Acquire(b.dir)
 	if err != nil {
 		return errBackupBusy
 	}
 	defer lease.Close()
-	protected, err := maintenance.ActiveBackup(b.dir)
+	_, protected, err := maintenancelock.PendingUpdate(b.dir)
 	if err != nil {
 		return err
 	}
@@ -167,7 +166,7 @@ func (b *Backup) recoveryRetentionPlan(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	protected, err := maintenance.ActiveBackup(b.dir)
+	_, protected, err := maintenancelock.PendingUpdate(b.dir)
 	if err != nil {
 		return nil, err
 	}

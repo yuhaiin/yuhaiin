@@ -9,52 +9,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/internal/version"
 	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-type serviceUpdateInstaller struct{ target, dataDir string }
-
-func NewInstaller(dataDir string) updatepkg.Installer {
-	dataDir, err := filepath.Abs(dataDir)
-	if err != nil {
-		return nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil
-	}
-	return &serviceUpdateInstaller{target: exe, dataDir: dataDir}
-}
-
-func (u *serviceUpdateInstaller) StagingDir() string { return filepath.Dir(u.target) }
-
-func (u *serviceUpdateInstaller) Supported() (bool, string) {
-	info, err := os.Lstat(u.target)
-	if err != nil {
-		return false, fmt.Sprintf("current executable is unavailable: %v", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return false, "automatic updates do not replace symbolic links"
-	}
-	probe, err := os.CreateTemp(filepath.Dir(u.target), ".yuhaiin-update-probe-*")
-	if err != nil {
-		return false, fmt.Sprintf("update directory is not writable: %v", err)
-	}
-	probePath := probe.Name()
-	if err := probe.Close(); err != nil {
-		_ = os.Remove(probePath)
-		return false, fmt.Sprintf("update directory is not writable: %v", err)
-	}
-	if err := os.Remove(probePath); err != nil {
-		return false, fmt.Sprintf("update directory cleanup failed: %v", err)
-	}
+// serviceSupported reports whether the installed service runs. Windows has no
+// job that could supervise an update, so the helper swaps the executable without
+// a journal, and only for targets that need no database migration.
+func serviceSupported(string) (bool, string) {
 	m, err := mgr.Connect()
 	if err != nil {
 		return false, "Windows service manager is unavailable"
@@ -96,7 +65,7 @@ func Install(args []string) error {
 	}
 	defer os.Remove(staged)
 	defer os.Remove(staged + ".update.json")
-	maintenance, err := lockfile.Acquire(filepath.Join(dataDir, ".recovery-maintenance.lock"))
+	maintenance, err := maintenancelock.Wait(context.Background(), dataDir)
 	if err != nil {
 		return err
 	}
@@ -138,7 +107,7 @@ func Install(args []string) error {
 		_ = s.Start()
 		return err
 	}
-	if err := updatepkg.SaveHistory(dataDir, target, version.Version, version.GitCommit); err != nil {
+	if _, err := updatepkg.SaveHistory(dataDir, target, version.Version, version.GitCommit); err != nil {
 		_ = s.Start()
 		return fmt.Errorf("preserve current executable: %w", err)
 	}
@@ -165,4 +134,22 @@ func Install(args []string) error {
 	}
 	_ = os.Remove(backup)
 	return nil
+}
+
+// validateUpdateStaging keeps the helper's cleanup to files of the updater.
+func validateUpdateStaging(target, staged string) error {
+	name := filepath.Base(staged)
+	if !filepath.IsAbs(target) || !filepath.IsAbs(staged) || filepath.Dir(target) != filepath.Dir(staged) ||
+		(!strings.HasPrefix(name, "yuhaiin-update-") && !strings.HasPrefix(name, ".yuhaiin-rollback-")) {
+		return errors.New("update helper requires its private managed staging beside the installed executable")
+	}
+	return nil
+}
+
+func ProtectedInstall([]string) error {
+	return errors.New("protected update host is unavailable; use offline recovery")
+}
+
+func RecoverProtected([]string) error {
+	return errors.New("protected update host is unavailable; use offline recovery")
 }

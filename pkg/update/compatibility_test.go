@@ -113,7 +113,7 @@ func TestReleaseCompatibilityRejectsUnverifiedMetadataBeforeDownloadingBinary(t 
 				t.Fatal("unsafe target admitted")
 			}
 			if fault == "review_changed" {
-				err := service.downloadAndInstall(t.Context(), Asset{Name: manifest.Asset, URL: "https://test/binary", ChecksumURL: "https://test/checksums", CompatibilityURL: "https://test/manifest", SHA256: strings.Repeat("0", 64)})
+				err := service.downloadAndInstall(t.Context(), Asset{Name: manifest.Asset, URL: "https://test/binary", ChecksumURL: "https://test/checksums", CompatibilityURL: "https://test/manifest", SHA256: strings.Repeat("0", 64)}, "")
 				if err == nil {
 					t.Fatal("rolling release changed after admission without rejection")
 				}

@@ -36,11 +36,11 @@ func init() {
 	if root == "" || len(os.Args) < 2 {
 		return
 	}
-	settings := launchdSettings{domain: os.Getenv("YUHAIIN_LAUNCHD_DOMAIN"), plistDirectory: filepath.Join(root, "plists"), owner: uint32(os.Geteuid())}
+	settings := launchdSettings{domain: os.Getenv("YUHAIIN_LAUNCHD_DOMAIN"), plistDirectory: filepath.Join(root, "plists")}
 	var err error
 	switch os.Args[1] {
 	case "launchd-maintenance-supervisor":
-		err = superviseDarwin(os.Args[2:], settings)
+		err = superviseLaunchd(os.Args[2:], settings)
 	case "recovery-maintenance":
 		directory := os.Args[2]
 		if captureFixture(directory) {
@@ -127,18 +127,13 @@ func captureFixture(directory string) bool {
 	return err == nil
 }
 
-type launchdCaptureService struct{ launchdService }
+type launchdCaptureService struct{ launchdJob }
 
 func (s launchdCaptureService) Stop(ctx context.Context) error  { return s.stop(ctx) }
 func (s launchdCaptureService) Start(ctx context.Context) error { return s.start(ctx) }
 
 func captureFixtureService(settings launchdSettings, directory string) launchdCaptureService {
-	return launchdCaptureService{launchdService{
-		settings:  settings,
-		label:     launchdServiceLabel + ".fixture." + filepath.Base(filepath.Dir(directory)),
-		plist:     filepath.Join(settings.plistDirectory, "capture-service.plist"),
-		directory: directory,
-	}}
+	return launchdCaptureService{settings.job(launchdServiceLabel + ".fixture." + filepath.Base(filepath.Dir(directory)))}
 }
 
 type launchdFixture struct {
@@ -198,7 +193,7 @@ func newLaunchdFixture(t *testing.T) launchdFixture {
 	if err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}
-	f.settings = launchdSettings{domain: domain, plistDirectory: filepath.Join(root, "plists"), owner: uint32(os.Geteuid()), environment: map[string]string{"YUHAIIN_LAUNCHD_FIXTURE": root, "YUHAIIN_LAUNCHD_DOMAIN": domain}}
+	f.settings = launchdSettings{domain: domain, plistDirectory: filepath.Join(root, "plists"), environment: map[string]string{"YUHAIIN_LAUNCHD_FIXTURE": root, "YUHAIIN_LAUNCHD_DOMAIN": domain}}
 	return f
 }
 func waitLaunchd(t *testing.T, ready func() bool) {
@@ -217,9 +212,9 @@ func (f launchdFixture) launch(t *testing.T, id string) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = launchctl(ctx, "bootout", f.settings.domain+"/"+launchdTaskPrefix+id)
+		_, _ = launchctl(ctx, "bootout", f.settings.job(launchdTaskPrefix+id).target())
 	})
-	if err := launchDarwinTask(t.Context(), f.data, id, time.Minute, "recovery-maintenance", f.executable, f.settings); err != nil {
+	if err := launchDarwinTask(t.Context(), f.data, id, time.Minute, captureTask, f.executable, f.settings); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -242,16 +237,12 @@ func TestLaunchdMaintenanceSurvivesWorkerAndSupervisorFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.launch(t, id)
-			job, _ := taskPaths(f.data, id)
+			job := f.settings.job(launchdTaskPrefix + id)
 			if scenario == "supervisor_kill" {
 				waitLaunchd(t, func() bool { return filePID(filepath.Join(f.data, "grandchild.pid")) > 0 })
 				child := filePID(filepath.Join(f.data, "worker.pid"))
 				grandchild := filePID(filepath.Join(f.data, "grandchild.pid"))
-				// Simulate the installed executable being absent in the rename window.
-				if err := os.Remove(f.executable); err != nil {
-					t.Fatal(err)
-				}
-				pid, err := launchdPID(t.Context(), f.settings.domain+"/"+launchdTaskPrefix+id)
+				pid, err := job.pid(t.Context())
 				if err != nil || pid < 1 {
 					t.Fatal(pid, err)
 				}
@@ -262,10 +253,9 @@ func TestLaunchdMaintenanceSurvivesWorkerAndSupervisorFailure(t *testing.T) {
 					return syscall.Kill(child, 0) == syscall.ESRCH && syscall.Kill(grandchild, 0) == syscall.ESRCH
 				})
 			}
-			waitLaunchd(t, func() bool { task, err := readLaunchdTask(job, id, f.settings); return err == nil && task.Done })
 			waitLaunchd(t, func() bool {
-				_, err := launchdPID(t.Context(), f.settings.domain+"/"+launchdTaskPrefix+id)
-				return err != nil
+				_, err := job.pid(t.Context())
+				return errors.Is(err, errLaunchdJobMissing)
 			})
 			attempts, err := os.ReadFile(filepath.Join(f.data, "attempts"))
 			if err != nil || string(attempts) != "worker\n" {
@@ -276,18 +266,16 @@ func TestLaunchdMaintenanceSurvivesWorkerAndSupervisorFailure(t *testing.T) {
 					t.Fatal("independent recovery did not complete", err)
 				}
 			}
-			if _, err := os.Stat(filepath.Join(f.settings.plistDirectory, launchdTaskPrefix+id+".plist")); !os.IsNotExist(err) {
-				t.Fatal("completed job kept its boot plist", err)
-			}
-			pruneLaunchdTasks(t.Context(), filepath.Dir(job), f.settings)
-			if _, err := os.Stat(job); !os.IsNotExist(err) {
-				t.Fatal("completed helper was not retired", err)
+			for _, path := range []string{job.plist, filepath.Join(f.data, ".recovery-maintenance-"+id)} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatal("completed job was not retired", path, err)
+				}
 			}
 		})
 	}
 }
 
-func (f launchdFixture) installService(t *testing.T, s launchdService) {
+func (f launchdFixture) installService(t *testing.T, s launchdJob) {
 	t.Helper()
 	properties := map[string]any{"Label": s.label, "ProgramArguments": []string{f.executable, "launchd-test-service", "-path", f.data}, "RunAtLoad": true, "KeepAlive": true, "EnvironmentVariables": f.settings.environment}
 	raw, _ := json.Marshal(properties)
@@ -303,28 +291,27 @@ func (f launchdFixture) installService(t *testing.T, s launchdService) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = launchctl(ctx, "bootout", f.settings.domain+"/"+s.label)
+		_, _ = launchctl(ctx, "bootout", s.target())
 	})
 }
 
 func TestLaunchdInstalledServiceStopStartAndConfiguration(t *testing.T) {
 	f := newLaunchdFixture(t)
 	label := "com.asutorufa.yuhaiin.fixture." + uuid.New().String()
-	path := filepath.Join(f.settings.plistDirectory, label+".plist")
-	s := launchdService{settings: f.settings, label: label, plist: path, directory: f.data}
+	s := f.settings.job(label)
 	f.installService(t, s)
-	if _, err := s.executable(t.Context()); err != nil {
+	if _, err := s.installedExecutable(t.Context(), f.data); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var pid int
-	waitLaunchd(t, func() bool { pid, _ = launchdPID(t.Context(), f.settings.domain+"/"+label); return pid > 0 })
+	waitLaunchd(t, func() bool { pid, _ = s.pid(t.Context()); return pid > 0 })
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if after, _ := launchdPID(t.Context(), f.settings.domain+"/"+label); after != pid {
+	if after, _ := s.pid(t.Context()); after != pid {
 		t.Fatal("idempotent start restarted a live service")
 	}
 	if err := s.stop(t.Context()); err != nil {
@@ -336,19 +323,15 @@ func TestLaunchdInstalledServiceStopStartAndConfiguration(t *testing.T) {
 	if syscall.Kill(pid, 0) != syscall.ESRCH {
 		t.Fatal("stop did not wait for process exit")
 	}
-	s.directory = t.TempDir()
-	if _, err := s.executable(t.Context()); err == nil {
+	if _, err := s.installedExecutable(t.Context(), t.TempDir()); err == nil {
 		t.Fatal("different deployment directory admitted")
 	}
 }
 
-func TestLaunchdDescriptorAndUnprivilegedAdmission(t *testing.T) {
+func TestLaunchdUnprivilegedAdmission(t *testing.T) {
 	f := newLaunchdFixture(t)
-	if err := launchDarwinTask(t.Context(), f.data, "../escape", time.Minute, "recovery-maintenance", f.executable, f.settings); err == nil {
+	if err := launchDarwinTask(t.Context(), f.data, "../escape", time.Minute, captureTask, f.executable, f.settings); err == nil {
 		t.Fatal("invalid job identity admitted")
-	}
-	if err := launchDarwinTask(t.Context(), f.data, uuid.New().String(), time.Minute, "run", f.executable, f.settings); err == nil {
-		t.Fatal("arbitrary worker action admitted")
 	}
 	if os.Geteuid() != 0 {
 		if ok, reason := NewRecoveryMaintainer(f.data).Supported(); ok || !strings.Contains(reason, "root-owned") {
@@ -357,23 +340,22 @@ func TestLaunchdDescriptorAndUnprivilegedAdmission(t *testing.T) {
 	}
 }
 
-func TestLaunchdHandoffWaitsForAdmissionLease(t *testing.T) {
-	directory := t.TempDir()
-	lease, err := lockfile.Acquire(filepath.Join(directory, ".recovery-maintenance.lock"))
-	if err != nil {
+// Earlier versions kept a copy of the executable for each job.
+func TestLaunchdRemovesRetiredHelperCopies(t *testing.T) {
+	f := launchdFixture{data: t.TempDir(), settings: launchdSettings{plistDirectory: t.TempDir()}}
+	running, retired := uuid.New().String(), uuid.New().String()
+	for _, id := range []string{running, retired} {
+		if err := os.MkdirAll(filepath.Join(f.data, ".recovery-launchd", id), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(f.settings.job(launchdTaskPrefix+running).plist, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	defer lease.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
-	defer cancel()
-	if err := waitForLaunchdHandoff(ctx, directory); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("handoff ignored the admission lease: %v", err)
-	}
-	if err := lease.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := waitForLaunchdHandoff(t.Context(), directory); err != nil {
-		t.Fatal(err)
+	removeLegacyTasks(f.data, f.settings)
+	entries, err := os.ReadDir(filepath.Join(f.data, ".recovery-launchd"))
+	if err != nil || len(entries) != 1 || entries[0].Name() != running {
+		t.Fatal("wrong helper copies were removed", entries, err)
 	}
 }
 
@@ -410,12 +392,11 @@ func TestLaunchdManagedCaptureRestartsService(t *testing.T) {
 	}
 
 	service := captureFixtureService(f.settings, f.data)
-	f.installService(t, service.launchdService)
+	f.installService(t, service.launchdJob)
 	if err := service.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	target := f.settings.domain + "/" + service.label
-	oldPID, err := launchdPID(ctx, target)
+	oldPID, err := service.pid(ctx)
 	if err != nil || oldPID <= 0 {
 		t.Fatal(oldPID, err)
 	}
@@ -428,12 +409,11 @@ func TestLaunchdManagedCaptureRestartsService(t *testing.T) {
 		return errors.Is(err, syscall.EWOULDBLOCK)
 	})
 	f.launch(t, id)
-	jobDirectory, _ := taskPaths(f.data, id)
 	waitLaunchd(t, func() bool {
-		task, err := readLaunchdTask(jobDirectory, id, f.settings)
-		return err == nil && task.Done
+		_, err := f.settings.job(launchdTaskPrefix + id).pid(ctx)
+		return errors.Is(err, errLaunchdJobMissing)
 	})
-	pid, err := launchdPID(ctx, target)
+	pid, err := service.pid(ctx)
 	if err != nil || pid <= 0 || pid == oldPID {
 		t.Fatal("service did not restart", oldPID, pid, err)
 	}

@@ -35,9 +35,7 @@ func saveCurrentCompatibility(archived, digest string, size int64) error {
 	if err != nil {
 		return err
 	}
-	// The launchd helper runs a byte-for-byte copy of the installed image.
-	// Compare the archived bytes, so separate inodes are handled without
-	// assigning our migration catalog to an unrelated history entry.
+	// Never assign our migration catalog to an unrelated history entry.
 	if manifest.SHA256 != digest {
 		return nil
 	}

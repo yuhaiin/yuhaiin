@@ -16,10 +16,10 @@ import (
 	backupfs "github.com/Asutorufa/yuhaiin/pkg/backup/internal/backupfs"
 	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/s3"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
 const recoveryImportLifetime = 30 * time.Minute
@@ -322,7 +322,7 @@ func (b *Backup) DiscardRecoveryImport(ctx context.Context, id string) error {
 		return errors.New("recovery import is unavailable")
 	}
 	if item.State == "activating" {
-		lease, err := lockfile.Acquire(filepath.Join(b.dir, ".recovery-maintenance.lock"))
+		lease, err := maintenancelock.Acquire(b.dir)
 		if err != nil {
 			return errors.New("restore maintenance is active; wait for its startup or rollback result")
 		}

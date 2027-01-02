@@ -5,11 +5,12 @@ import (
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/update"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 )
 
 func (s *Service) operationStatus(local contract.Status, started time.Time) contract.Status {
-	host, ok := s.installer.(ProtectedInstaller)
+	host, ok := s.installer.(SupervisedInstaller)
 	if !ok || local.Running {
 		return local
 	}
@@ -46,9 +47,9 @@ func (s *Service) durableStatus(ctx context.Context) contract.Status {
 
 // Admission reads the durable handoff before another download can hide it.
 func (s *Service) guardPendingOperation() error {
-	host, ok := s.installer.(ProtectedInstaller)
+	host, ok := s.installer.(SupervisedInstaller)
 	if !ok {
 		return nil
 	}
-	return maintenance.GuardAdmission(host.DataDirectory())
+	return maintenancelock.GuardUpdate(host.DataDirectory())
 }

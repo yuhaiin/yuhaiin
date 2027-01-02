@@ -59,15 +59,12 @@ prevent an old helper/upload/deletion from overwriting a newer state.
 The installed host uses an independent maintenance job to stop the service,
 close database and protocol owners, capture the encrypted point and restart the
 service. Linux uses a transient systemd unit with an `ExecStopPost` fallback.
-macOS uses a temporary system LaunchDaemon with its own copy of the source
-executable. This copy remains available while an update replaces the installed
-binary. If the worker or supervisor dies, launchd retires the old process group
-and starts the recovery action. The worker is attempted once.
+macOS uses a temporary system LaunchDaemon. If it dies, launchd starts it again
+and it runs the recovery action; the backup itself is attempted once.
 
-The macOS job records its progress under `<data-dir>/.recovery-launchd/<job-id>`
-and logs to `helper.log` in that directory. It removes its startup plist after
-completion. The next maintenance job retires completed helper files. Backups,
-restores and protected updates share the deployment maintenance lease.
+The macOS job logs to `<data-dir>/.recovery-maintenance.log` and removes its
+startup plist after completion. Backups, restores and updates share the
+deployment maintenance lock.
 
 Encrypted files live at `<data-dir>/.recovery-archives/<job-uuid>.yhb`, beneath
 private directories. Conflicting files are never overwritten or adopted after a

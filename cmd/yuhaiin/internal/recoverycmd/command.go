@@ -5,14 +5,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"flag"
-	updatemaintenance "github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
+	updatemaintenance "github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 
 	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
 	backuparchive "github.com/Asutorufa/yuhaiin/pkg/backup/archive"
@@ -86,7 +86,7 @@ func Execute(ctx context.Context, args []string, output io.Writer) error {
 	// Mutation and snapshots share the installed helpers' maintenance lease.
 	// Keep preview/verification independent so operators can diagnose a stopped host.
 	if action == "create" || action == "restore" || action == "rollback" || action == "prune-points" {
-		lease, err := lockfile.Acquire(filepath.Join(*directory, ".recovery-maintenance.lock"))
+		lease, err := maintenancelock.Acquire(*directory)
 		if err != nil {
 			return err
 		}

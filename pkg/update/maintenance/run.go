@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
 // Host is the installed-service adapter. Preserve uses the existing executable
@@ -19,7 +19,8 @@ type Host interface {
 	Start(context.Context) error
 	MainPID(context.Context) (int, error)
 	ConfirmReady(context.Context, Record) error
-	Preserve(context.Context, Record) error
+	// Preserve keeps a copy of the source executable and returns its SHA-256.
+	Preserve(context.Context, Record) (string, error)
 	Prune(context.Context, Record) error
 }
 
@@ -42,7 +43,7 @@ func Run(ctx context.Context, directory, id string, host Host) (resultErr error)
 	if host == nil {
 		return errors.New("update service host is unavailable")
 	}
-	owner, err := lockfile.Acquire(filepath.Join(directory, ".recovery-maintenance.lock"))
+	owner, err := maintenancelock.Wait(ctx, directory)
 	if err != nil {
 		return err
 	}
@@ -51,7 +52,7 @@ func Run(ctx context.Context, directory, id string, host Host) (resultErr error)
 	if err != nil {
 		return err
 	}
-	if record == nil || record.ID != id || record.Phase != "prepared" || record.Target.UpdateGuard != 1 {
+	if record == nil || record.ID != id || record.Phase != "prepared" || record.Target.UpdateGuard < 1 {
 		return errors.New("update is not admitted for maintenance")
 	}
 	defer func() {
@@ -66,10 +67,13 @@ func Run(ctx context.Context, directory, id string, host Host) (resultErr error)
 	if err := recovery.GuardServiceMaintenance(ctx, directory); err != nil {
 		return err
 	}
-	if err := verify(ctx, record.TargetPath, record.Source); err != nil {
+	// Hash the staged file once while the service still runs. The source is
+	// hashed when it is copied to the history.
+	if err := verify(ctx, record.StagedPath, record.Target); err != nil {
 		return err
 	}
-	if err := verify(ctx, record.StagedPath, record.Target); err != nil {
+	staged, err := os.Lstat(record.StagedPath)
+	if err != nil {
 		return err
 	}
 	status, err := record.Target.Check(ctx, directory)
@@ -116,17 +120,15 @@ func Run(ctx context.Context, directory, id string, host Host) (resultErr error)
 	if status.State != "compatible" && (status.State != "migration_required" || record.BackupID == "") {
 		return errors.New("database schema changed during update preparation")
 	}
-	if err := verify(ctx, record.TargetPath, record.Source); err != nil {
+	digest, err := host.Preserve(ctx, *record)
+	if err != nil {
 		return err
 	}
-	if err := host.Preserve(ctx, *record); err != nil {
-		return err
+	if digest != record.SourceSHA256 {
+		return errors.New("installed executable changed during update preparation")
 	}
-	if err := verify(ctx, record.StagedPath, record.Target); err != nil {
-		return err
-	}
-	if err := verify(ctx, record.TargetPath, record.Source); err != nil {
-		return err
+	if current, err := os.Lstat(record.StagedPath); err != nil || !os.SameFile(staged, current) || current.Size() != staged.Size() || !current.ModTime().Equal(staged.ModTime()) {
+		return errors.New("staged executable changed during update preparation")
 	}
 	if err := SetPhase(ctx, directory, id, "swapping", ""); err != nil {
 		return err
@@ -167,16 +169,20 @@ func swapExecutable(r Record) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := root.Rename(target, backup); err != nil {
+	if err := root.Chmod(stage, 0755); err != nil {
 		return err
+	}
+	// A second link leaves the target in place until the stage replaces it.
+	// Without hard links, recoverOperation closes the gap after a crash.
+	if err := root.Link(target, backup); err != nil {
+		if err := root.Rename(target, backup); err != nil {
+			return err
+		}
 	}
 	if err := syncDirectory(parent); err != nil {
 		return err
 	}
 	if err := root.Rename(stage, target); err != nil {
-		return err
-	}
-	if err := root.Chmod(target, 0755); err != nil {
 		return err
 	}
 	return syncDirectory(parent)
@@ -209,19 +215,19 @@ func waitReady(ctx context.Context, directory, id string, host Host) error {
 	}
 }
 
-// Recover is the independent ExecStopPost fallback. The maintenance lease makes
-// cleanup idempotent and excludes another restore/capture/update owner.
+// Recover settles an update whose helper failed. It is idempotent, and has
+// nothing to do once a newer update took over the journal.
 func Recover(ctx context.Context, directory, id string, host Host) error {
-	owner, err := lockfile.Acquire(filepath.Join(directory, ".recovery-maintenance.lock"))
+	owner, err := maintenancelock.Wait(ctx, directory)
 	if err != nil {
 		return err
 	}
 	defer owner.Close()
-	if err := recoverOperation(ctx, directory, id, host); err != nil {
+	r, err := Read(directory)
+	if err != nil || r == nil || r.ID != id {
 		return err
 	}
-	r, err := Read(directory)
-	if err != nil || r == nil || r.ID != id || !Terminal(r.Phase) {
+	if err := recoverOperation(ctx, directory, id, host); err != nil {
 		return err
 	}
 	_ = os.Remove(r.StagedPath)
@@ -289,14 +295,23 @@ func recoverOperation(ctx context.Context, directory, id string, host Host) erro
 			}
 			// A crash can leave either a missing destination or the reviewed target.
 			// Never overwrite an operator replacement, directory or symbolic link.
-			if _, err := os.Lstat(r.TargetPath); err == nil {
-				if err := verify(ctx, r.TargetPath, r.Target); err != nil {
+			if current, err := os.Lstat(r.TargetPath); err == nil {
+				saved, err := os.Lstat(backup)
+				if err != nil {
+					return err
+				}
+				if os.SameFile(saved, current) {
+					// The stage never replaced the target.
+					if err := os.Remove(backup); err != nil {
+						return err
+					}
+				} else if err := verify(ctx, r.TargetPath, r.Target); err != nil {
 					return errors.Join(errors.New("installed executable changed during recovery; preserve it for offline review"), SetPhase(ctx, directory, id, r.Phase, "executable_changed_review_required"))
 				}
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			if err := os.Rename(backup, r.TargetPath); err != nil {
+			if err := os.Rename(backup, r.TargetPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 			if err := syncDirectory(filepath.Dir(r.TargetPath)); err != nil {

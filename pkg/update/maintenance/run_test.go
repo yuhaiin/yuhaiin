@@ -20,6 +20,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	nodecontract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
@@ -54,11 +55,16 @@ func (h *hostFixture) ConfirmReady(context.Context, Record) error {
 	return nil
 }
 func (h *hostFixture) MainPID(context.Context) (int, error) { return os.Getpid(), nil }
-func (h *hostFixture) Preserve(context.Context, Record) error {
-	if h.fault == "preserve" {
-		return errors.New("preserve failed")
+func (h *hostFixture) Preserve(_ context.Context, r Record) (string, error) {
+	switch h.fault {
+	case "preserve":
+		return "", errors.New("preserve failed")
+	case "source_changed":
+		return r.TargetSHA256, nil
+	case "stage_changed":
+		return r.SourceSHA256, os.WriteFile(r.StagedPath, []byte("replaced"), 0700)
 	}
-	return nil
+	return r.SourceSHA256, nil
 }
 func (h *hostFixture) Prune(context.Context, Record) error {
 	if h.fault == "prune" {
@@ -208,7 +214,7 @@ func deployment(t testing.TB, source, target string) (string, Record, *hostFixtu
 
 func TestProtectedUpdatePreservesEncryptedPointAndRequiresActualReadiness(t *testing.T) {
 	source, target := binaries(t)
-	for _, fault := range []string{"none", "preserve", "startup", "no_receipt", "listener", "prune", "missing_dependency"} {
+	for _, fault := range []string{"none", "preserve", "source_changed", "stage_changed", "startup", "no_receipt", "listener", "prune", "missing_dependency"} {
 		t.Run(fault, func(t *testing.T) {
 			directory, r, host, key := deployment(t, source, target)
 			host.fault = fault
@@ -248,7 +254,7 @@ func TestProtectedUpdatePreservesEncryptedPointAndRequiresActualReadiness(t *tes
 				if err != nil || current.Phase != "completed" || host.starts != 1 {
 					t.Fatal("healthy startup not committed", err, current.Phase, host.starts)
 				}
-			case "preserve":
+			case "preserve", "source_changed", "stage_changed":
 				if err == nil || current.Phase != "failed" || host.starts != 1 {
 					t.Fatal("pre-install failure did not preserve source", err, current.Phase)
 				}
@@ -304,7 +310,7 @@ func TestProtectedUpdatePreservesEncryptedPointAndRequiresActualReadiness(t *tes
 			if !prepared.Manifest.CompleteInventory || prepared.Manifest.ID != current.BackupID {
 				t.Fatal("wrong paired deployment archive")
 			}
-			raw, err := os.ReadFile(filepath.Join(directory, journalName))
+			raw, err := os.ReadFile(filepath.Join(directory, maintenancelock.Journal))
 			if err != nil || strings.Contains(string(raw), key.String()) {
 				t.Fatal("update journal leaked the private backup identity", err)
 			}

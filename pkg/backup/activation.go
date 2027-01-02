@@ -3,14 +3,11 @@ package backup
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"time"
-
-	"github.com/Asutorufa/yuhaiin/pkg/update/maintenance"
 
 	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 )
 
 // ActivateRecoveryImport persists exact-preview consent before handing off to
@@ -54,12 +51,12 @@ func (b *Backup) ActivateRecoveryImport(ctx context.Context, request contractrec
 	// Serialize handoff publication with update/capture helpers, not just their
 	// later execution. An update that wins first cannot leave a queued restore
 	// helper running old code against a newly replaced executable/schema.
-	lease, err := lockfile.Acquire(filepath.Join(b.dir, ".recovery-maintenance.lock"))
+	lease, err := maintenancelock.Acquire(b.dir)
 	if err != nil {
 		return empty, errBackupBusy
 	}
 	defer lease.Close()
-	if err := maintenance.GuardAdmission(b.dir); err != nil {
+	if err := maintenancelock.GuardUpdate(b.dir); err != nil {
 		return empty, err
 	}
 	item.State, item.Activation, item.ErrorCode = "activating", new(request), ""

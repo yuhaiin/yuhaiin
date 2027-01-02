@@ -15,6 +15,7 @@ import (
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/node"
@@ -76,7 +77,7 @@ func TestApplicationProbePolicyStartupAndRecovery(t *testing.T) {
 		}
 	}()
 	// The v2 API and MCP must see the profiler created during startup.
-	if _, err := runtime.Operations.Invoke(t.Context(), "profiler.sessions", nil); err != nil {
+	if _, err := runtime.Operations.Invoke(permission.WithGranted(t.Context(), []permission.Permission{permission.Diagnostics}), "profiler.sessions", nil); err != nil {
 		t.Fatal("profiler is unavailable through the management API:", err)
 	}
 	if _, err := runtime.NodeRuntime.Save(t.Context(), contractnode.Node{ID: "a", Name: "Fixed candidate", Enabled: true, Chain: []contractnode.Protocol{{Type: "direct", Direct: &contractnode.Direct{}}}}); err != nil {

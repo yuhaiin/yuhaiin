@@ -1,5 +1,3 @@
-//go:build linux || darwin || windows
-
 package updatecmd
 
 import (

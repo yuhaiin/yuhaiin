@@ -144,9 +144,6 @@ func (a rpcAPI) updateCheck(ctx context.Context, request *contractupdate.CheckRe
 	channel := request.Channel
 	if channel == "" {
 		channel = contractupdate.ChannelStable
-		if request.IncludePrerelease {
-			channel = contractupdate.ChannelBeta
-		}
 	}
 	return pointer(a.services.Update.Check(ctx, channel))
 }
@@ -157,9 +154,6 @@ func (a rpcAPI) updateApply(ctx context.Context, request *contractupdate.ApplyRe
 	}
 	if request.Channel == "" {
 		request.Channel = contractupdate.ChannelStable
-		if request.IncludePrerelease {
-			request.Channel = contractupdate.ChannelBeta
-		}
 	}
 	if err := a.services.Update.Apply(ctx, *request); err != nil {
 		return nil, badRequest(err)
