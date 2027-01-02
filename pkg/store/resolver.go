@@ -63,8 +63,12 @@ func (s *ResolverStore) Get(ctx context.Context, id string) (contractresolver.Re
 	if s == nil || s.db == nil {
 		return contractresolver.Resolver{}, errors.New("resolver store database is nil")
 	}
+	return getResolver(ctx, s.db.Read(), id)
+}
+
+func getResolver(ctx context.Context, reader secretRowReader, id string) (contractresolver.Resolver, error) {
 	var dataJSON string
-	err := s.db.Read().QueryRowContext(ctx, `SELECT data_json FROM resolvers_v2 WHERE id = ?`, id).Scan(&dataJSON)
+	err := reader.QueryRowContext(ctx, `SELECT data_json FROM resolvers_v2 WHERE id = ?`, id).Scan(&dataJSON)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return contractresolver.Resolver{}, fmt.Errorf("%w: resolver %s not found", ErrNotFound, id)
@@ -73,6 +77,8 @@ func (s *ResolverStore) Get(ctx context.Context, id string) (contractresolver.Re
 	}
 	return decodeResolver(dataJSON)
 }
+
+const selectResolver = `SELECT data_json FROM resolvers_v2 WHERE id=?`
 
 func (s *ResolverStore) Save(ctx context.Context, resolver contractresolver.Resolver, updatedAt int64) error {
 	if s == nil || s.db == nil {
@@ -85,12 +91,28 @@ func SaveResolver(ctx context.Context, execer ResolverExecer, resolver contractr
 	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveResolver(ctx, tx.(ResolverExecer), resolver, updatedAt) }); handled {
 		return err
 	}
-	merged, err := mergeProtected(ctx, execer, resolver, `SELECT data_json FROM resolvers_v2 WHERE id=?`, resolver.ID)
+	merged, err := mergeProtected(ctx, execer, resolver, selectResolver, resolver.ID)
 	if err != nil {
 		return err
 	}
-	resolver = merged
+	return writeResolver(ctx, execer, merged, updatedAt)
+}
 
+// Update replaces the resolver named id with the result of edit, which gets the
+// stored value or a zero one. It returns what was stored.
+func (s *ResolverStore) Update(ctx context.Context, id string, updatedAt int64, edit func(previous contractresolver.Resolver) (contractresolver.Resolver, error)) (contractresolver.Resolver, error) {
+	if s == nil || s.db == nil {
+		return contractresolver.Resolver{}, errors.New("resolver store database is nil")
+	}
+	return updateProtected(ctx, s.db, selectResolver, id, edit, func(tx *sql.Tx, next contractresolver.Resolver) (contractresolver.Resolver, error) {
+		if err := writeResolver(ctx, tx, next, updatedAt); err != nil {
+			return next, err
+		}
+		return getResolver(ctx, tx, next.ID)
+	})
+}
+
+func writeResolver(ctx context.Context, execer ResolverExecer, resolver contractresolver.Resolver, updatedAt int64) error {
 	resolver = normalizeResolver(resolver)
 	if err := resolver.Validate(); err != nil {
 		return err

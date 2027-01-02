@@ -31,8 +31,8 @@ func (s *Store) RecoveryActivationPending(ctx context.Context) (bool, error) {
 	return active != 0, err
 }
 
-// RecoveryImportRecord is owned by the existing backup Store. A prepared plan
-// contains paths/hashes only; plaintext data remains in private staging files.
+// RecoveryImportRecord is owned by the existing backup Store. Plan is the digest
+// of the restore plan, which stays with the plaintext in the private staging.
 type RecoveryImportRecord struct {
 	contractrecovery.Import
 	Owner      string                                  `json:"owner"`

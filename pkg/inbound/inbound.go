@@ -15,6 +15,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
@@ -96,7 +97,7 @@ func (l *Inbound) TrafficControl() trafficcontrol.Config {
 func (l *Inbound) TrafficControlStatus() trafficcontrol.Status {
 	status := l.handler.control.Status()
 	for id, entry := range l.store.Range {
-		if reporter, ok := entry.server.(trafficcontrol.QueueReporter); ok {
+		if reporter, ok := entry.server.(fq.QueueReporter); ok {
 			if counters, supported := reporter.TrafficControlQueue(); supported && !status.AddQueue(id, counters) {
 				break
 			}

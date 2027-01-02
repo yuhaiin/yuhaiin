@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,12 +12,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/net/congestion"
+	"github.com/Asutorufa/yuhaiin/pkg/net/congestion/bbr"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque/connectip"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/semaphore"
 	"github.com/apernet/quic-go"
@@ -34,7 +36,7 @@ type Masque struct {
 	TlsConfig *tls.Config
 	addr      *net.UDPAddr
 	cancel    context.CancelFunc
-	dev       *wireguard.LightweightNetTun
+	dev       *lightweight.NetTun
 
 	receive chan []byte
 	send    chan []byte
@@ -67,7 +69,7 @@ func NewMasqueWithTransport(p netapi.Proxy, tlsConfig *tls.Config, addr *net.UDP
 	if len(tcp) > 0 {
 		settings = tcp[0]
 	}
-	dev, err := wireguard.CreateLightweightNetTUNWithOptions(localAddresses, mtu, settings)
+	dev, err := lightweight.NewNetTunWithTCP(localAddresses, mtu, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +221,7 @@ func (m *Masque) connectOnce(ctx context.Context) (*Conn, error) {
 	}
 
 	mConn.quicConn = quicConn
-	hysteria2.UseBBRForMASQUE(quicConn)
+	congestion.UseBBR(quicConn, bbr.ProfileStandard)
 
 	tr := &http3.Transport{
 		EnableDatagrams: true,
@@ -471,7 +473,7 @@ func (m *Masque) PacketConn(ctx context.Context, a netapi.Address) (net.PacketCo
 		return nil, err
 	}
 
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), pc), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), pc), nil
 }
 
 func (m *Masque) Close() error {

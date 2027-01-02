@@ -11,36 +11,32 @@ import (
 	contracttools "github.com/Asutorufa/yuhaiin/pkg/contract/tools"
 )
 
-func toolsLogs(services Services) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		if services.Tools == nil {
-			return writeError(w, http.StatusServiceUnavailable, "unavailable", "tools controller is unavailable")
-		}
-		_, ok := w.(http.Flusher)
-		if !ok {
-			return writeError(w, http.StatusInternalServerError, "stream_unsupported", "http streaming is not supported")
-		}
-		writeSSEHeaders(w)
-		return services.Tools.TailLogs(r.Context(), func(batch contracttools.LogBatch) error {
-			return writeSSEJSON(w, "log", batch)
-		})
+func (a rpcAPI) toolsLogs(w http.ResponseWriter, r *http.Request) error {
+	if a.services.Tools == nil {
+		return writeError(w, http.StatusServiceUnavailable, "unavailable", "tools controller is unavailable")
 	}
+	_, ok := w.(http.Flusher)
+	if !ok {
+		return writeError(w, http.StatusInternalServerError, "stream_unsupported", "http streaming is not supported")
+	}
+	writeSSEHeaders(w)
+	return a.services.Tools.TailLogs(r.Context(), func(batch contracttools.LogBatch) error {
+		return writeSSEJSON(w, "log", batch)
+	})
 }
 
-func connectionsEvents(services Services) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		if services.Connections == nil {
-			return writeError(w, http.StatusServiceUnavailable, "unavailable", "connections controller is unavailable")
-		}
-		_, ok := w.(http.Flusher)
-		if !ok {
-			return writeError(w, http.StatusInternalServerError, "stream_unsupported", "http streaming is not supported")
-		}
-		writeSSEHeaders(w)
-		return services.Connections.Events(r.Context(), func(event contractconnection.Event) error {
-			return writeSSEJSON(w, event.Type, event.Payload)
-		})
+func (a rpcAPI) connectionsEvents(w http.ResponseWriter, r *http.Request) error {
+	if a.services.Connections == nil {
+		return writeError(w, http.StatusServiceUnavailable, "unavailable", "connections controller is unavailable")
 	}
+	_, ok := w.(http.Flusher)
+	if !ok {
+		return writeError(w, http.StatusInternalServerError, "stream_unsupported", "http streaming is not supported")
+	}
+	writeSSEHeaders(w)
+	return a.services.Connections.Events(r.Context(), func(event contractconnection.Event) error {
+		return writeSSEJSON(w, event.Type, event.Payload)
+	})
 }
 
 func writeSSEHeaders(w http.ResponseWriter) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/slackhq/nebula/overlay/tio"
 )
 
@@ -27,11 +27,11 @@ func newUDPInjectFixture(tb testing.TB, payload []byte) udpInjectFixture {
 
 	localPrefix := netip.MustParsePrefix("192.0.2.1/32")
 	peerPrefix := netip.MustParsePrefix("192.0.2.2/32")
-	local, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{localPrefix}, 1400)
+	local, err := lightweight.NewNetTun([]netip.Prefix{localPrefix}, 1400)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	peer, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{peerPrefix}, 1400)
+	peer, err := lightweight.NewNetTun([]netip.Prefix{peerPrefix}, 1400)
 	if err != nil {
 		_ = local.Close()
 		tb.Fatal(err)
@@ -143,11 +143,11 @@ func TestMemoryDeviceWriteInjectsUDPIntoLightweightStack(t *testing.T) {
 }
 
 func TestMemoryDevicesBridgeTCP(t *testing.T) {
-	leftNetwork, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}, 1400)
+	leftNetwork, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}, 1400)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rightNetwork, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix("192.0.2.2/32")}, 1400)
+	rightNetwork, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix("192.0.2.2/32")}, 1400)
 	if err != nil {
 		_ = leftNetwork.Close()
 		t.Fatal(err)

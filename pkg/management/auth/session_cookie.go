@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
 func sessionCookieName(r *http.Request) string {
@@ -15,7 +17,7 @@ func sessionCookieName(r *http.Request) string {
 	return "yuhaiin-session" // HTTP is accepted only from a loopback socket peer.
 }
 
-func setSessionCookie(w http.ResponseWriter, r *http.Request, issued IssuedCredential) {
+func setSessionCookie(w http.ResponseWriter, r *http.Request, issued identity.IssuedCredential) {
 	cookie := &http.Cookie{Name: sessionCookieName(r), Value: issued.Secret, Path: "/", HttpOnly: true, Expires: time.Unix(issued.ExpiresAt, 0), MaxAge: max(1, int(issued.ExpiresAt-time.Now().Unix()))}
 	applyCookieSite(cookie, r)
 	http.SetCookie(w, cookie)
@@ -67,18 +69,18 @@ func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie)
 }
 
-func (s *Server) registerSessionRestore(register func(string, Permission, http.HandlerFunc)) {
-	register("GET /api/v2/auth/session", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerSessionRestore(register func(string, permission.Permission, http.HandlerFunc)) {
+	register("GET /api/v2/auth/session", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		p, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
 		var expiresAt int64
-		err = s.Store.db.Read().QueryRowContext(r.Context(), `SELECT expires_at FROM management_credentials WHERE id=? AND user_id=? AND kind='session'`, p.CredentialID, p.UserID).Scan(&expiresAt)
+		err = s.Store.DB.Read().QueryRowContext(r.Context(), `SELECT expires_at FROM management_credentials WHERE id=? AND user_id=? AND kind='session'`, p.CredentialID, p.UserID).Scan(&expiresAt)
 		respond(w, struct {
-			Principal Principal `json:"principal"`
-			ExpiresAt int64     `json:"expiresAt"`
+			Principal identity.Principal `json:"principal"`
+			ExpiresAt int64              `json:"expiresAt"`
 		}{p, expiresAt}, err)
 	})
 }

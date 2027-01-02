@@ -25,14 +25,14 @@ func QueryTypes() contractresolver.QueryTypeList {
 	return contractresolver.QueryTypeList{Types: types}
 }
 
-func (c Controller) Test(ctx context.Context, request contractresolver.TestRequest) (contractresolver.TestResponse, error) {
-	if c.resolver == nil || c.resolver.r == nil {
+func (r *ResolverCtr) Test(ctx context.Context, request contractresolver.TestRequest) (contractresolver.TestResponse, error) {
+	if r == nil || r.r == nil {
 		return contractresolver.TestResponse{}, errors.New("resolver controller is unavailable")
 	}
 	if err := request.Validate(); err != nil {
 		return contractresolver.TestResponse{}, err
 	}
-	config, err := c.resolver.mergeSecretDraft(ctx, request.Resolver)
+	config, err := r.mergeSecretDraft(ctx, request.Resolver)
 	if err != nil {
 		return contractresolver.TestResponse{}, err
 	}
@@ -41,7 +41,7 @@ func (c Controller) Test(ctx context.Context, request contractresolver.TestReque
 	domain := dnsutil.Fqdn(strings.TrimSpace(request.Domain))
 	result := contractresolver.TestResponse{Domain: domain, QueryType: queryType, Records: []contractresolver.DNSCacheRecord{}}
 	start := time.Now()
-	dialer := &dnsDialer{Proxy: c.resolver.r.dialer, resolver: netapi.Bootstrap, name: config.ID}
+	dialer := &dnsDialer{Proxy: r.r.dialer, resolver: netapi.Bootstrap, name: config.ID}
 	if config.ID == "bootstrap" {
 		dialer.bootstrap = true
 		dialer.resolver = func() netapi.Resolver { return dnsresolver.Internet }

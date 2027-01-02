@@ -14,7 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
 
@@ -55,8 +56,8 @@ type Stack struct {
 	wg                                                        sync.WaitGroup
 	closeErr                                                  error
 	scheduler                                                 *scheduler
-	output                                                    trafficcontrol.OutputQueue[*ownedBuffer]
-	inputGovernor                                             *trafficcontrol.Governor
+	output                                                    fq.OutputQueue[*ownedBuffer]
+	inputGovernor                                             *admission.Governor
 	forwarded                                                 chan Datagram
 	pings                                                     chan *PingRequest
 	shards                                                    [32]flowShard
@@ -86,9 +87,9 @@ type Statistics struct {
 
 // TrafficControlQueue exposes bounded scheduler diagnostics without leaking
 // packet identities or the concrete queue implementation to an adapter.
-func (s *Stack) TrafficControlQueue() (trafficcontrol.FairStats, bool) {
+func (s *Stack) TrafficControlQueue() (fq.FairStats, bool) {
 	if s.output == nil {
-		return trafficcontrol.FairStats{}, false
+		return fq.FairStats{}, false
 	}
 	return s.output.Stats(), true
 }
@@ -132,7 +133,7 @@ func New(config Config, link PacketIO) (*Stack, error) {
 	// preserves per-flow isolation and bounded sojourn.
 	s.initOutput(c.OutputScheduler, c.QueuePackets, max(int64(c.MTU)*int64(c.QueuePackets), c.MemoryLimit/8))
 	if c.InputPacketsPerSecond > 0 {
-		s.inputGovernor = trafficcontrol.NewGovernor(trafficcontrol.Limits{PacketsPerSec: float64(c.InputPacketsPerSecond), PacketBurst: float64(c.InputPacketBurst)}, nil)
+		s.inputGovernor = admission.NewGovernor(admission.Limits{PacketsPerSec: float64(c.InputPacketsPerSecond), PacketBurst: float64(c.InputPacketBurst)}, nil)
 	}
 	s.scheduler = newScheduler(s.done)
 	s.buffers.init(s)

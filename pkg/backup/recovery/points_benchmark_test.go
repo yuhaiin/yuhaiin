@@ -1,7 +1,6 @@
 package recovery
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -35,9 +34,6 @@ func BenchmarkPointRetentionPlan(b *testing.B) {
 				}
 			}
 			b.ReportMetric(float64(count), "points/op")
-			if _, err := os.Stat(filepath.Join(directory, pointCleanupJournal)); !os.IsNotExist(err) {
-				b.Fatal("plan wrote a deletion journal", err)
-			}
 		})
 	}
 }

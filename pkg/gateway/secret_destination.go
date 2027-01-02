@@ -25,28 +25,25 @@ func destinationOf(u contract.Upstream) upstreamDestination {
 // see: rewrite credentials are sent to whatever its named upstream resolves to.
 // next must already have its markers resolved by secret.Merge.
 func authorizeUpstreamDestinations(ctx context.Context, previous, next contract.Config) error {
-	before := make(map[string]upstreamDestination, len(previous.Upstreams))
-	for _, u := range previous.Upstreams {
-		before[u.ID] = destinationOf(u)
-	}
-	changed := make(map[string]bool, len(next.Upstreams))
-	for _, u := range next.Upstreams {
-		if old, ok := before[u.ID]; ok && !reflect.DeepEqual(old, destinationOf(u)) {
-			changed[u.ID] = true
+	before := make(map[string]upstreamDestination)
+	for _, g := range previous.Gateways {
+		for _, u := range g.BackendPools {
+			before[u.ID] = destinationOf(u)
 		}
 	}
-	if len(changed) == 0 {
-		return nil
-	}
-	exposes := func(a contract.Action) bool { return changed[a.Upstream] && secret.Holds(a.Rewrite) }
-	for _, r := range next.Rules {
-		if exposes(r.Action) {
-			return secret.AuthorizeChange(ctx, "gateway.upstream:"+r.Action.Upstream)
+	changed := make(map[string]bool)
+	for _, g := range next.Gateways {
+		for _, u := range g.BackendPools {
+			if old, ok := before[u.ID]; ok && !reflect.DeepEqual(old, destinationOf(u)) {
+				changed[u.ID] = true
+			}
 		}
 	}
 	for _, g := range next.Gateways {
-		if exposes(g.Default) {
-			return secret.AuthorizeChange(ctx, "gateway.upstream:"+g.Default.Upstream)
+		for action := range g.Actions() {
+			if changed[action.Upstream] && secret.Holds(action.Rewrite) {
+				return secret.AuthorizeChange(ctx, "gateway.upstream:"+action.Upstream)
+			}
 		}
 	}
 	return nil

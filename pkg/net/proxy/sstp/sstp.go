@@ -1,42 +1,22 @@
 // Package sstp is the public entry point for Microsoft's Secure Socket Tunneling
 // Protocol (SSTP): TLS/TCP + HTTP CONNECT + PPP (MS-CHAPv2) + crypto binding.
-//
-// Importing this package registers "sstp" with the client registry:
-//
-//	import _ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp"
-//	sess, res, err := client.Dial(ctx, "sstp", opts)
 package sstp
 
 import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"log/slog"
+	"io"
 	"net"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp/wire"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/debuglog"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 	ppp "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/ppp"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
-)
-
-func init() { client.Register("sstp", parseOptions) }
-
-// Option names for client.Dial.
-const (
-	OptServer   = "server"
-	OptPort     = "port"
-	OptUser     = "user"
-	OptPassword = "password"
-	OptTUNName  = "tun"
-	OptInsecure = "insecure"
+	client "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
 )
 
 // Config holds the parameters for a single SSTP tunnel.
@@ -46,14 +26,14 @@ type Config struct {
 	Port        int
 	Username    string
 	Password    string
-	TUNName     string
+	// Device exchanges inner packets with the tunnel. The session closes it.
+	Device io.ReadWriteCloser
 	// SkipVerify disables TLS certificate verification. It is safe for SSTP:
 	// MS-CHAPv2 mutually authenticates the peers (the client checks the server's
 	// authenticator response), so a server that cannot prove it knows the password
 	// cannot complete the handshake even without a trusted certificate. Needed for
 	// the self-signed certificates most SSTP servers ship with.
 	SkipVerify bool
-	Logger     *slog.Logger
 }
 
 func (c *Config) validate() error {
@@ -66,45 +46,11 @@ func (c *Config) validate() error {
 	return nil
 }
 
-func parseOptions(opts map[string]string) (client.Dialer, error) {
-	cfg := &Config{}
-	if v := opts[OptServer]; v != "" {
-		cfg.Server = v
-	}
-	if v := opts[OptPort]; v != "" {
-		p, err := strconv.Atoi(v)
-		if err != nil {
-			return nil, fmt.Errorf("sstp: invalid port %q", v)
-		}
-		cfg.Port = p
-	}
-	cfg.Username = opts[OptUser]
-	cfg.Password = opts[OptPassword]
-	cfg.TUNName = opts[OptTUNName]
-	cfg.SkipVerify = opts[OptInsecure] == "true"
-	if cfg.Port == 0 {
-		cfg.Port = 443
-	}
-	return dialer{cfg}, cfg.validate()
-}
-
-type dialer struct{ cfg *Config }
-
-func (d dialer) Dial(ctx context.Context) (client.Session, client.Result, error) {
-	return Dial(ctx, *d.cfg)
-}
-
-// Dial performs the full SSTP handshake, opens a TUN device, and starts the data
-// path. It returns a running Session and the Result the caller must apply.
+// Dial performs the full SSTP handshake and starts the data path. It returns a running Session and the Result the caller must apply.
 func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, client.Result{}, err
 	}
-	logger := vlog.From(cfg.Logger)
-	if cfg.Logger == nil {
-		logger = vlog.Text(debuglog.Writer())
-	}
-
 	addr := net.JoinHostPort(cfg.Server, strconv.Itoa(cfg.Port))
 
 	tlsCfg := &tls.Config{
@@ -135,10 +81,8 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 
 	s := &session{
 		tlsConn:     tlsConn,
-		logger:      logger,
 		cfg:         cfg,
 		serverNonce: serverNonce,
-		debug:       debuglog.Enabled(),
 		done:        make(chan struct{}),
 		ipReady:     make(chan struct{}),
 	}
@@ -161,38 +105,17 @@ func Dial(ctx context.Context, cfg Config) (client.Session, client.Result, error
 		return nil, client.Result{}, client.WrapAuth(fmt.Errorf("sstp: %w", s.err()), ppp.ErrAuth)
 	}
 
-	tun, err := dataplane.OpenTUN(cfg.TUNName)
-	if err != nil {
-		s.Close()
-		return nil, client.Result{}, fmt.Errorf("sstp: open TUN: %w", err)
-	}
+	go s.outboundLoop()
 
-	s.tun.Store(tun)
-	go s.outboundLoop(tun)
-
-	logger.Printf("sstp: tunnel up on %s, internal IP %s, peer %s", tun.Name(), s.assignedIP, s.peerIP)
+	log.Info("sstp tunnel is up", "address", s.assignedIP, "peer", s.peerIP)
 
 	res := client.Result{
-		TUNName:    tun.Name(),
 		AssignedIP: s.assignedIP,
 		Netmask:    net.IPv4(255, 255, 255, 255),
-		// Gateway is the server's transport IP, kept reachable off-tunnel so the
-		// TLS carrier does not recurse into the tunnel (the router pins a host
-		// route to it). It is not the PPP peer address.
-		Gateway: transportIP(tlsConn),
-		DNS:     s.dns,
-		MTU:     client.DefaultTunnelMTU,
+		DNS:        s.dns,
+		MTU:        client.DefaultTunnelMTU,
 	}
 	return s, res, nil
-}
-
-// transportIP returns the server's IP from the established TLS connection, used
-// as the off-tunnel host route target.
-func transportIP(conn *tls.Conn) net.IP {
-	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		return tcp.IP
-	}
-	return nil
 }
 
 func dialTLS(ctx context.Context, addr string, tlsCfg *tls.Config, dial func(context.Context, string, string) (net.Conn, error)) (*tls.Conn, error) {
@@ -219,11 +142,8 @@ func dialTLS(ctx context.Context, addr string, tlsCfg *tls.Config, dial func(con
 type session struct {
 	tlsConn     *tls.Conn
 	ppp         *ppp.Session
-	tun         atomic.Pointer[dataplane.TUN]
-	logger      *vlog.Logger
 	cfg         Config
 	serverNonce []byte
-	debug       bool
 
 	// writeMu serializes writes to tlsConn: a TLS connection tolerates one
 	// concurrent reader and writer, but the read loop (echo replies, the crypto
@@ -254,9 +174,6 @@ func (s *session) writePacket(pkt []byte) error {
 }
 
 func (s *session) SendPPP(frame []byte) error {
-	if s.debug {
-		s.logger.Printf("sstp: -> ppp %x", frame[:min(len(frame), 12)])
-	}
 	pkt, err := wire.EncodeData(frame)
 	if err != nil {
 		return err
@@ -269,21 +186,20 @@ func (s *session) Authenticated(ntResponse [mschap.NTResponseLen]byte) {
 
 	state := s.tlsConn.ConnectionState()
 	if len(state.PeerCertificates) == 0 {
-		s.logger.Printf("sstp: no server certificate for crypto binding")
+		log.Warn("sstp server sent no certificate for the crypto binding")
 		return
 	}
 	serverCertDER := state.PeerCertificates[0].Raw
 
 	pkt, err := buildCallConnected(s.serverNonce, serverCertDER, hlak)
 	if err != nil {
-		s.logger.Printf("sstp: build CallConnected: %v", err)
+		log.Warn("sstp crypto binding was not built", "err", err)
 		return
 	}
 	if err := s.writePacket(pkt); err != nil {
-		s.logger.Printf("sstp: send CallConnected: %v", err)
+		log.Warn("sstp crypto binding was not sent", "err", err)
 		return
 	}
-	s.logger.Printf("sstp: crypto binding sent")
 }
 
 func (s *session) NetworkUp(cfg ppp.IPConfig) {
@@ -318,11 +234,8 @@ func (s *session) readLoop() {
 		if control {
 			msg, err := wire.ParseControl(body)
 			if err != nil {
-				s.logger.Printf("sstp: malformed control: %v", err)
+				log.Debug("sstp control message is malformed", "err", err)
 				continue
-			}
-			if s.debug {
-				s.logger.Printf("sstp: <- control %#x", msg.Type)
 			}
 			switch msg.Type {
 			case wire.MsgCallDisconnect:
@@ -332,23 +245,21 @@ func (s *session) readLoop() {
 				resp, _ := wire.EncodeControl(wire.MsgEchoResponse, nil)
 				_ = s.writePacket(resp)
 			case wire.MsgCallConnected:
-				s.logger.Printf("sstp: server crypto binding ack")
 			default:
-				s.logger.Printf("sstp: unhandled control %#x", msg.Type)
+				log.Debug("sstp control message was ignored", "type", msg.Type)
 			}
 			continue
 		}
 
-		if s.debug {
-			s.logger.Printf("sstp: <- ppp %x", body[:min(len(body), 12)])
-		}
 		// Data packet. Once the link is up its payload is an IP packet bound for the
 		// TUN; before that (and for LCP echoes afterwards) it is PPP control.
 		if ipPacket, ok := ppp.IsIP(body); ok {
-			if tun := s.tun.Load(); tun != nil {
-				if _, err := tun.Write(ipPacket); err != nil {
-					s.logger.Printf("sstp: TUN write: %v", err)
+			select {
+			case <-s.ipReady:
+				if _, err := s.cfg.Device.Write(ipPacket); err != nil {
+					log.Debug("sstp packet was not delivered", "err", err)
 				}
+			default:
 			}
 			continue
 		}
@@ -356,23 +267,21 @@ func (s *session) readLoop() {
 	}
 }
 
-func (s *session) outboundLoop(tun *dataplane.TUN) {
+func (s *session) outboundLoop() {
 	buf := make([]byte, 65535)
 	for {
-		n, err := tun.Read(buf)
+		n, err := s.cfg.Device.Read(buf)
 		if err != nil {
-			s.logger.Printf("sstp: TUN read: %v", err)
-			s.Close()
+			s.fail(fmt.Errorf("read inner packet: %w", err))
 			return
 		}
 		pkt, err := wire.EncodeData(ppp.EncapsulateIP(buf[:n]))
 		if err != nil {
-			s.logger.Printf("sstp: encode: %v", err)
+			log.Debug("sstp packet was not encoded", "err", err)
 			continue
 		}
 		if err := s.writePacket(pkt); err != nil {
-			s.logger.Printf("sstp: write: %v", err)
-			s.Close()
+			s.fail(fmt.Errorf("write: %w", err))
 			return
 		}
 	}
@@ -395,8 +304,8 @@ func (s *session) Close() error {
 		}
 		s.mu.Unlock()
 		close(s.done)
-		if tun := s.tun.Load(); tun != nil {
-			_ = tun.Close()
+		if s.cfg.Device != nil {
+			_ = s.cfg.Device.Close()
 		}
 		if s.tlsConn != nil {
 			_ = s.tlsConn.Close()

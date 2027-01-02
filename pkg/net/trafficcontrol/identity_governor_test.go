@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/resource"
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 )
 
 func TestIdentitySessionIsolationUpdatesAndRelease(t *testing.T) {
@@ -75,7 +76,7 @@ func TestIdentitySessionIsolationUpdatesAndRelease(t *testing.T) {
 }
 
 func TestGovernorConcurrentUpdateAndAdmission(t *testing.T) {
-	g := NewGovernor(Limits{MaxSessions: 10, SessionsPerSec: 10000, SessionBurst: 100, PacketsPerSec: 10000, PacketBurst: 100}, nil)
+	g := admission.NewGovernor(admission.Limits{MaxSessions: 10, SessionsPerSec: 10000, SessionBurst: 100, PacketsPerSec: 10000, PacketBurst: 100}, nil)
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
@@ -90,7 +91,7 @@ func TestGovernorConcurrentUpdateAndAdmission(t *testing.T) {
 	}
 	wg.Go(func() {
 		for range 100 {
-			if err := g.UpdateLimits(Limits{MaxSessions: 5, SessionsPerSec: 5000, SessionBurst: 50, PacketsPerSec: 5000, PacketBurst: 50}); err != nil {
+			if err := g.UpdateLimits(admission.Limits{MaxSessions: 5, SessionsPerSec: 5000, SessionBurst: 50, PacketsPerSec: 5000, PacketBurst: 50}); err != nil {
 				t.Error(err)
 			}
 		}
@@ -99,17 +100,17 @@ func TestGovernorConcurrentUpdateAndAdmission(t *testing.T) {
 	if g.Snapshot().Sessions != 0 {
 		t.Fatal("live sessions leaked")
 	}
-	if err := g.UpdateLimits(Limits{SessionsPerSec: math.NaN()}); err == nil {
+	if err := g.UpdateLimits(admission.Limits{SessionsPerSec: math.NaN()}); err == nil {
 		t.Fatal("invalid rate published")
 	}
-	if err := g.UpdateLimits(Limits{PacketBurst: math.Inf(1)}); err == nil {
+	if err := g.UpdateLimits(admission.Limits{PacketBurst: math.Inf(1)}); err == nil {
 		t.Fatal("infinite burst published")
 	}
 }
 
 func TestEnablingAnAdmissionRateStartsOneBudgetWithoutRepeatedRefills(t *testing.T) {
-	g := NewGovernor(Limits{}, nil)
-	limits := Limits{SessionsPerSec: 0.001}
+	g := admission.NewGovernor(admission.Limits{}, nil)
+	limits := admission.Limits{SessionsPerSec: 0.001}
 	if err := g.UpdateLimits(limits); err != nil {
 		t.Fatal(err)
 	}

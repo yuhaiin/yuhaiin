@@ -5,7 +5,6 @@
 package esp
 
 import (
-	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"slices"
@@ -85,62 +84,12 @@ func crypterFor(t Transform) (cryptoutil.ESPCrypter, error) {
 	return transform.ESPCrypter(t.EncrID, int(t.EncrKeyLn), t.EncKey, t.IntegID, t.IntegKey)
 }
 
-// ResetReplayWindow clears the inbound anti-replay window and outbound sequence
-// counter. It is used when an SA's keys are rekeyed (a fresh SA restarts its
-// sequence space) and by benchmarks that replay a fixed batch of packets.
-func (s *SA) ResetReplayWindow() {
-	s.mu.Lock()
-	s.window = replayWindow{}
-	s.seqOut = 0
-	s.mu.Unlock()
-}
-
-// Encapsulate protects an inner IP packet, returning the ESP packet body
-// (SPI | Seq | IV | ciphertext | [pad|padlen|nexthdr covered] | ICV).
+// AppendEncapsulated protects an inner IP packet, appending the ESP packet body
+// (SPI | Seq | IV | ciphertext | [pad|padlen|nexthdr covered] | ICV) to dst.
 //
-// nextHeader is the IP protocol number of the inner payload (e.g. 4 for
-// IPv4-in-IPv4, or the transport protocol for transport mode).
-func (s *SA) Encapsulate(inner []byte, nextHeader uint8) ([]byte, error) {
-	return s.encapsulate(inner, nextHeader, 0)
-}
-
-// EncapsulatePadded is Encapsulate with traffic-flow-confidentiality padding
-// (RFC 4303 §2.7): the payload is extended to at least minInner octets before
-// the ESP trailer, so the packet's size on the wire says less about the packet
-// inside it. dataplane.Shaper decides when and how far.
-//
-// The filler sits *inside* the payload rather than in the ESP Pad field, for
-// two reasons: Pad Length is a single octet, so alignment padding alone caps at
-// 255; and §2.7 defines TFC padding in exactly these terms, with the receiver
-// delimiting the real packet by the inner IP header's own length. That is what
-// makes it safe against a peer that never negotiated anything — the extra
-// octets are inert to any conforming receiver.
-func (s *SA) EncapsulatePadded(inner []byte, nextHeader uint8, minInner int) ([]byte, error) {
-	return s.encapsulate(inner, nextHeader, minInner)
-}
-
-// AppendEncapsulated is EncapsulatePadded appending the ESP packet to dst
-// rather than to a fresh buffer; minInner of zero means unpadded. A caller that
-// reuses dst across packets -- the pump, through dataplane.AppendTunnel --
-// encapsulates without allocating, which is the outbound half of the
-// allocation the scaling profile found capping multi-core throughput.
-func (s *SA) AppendEncapsulated(dst, inner []byte, nextHeader uint8, minInner int) ([]byte, error) {
-	return s.appendEncapsulated(dst, inner, nextHeader, minInner)
-}
-
-func (s *SA) encapsulate(inner []byte, nextHeader uint8, minInner int) ([]byte, error) {
-	if err := s.prepare(); err != nil {
-		return nil, err
-	}
-	// Sized exactly, so the one allocation Encapsulate makes is the packet.
-	payloadLen := max(len(inner), minInner)
-	block := max(s.outCrypter.BlockLen(), 1)
-	padLen := (block - (payloadLen+2)%block) % block
-	dst := make([]byte, 0, espHeaderLen+s.outCrypter.Overhead()+payloadLen+padLen+2)
-	return s.appendEncapsulated(dst, inner, nextHeader, minInner)
-}
-
-func (s *SA) appendEncapsulated(dst, inner []byte, nextHeader uint8, minInner int) ([]byte, error) {
+// nextHeader is the IP protocol number of the inner payload, for example 4 for
+// IPv4-in-IPv4.
+func (s *SA) AppendEncapsulated(dst, inner []byte, nextHeader uint8) ([]byte, error) {
 	if err := s.prepare(); err != nil {
 		return nil, err
 	}
@@ -151,7 +100,7 @@ func (s *SA) appendEncapsulated(dst, inner []byte, nextHeader uint8, minInner in
 	s.mu.Unlock()
 
 	block := max(s.outCrypter.BlockLen(), 1)
-	payloadLen := max(len(inner), minInner)
+	payloadLen := len(inner)
 	padLen := (block - (payloadLen+2)%block) % block
 
 	// Assemble the plaintext (inner || pad || padLen || nextHeader) in one
@@ -176,9 +125,6 @@ func (s *SA) appendEncapsulated(dst, inner []byte, nextHeader uint8, minInner in
 		pt = pt[:ptLen]
 	}
 	copy(pt, inner)
-	// Zero the TFC region explicitly: the scratch comes from a pool and still
-	// holds a previous packet's bytes, which must not be shipped as filler.
-	clear(pt[len(inner):payloadLen])
 	for i := range padLen {
 		pt[payloadLen+i] = byte(i + 1)
 	}
@@ -305,6 +251,3 @@ func (w *replayWindow) advance(seq uint32) {
 		w.mask |= 1 << diff
 	}
 }
-
-// const-time compare re-exported for tests / future MAC checks.
-var _ = subtle.ConstantTimeCompare

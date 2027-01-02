@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/accesscontrol"
 	accesscontract "github.com/Asutorufa/yuhaiin/pkg/contract/access"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	rule "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	"github.com/Asutorufa/yuhaiin/pkg/net/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"

@@ -6,33 +6,14 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"time"
+
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
-	"time"
 )
 
 type RouteSettingsStore struct {
 	db *sqldb.DB
-}
-
-type RouteSettings struct {
-	Revision       uint64
-	DefaultMode    string
-	DefaultTarget  contractroute.Target
-	DirectResolver string
-	ProxyResolver  string
-	ResolveLocally bool
-	UDPProxyFQDN   int
-}
-
-type RouteListSettings struct {
-	Revision             uint64
-	RefreshInterval      uint64
-	LastRefreshTime      uint64
-	Error                string
-	HostIndexDisk        bool
-	MaxMindDBDownloadURL string
-	MaxMindDBError       string
 }
 
 type routeRefreshConfigJSON struct {
@@ -52,9 +33,9 @@ func NewRouteSettingsStore(db *sqldb.DB) *RouteSettingsStore {
 	return &RouteSettingsStore{db: db}
 }
 
-func (s *RouteSettingsStore) Settings(ctx context.Context) (RouteSettings, error) {
+func (s *RouteSettingsStore) Settings(ctx context.Context) (contractroute.Config, error) {
 	if s == nil || s.db == nil {
-		return RouteSettings{}, errors.New("route settings store database is nil")
+		return contractroute.Config{}, errors.New("route settings store database is nil")
 	}
 	return readRouteSettings(ctx, s.db.Read())
 }
@@ -63,36 +44,61 @@ type routeQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func readRouteSettings(ctx context.Context, q routeQueryer) (RouteSettings, error) {
-	out := RouteSettings{DefaultMode: "proxy", DefaultTarget: contractroute.Target{Type: "default"}}
-	var resolveLocally int
+func readRouteSettings(ctx context.Context, q routeQueryer) (contractroute.Config, error) {
+	out := contractroute.Config{DefaultMode: "proxy", DefaultTarget: contractroute.Target{Type: "default"}, UdpProxyFqdnStrategy: "default"}
+	var resolveLocally, udpProxyFQDN int
 	var targetJSON string
 	err := q.QueryRowContext(ctx, `
 		SELECT direct_resolver, proxy_resolver, resolve_locally, udp_proxy_fqdn, revision, default_mode, default_target_json
 		FROM route_settings
 		WHERE id = 1
-	`).Scan(&out.DirectResolver, &out.ProxyResolver, &resolveLocally, &out.UDPProxyFQDN, &out.Revision, &out.DefaultMode, &targetJSON)
+	`).Scan(&out.DirectResolver, &out.ProxyResolver, &resolveLocally, &udpProxyFQDN, &out.Revision, &out.DefaultMode, &targetJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
 	if err != nil {
-		return RouteSettings{}, fmt.Errorf("query route settings failed: %w", err)
+		return contractroute.Config{}, fmt.Errorf("query route settings failed: %w", err)
 	}
 	out.ResolveLocally = resolveLocally != 0
+	out.UdpProxyFqdnStrategy = udpProxyFQDNStrategy(udpProxyFQDN)
 	if err := json.Unmarshal([]byte(targetJSON), &out.DefaultTarget); err != nil {
-		return RouteSettings{}, err
+		return contractroute.Config{}, err
 	}
 	return out, nil
 }
 
-func (s *RouteSettingsStore) SaveSettings(ctx context.Context, settings RouteSettings) error {
+// The column keeps the numbers of earlier versions, so that configuration
+// exports stay interchangeable with them.
+func udpProxyFQDNCode(strategy string) int {
+	switch strategy {
+	case "resolve", "udp_proxy_fqdn_strategy_resolve":
+		return 1
+	case "skip_resolve", "udp_proxy_fqdn_strategy_skip_resolve":
+		return 2
+	default:
+		return 0
+	}
+}
+
+func udpProxyFQDNStrategy(code int) string {
+	switch code {
+	case 1:
+		return "resolve"
+	case 2:
+		return "skip_resolve"
+	default:
+		return "default"
+	}
+}
+
+func (s *RouteSettingsStore) SaveSettings(ctx context.Context, settings contractroute.Config) error {
 	if s == nil || s.db == nil {
 		return errors.New("route settings store database is nil")
 	}
 	return saveRouteSettings(ctx, s.db.Write(), settings)
 }
 
-func saveRouteSettings(ctx context.Context, execer NodeExecer, settings RouteSettings) error {
+func saveRouteSettings(ctx context.Context, execer NodeExecer, settings contractroute.Config) error {
 	if settings.DefaultMode == "" {
 		settings.DefaultMode = "proxy"
 	}
@@ -114,15 +120,15 @@ func saveRouteSettings(ctx context.Context, execer NodeExecer, settings RouteSet
 			revision = route_settings.revision + 1,
 			default_mode = excluded.default_mode,
 			default_target_json = excluded.default_target_json
-	`, settings.DirectResolver, settings.ProxyResolver, boolToInt(settings.ResolveLocally), settings.UDPProxyFQDN, settings.DefaultMode, string(target)); err != nil {
+	`, settings.DirectResolver, settings.ProxyResolver, boolToInt(settings.ResolveLocally), udpProxyFQDNCode(settings.UdpProxyFqdnStrategy), settings.DefaultMode, string(target)); err != nil {
 		return fmt.Errorf("save route settings failed: %w", err)
 	}
 	return nil
 }
 
-func (s *RouteSettingsStore) ListSettings(ctx context.Context) (RouteListSettings, error) {
+func (s *RouteSettingsStore) ListSettings(ctx context.Context) (contractroute.ListConfig, error) {
 	if s == nil || s.db == nil {
-		return RouteListSettings{}, errors.New("route settings store database is nil")
+		return contractroute.ListConfig{}, errors.New("route settings store database is nil")
 	}
 	// Disk-backed host indexes are the default. A nil pointer below keeps old
 	// settings, which predate this option, on the same default without
@@ -130,18 +136,18 @@ func (s *RouteSettingsStore) ListSettings(ctx context.Context) (RouteListSetting
 	return readRouteListSettings(ctx, s.db.Read())
 }
 
-func readRouteListSettings(ctx context.Context, q routeQueryer) (RouteListSettings, error) {
-	out := RouteListSettings{HostIndexDisk: true}
+func readRouteListSettings(ctx context.Context, q routeQueryer) (contractroute.ListConfig, error) {
+	out := contractroute.ListConfig{HostIndexDisk: true}
 	if err := loadRefreshConfig(ctx, q, &out); err != nil {
-		return RouteListSettings{}, err
+		return contractroute.ListConfig{}, err
 	}
 	if err := loadMaxMindDB(ctx, q, &out); err != nil {
-		return RouteListSettings{}, err
+		return contractroute.ListConfig{}, err
 	}
 	return out, nil
 }
 
-func (s *RouteSettingsStore) SaveListSettings(ctx context.Context, settings RouteListSettings) error {
+func (s *RouteSettingsStore) SaveListSettings(ctx context.Context, settings contractroute.ListConfig) error {
 	if s == nil || s.db == nil {
 		return errors.New("route settings store database is nil")
 	}
@@ -161,7 +167,7 @@ func (s *RouteSettingsStore) SaveListSettings(ctx context.Context, settings Rout
 	return nil
 }
 
-func saveRouteListSettings(ctx context.Context, tx *sql.Tx, settings RouteListSettings, now int64) error {
+func saveRouteListSettings(ctx context.Context, tx *sql.Tx, settings contractroute.ListConfig, now int64) error {
 	hostIndexDisk := settings.HostIndexDisk
 	refresh := &routeRefreshConfigJSON{
 		Revision:        settings.Revision,
@@ -174,8 +180,8 @@ func saveRouteListSettings(ctx context.Context, tx *sql.Tx, settings RouteListSe
 		return err
 	}
 	geoip := &maxminddbGeoIPJSON{
-		DownloadURL: settings.MaxMindDBDownloadURL,
-		Error:       settings.MaxMindDBError,
+		DownloadURL: settings.MaxMindDBGeoIP.DownloadURL,
+		Error:       settings.MaxMindDBGeoIP.Error,
 	}
 	if err := saveSettingsKV(ctx, tx, "route_extra", "maxminddb_geoip", geoip, now); err != nil {
 		return err
@@ -183,22 +189,10 @@ func saveRouteListSettings(ctx context.Context, tx *sql.Tx, settings RouteListSe
 	return nil
 }
 
-func loadRefreshConfig(ctx context.Context, q routeQueryer, out *RouteListSettings) error {
-	var data string
-	err := q.QueryRowContext(ctx, `
-		SELECT value_json
-		FROM settings_kv
-		WHERE section = 'route_extra' AND key = 'refresh_config'
-	`).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("query route refresh config failed: %w", err)
-	}
+func loadRefreshConfig(ctx context.Context, q routeQueryer, out *contractroute.ListConfig) error {
 	var refresh routeRefreshConfigJSON
-	if err := json.Unmarshal([]byte(data), &refresh); err != nil {
-		return fmt.Errorf("decode route refresh config failed: %w", err)
+	if err := loadSettingsKV(ctx, q, "route_extra", "refresh_config", &refresh); err != nil {
+		return err
 	}
 	out.RefreshInterval = refresh.RefreshInterval
 	out.Revision = refresh.Revision
@@ -210,25 +204,29 @@ func loadRefreshConfig(ctx context.Context, q routeQueryer, out *RouteListSettin
 	return nil
 }
 
-func loadMaxMindDB(ctx context.Context, q routeQueryer, out *RouteListSettings) error {
+func loadMaxMindDB(ctx context.Context, q routeQueryer, out *contractroute.ListConfig) error {
+	var geoip maxminddbGeoIPJSON
+	if err := loadSettingsKV(ctx, q, "route_extra", "maxminddb_geoip", &geoip); err != nil {
+		return err
+	}
+	out.MaxMindDBGeoIP.DownloadURL = geoip.DownloadURL
+	out.MaxMindDBGeoIP.Error = geoip.Error
+	return nil
+}
+
+// loadSettingsKV decodes a setting into value, which a missing one leaves as it is.
+func loadSettingsKV(ctx context.Context, q routeQueryer, section, key string, value any) error {
 	var data string
-	err := q.QueryRowContext(ctx, `
-		SELECT value_json
-		FROM settings_kv
-		WHERE section = 'route_extra' AND key = 'maxminddb_geoip'
-	`).Scan(&data)
+	err := q.QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section = ? AND key = ?`, section, key).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("query maxminddb geoip config failed: %w", err)
+		return fmt.Errorf("query settings %s.%s failed: %w", section, key, err)
 	}
-	var geoip maxminddbGeoIPJSON
-	if err := json.Unmarshal([]byte(data), &geoip); err != nil {
-		return fmt.Errorf("decode maxminddb geoip config failed: %w", err)
+	if err := json.Unmarshal([]byte(data), value); err != nil {
+		return fmt.Errorf("decode settings %s.%s failed: %w", section, key, err)
 	}
-	out.MaxMindDBDownloadURL = geoip.DownloadURL
-	out.MaxMindDBError = geoip.Error
 	return nil
 }
 

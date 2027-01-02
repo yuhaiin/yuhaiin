@@ -13,7 +13,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/peerrendezvous"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/lanlink"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
@@ -21,7 +21,7 @@ import (
 // lanLinkAccepter is a LAN Link gateway as an inbound: one UDP socket serves
 // the coordinator and every client's tunnel.
 type lanLinkAccepter struct {
-	*wireguard.LANLinkGateway
+	*lanlink.Gateway
 	config contract.Inbound
 }
 
@@ -31,11 +31,11 @@ func listenLANLink(config contract.Inbound, handler netapi.Handler) (netapi.Acce
 	if err != nil {
 		return nil, err
 	}
-	g, err := wireguard.NewLANLinkGateway(*gateway, socket, handler)
+	g, err := lanlink.NewGateway(*gateway, socket, handler)
 	if err != nil {
 		return nil, err
 	}
-	return &lanLinkAccepter{LANLinkGateway: g, config: config}, nil
+	return &lanLinkAccepter{Gateway: g, config: config}, nil
 }
 
 func (s *lanLinkAccepter) listenerBindings() []contract.RuntimeListener {
@@ -86,9 +86,6 @@ func (s *Store) CreateLANLinkInvitation(ctx context.Context, request contract.LA
 	id := request.ID
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	if c, managed := secret.FromContext(ctx); managed && (!c.Reveal || !c.Manage) {
-		return contract.LANLinkInvitationResponse{}, secret.ErrManage
-	}
 	config, gateway, err := s.lanLinkConfig(ctx, id)
 	if err != nil {
 		return contract.LANLinkInvitationResponse{}, err
@@ -111,7 +108,7 @@ func (s *Store) CreateLANLinkInvitation(ctx context.Context, request contract.LA
 	if err != nil {
 		return contract.LANLinkInvitationResponse{}, err
 	}
-	if err := s.saveLANLinkConfig(ctx, config); err != nil {
+	if err := s.saveLANLinkConfig(ctx, config, true); err != nil {
 		return contract.LANLinkInvitationResponse{}, err
 	}
 	return contract.LANLinkInvitationResponse{Invitation: invitation, ClientID: client.ID, Name: client.Name, Addresses: addrStrings(addrs)}, nil
@@ -131,7 +128,7 @@ func (s *Store) RevokeLANLinkClient(ctx context.Context, request contract.LANLin
 		return store.ErrNotFound
 	}
 	gateway.Clients = slices.Delete(gateway.Clients, index, index+1)
-	return s.saveLANLinkConfig(ctx, config)
+	return s.saveLANLinkConfig(ctx, config, true)
 }
 
 func (s *Store) LANLinkClients(ctx context.Context, id string) (contract.LANLinkClients, error) {
@@ -196,14 +193,14 @@ func (s *Store) UpdateLANLinkClient(ctx context.Context, request contract.LANLin
 		return running.Kick(client.PairingID())
 	case "block", "unblock":
 		client.Blocked = request.Action == "block"
-		return s.saveLANLinkConfig(ctx, config)
+		return s.saveLANLinkConfig(ctx, config, false)
 	case "rename":
 		name, err := contract.NormalizeLANLinkClientName(request.Name)
 		if err != nil {
 			return err
 		}
 		client.Name = name
-		return s.saveLANLinkConfig(ctx, config)
+		return s.saveLANLinkConfig(ctx, config, false)
 	default:
 		return errors.New("unknown LAN Link client action")
 	}
@@ -213,8 +210,16 @@ func (s *Store) LANLinkNetworks(context.Context) contract.LANLinkNetworks {
 	return detectLANLinkNetworks()
 }
 
-func (s *Store) saveLANLinkConfig(ctx context.Context, config contract.Inbound) error {
-	if err := s.store.Save(secret.WithResolvedConfiguration(ctx), config, time.Now().Unix()); err != nil {
+// saveLANLinkConfig stores config, which holds the plaintext that Merge refuses.
+// credentials tells whether it adds or removes the credentials of a client.
+func (s *Store) saveLANLinkConfig(ctx context.Context, config contract.Inbound, credentials bool) error {
+	// configMu is held since config was read, so nothing else changed it.
+	if _, err := s.store.Update(ctx, config.ID, 0, func(contract.Inbound) (contract.Inbound, error) {
+		if credentials {
+			return config, secret.AuthorizeChange(ctx, "inbound:"+config.ID)
+		}
+		return config, nil
+	}); err != nil {
 		return err
 	}
 	return s.runtime.Save(config)

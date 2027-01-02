@@ -15,7 +15,6 @@ import (
 
 	ifortinet "github.com/Asutorufa/yuhaiin/pkg/net/proxy/fortinet/internal/protocol"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/internal/testutil/leaktest"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 func TestDialContextCancelsBlockedLogin(t *testing.T) {
@@ -102,7 +101,7 @@ func TestDialTLSPathContextCancelsHandshake(t *testing.T) {
 		_, err := dialTLSPath(ctx, "localhost:443", "", ifortinet.Config{}, &tls.Config{
 			ServerName:         "localhost",
 			InsecureSkipVerify: true, //nolint:gosec // handshake cancellation test has no server certificate.
-		}, nil, vlog.Discard(), func(context.Context, string, string) (net.Conn, error) {
+		}, nil, func(context.Context, string, string) (net.Conn, error) {
 			return &observedWriteConn{Conn: clientConn, wrote: wrote}, nil
 		})
 		result <- err

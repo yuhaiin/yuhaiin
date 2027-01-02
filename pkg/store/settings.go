@@ -49,57 +49,61 @@ func (s *SettingsStore) Load(ctx context.Context) (contractsettings.Settings, er
 	if s == nil || s.db == nil {
 		return contractsettings.Settings{}, errors.New("settings store database is nil")
 	}
+	return loadSettings(ctx, s.db.Read())
+}
+
+// loadSettings reads every setting. Missing ones keep their defaults.
+func loadSettings(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) (contractsettings.Settings, error) {
 	// Pprof used to be enabled unless DISABLED_PPROF was set. Keep that default
 	// for existing installations which do not yet have a persisted setting.
 	out := contractsettings.Settings{Pprof: true}
-	if err := s.load(ctx, "general", "ipv6", &out.IPv6); err != nil {
-		return contractsettings.Settings{}, err
+	var logLevel int32
+	fields := map[[2]string]any{
+		{"general", "ipv6"}:                     &out.IPv6,
+		{"general", "use_default_interface"}:    &out.UseDefaultInterface,
+		{"general", "net_interface"}:            &out.NetInterface,
+		{"general", "pprof"}:                    &out.Pprof,
+		{"security", "trusted_origins"}:         &out.TrustedOrigins,
+		{"local_wrap", "defaults"}:              &out.Wrap,
+		{"system_proxy", "http"}:                &out.SystemProxy.HTTP,
+		{"system_proxy", "socks5"}:              &out.SystemProxy.Socks5,
+		{"logcat", "level"}:                     &logLevel,
+		{"logcat", "save"}:                      &out.Logcat.Save,
+		{"logcat", "ignore_dns_error"}:          &out.Logcat.IgnoreDNSError,
+		{"logcat", "ignore_timeout_error"}:      &out.Logcat.IgnoreTimeoutError,
+		{"advanced", "udp_buffer_size"}:         &out.Advanced.UDPBufferSize,
+		{"advanced", "relay_buffer_size"}:       &out.Advanced.RelayBufferSize,
+		{"advanced", "udp_ringbuffer_size"}:     &out.Advanced.UDPRingbufferSize,
+		{"advanced", "happyeyeballs_semaphore"}: &out.Advanced.HappyEyeballsSemaphore,
 	}
-	if err := s.load(ctx, "general", "use_default_interface", &out.UseDefaultInterface); err != nil {
-		return contractsettings.Settings{}, err
+	rows, err := q.QueryContext(ctx, `
+		SELECT section, key, value_json
+		FROM settings_kv
+		WHERE section IN ('general', 'security', 'local_wrap', 'system_proxy', 'logcat', 'advanced')
+	`)
+	if err != nil {
+		return contractsettings.Settings{}, fmt.Errorf("query settings failed: %w", err)
 	}
-	if err := s.load(ctx, "general", "net_interface", &out.NetInterface); err != nil {
-		return contractsettings.Settings{}, err
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var section, key, data string
+		if err := rows.Scan(&section, &key, &data); err != nil {
+			return contractsettings.Settings{}, fmt.Errorf("query settings failed: %w", err)
+		}
+		field, ok := fields[[2]string{section, key}]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal([]byte(data), field); err != nil {
+			return contractsettings.Settings{}, fmt.Errorf("decode settings %s.%s failed: %w", section, key, err)
+		}
 	}
-	if err := s.load(ctx, "general", "pprof", &out.Pprof); err != nil {
-		return contractsettings.Settings{}, err
+	if err := rows.Err(); err != nil {
+		return contractsettings.Settings{}, fmt.Errorf("query settings failed: %w", err)
 	}
-	if err := s.load(ctx, "security", "trusted_origins", &out.TrustedOrigins); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "local_wrap", "defaults", &out.Wrap); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "system_proxy", "http", &out.SystemProxy.HTTP); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "system_proxy", "socks5", &out.SystemProxy.Socks5); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.loadLogLevel(ctx, &out.Logcat.Level); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "logcat", "save", &out.Logcat.Save); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "logcat", "ignore_dns_error", &out.Logcat.IgnoreDNSError); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "logcat", "ignore_timeout_error", &out.Logcat.IgnoreTimeoutError); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "advanced", "udp_buffer_size", &out.Advanced.UDPBufferSize); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "advanced", "relay_buffer_size", &out.Advanced.RelayBufferSize); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "advanced", "udp_ringbuffer_size", &out.Advanced.UDPRingbufferSize); err != nil {
-		return contractsettings.Settings{}, err
-	}
-	if err := s.load(ctx, "advanced", "happyeyeballs_semaphore", &out.Advanced.HappyEyeballsSemaphore); err != nil {
-		return contractsettings.Settings{}, err
-	}
+	out.Logcat.Level = logLevelString(logLevel)
 	return out, nil
 }
 
@@ -114,26 +118,9 @@ func (s *SettingsStore) Save(ctx context.Context, settings contractsettings.Sett
 	defer func() { _ = tx.Rollback() }()
 
 	if _, managed := secret.FromContext(ctx); managed {
-		var previous contractsettings.Settings
-		var encoded string
-		err := tx.QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section='security' AND key='trusted_origins'`).Scan(&encoded)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		previous, err := loadSettings(ctx, tx)
+		if err != nil {
 			return contractsettings.Settings{}, err
-		}
-		if err == nil {
-			if err := json.Unmarshal([]byte(encoded), &previous.TrustedOrigins); err != nil {
-				return contractsettings.Settings{}, err
-			}
-		}
-		encoded = ""
-		err = tx.QueryRowContext(ctx, `SELECT value_json FROM settings_kv WHERE section='local_wrap' AND key='defaults'`).Scan(&encoded)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return contractsettings.Settings{}, err
-		}
-		if err == nil {
-			if err := json.Unmarshal([]byte(encoded), &previous.Wrap); err != nil {
-				return contractsettings.Settings{}, err
-			}
 		}
 		settings, err = secret.Merge(ctx, settings, previous)
 		if err != nil {
@@ -172,34 +159,6 @@ func (s *SettingsStore) Save(ctx context.Context, settings contractsettings.Sett
 		return contractsettings.Settings{}, fmt.Errorf("commit settings transaction failed: %w", err)
 	}
 	return s.Load(ctx)
-}
-
-func (s *SettingsStore) load(ctx context.Context, section, key string, out any) error {
-	var data string
-	err := s.db.Read().QueryRowContext(ctx, `
-		SELECT value_json
-		FROM settings_kv
-		WHERE section = ? AND key = ?
-	`, section, key).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("query settings %s.%s failed: %w", section, key, err)
-	}
-	if err := json.Unmarshal([]byte(data), out); err != nil {
-		return fmt.Errorf("decode settings %s.%s failed: %w", section, key, err)
-	}
-	return nil
-}
-
-func (s *SettingsStore) loadLogLevel(ctx context.Context, out *string) error {
-	var code int32
-	if err := s.load(ctx, "logcat", "level", &code); err != nil {
-		return err
-	}
-	*out = logLevelString(code)
-	return nil
 }
 
 func logLevelString(code int32) string {

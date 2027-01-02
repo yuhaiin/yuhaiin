@@ -46,7 +46,7 @@ part of the subsequent enforcement/resource phases.
 Reproduce the existing cases separately in the baseline and changed directories:
 
 ```sh
-go test ./pkg/management/auth ./pkg/route -run '^$' \
+go test ./pkg/management/traffic ./pkg/route -run '^$' \
   -bench '^(BenchmarkProxyCredentialVerification|BenchmarkHostMatcher)$' \
   -benchmem -benchtime=500ms -count=5
 

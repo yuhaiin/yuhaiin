@@ -112,9 +112,6 @@ func InvalidScope(description string) *Error {
 func InvalidTarget(description string) *Error {
 	return newError(http.StatusBadRequest, "invalid_target", description)
 }
-func AccessDenied(description string) *Error {
-	return newError(http.StatusForbidden, "access_denied", description)
-}
 func ServerError(description string) *Error {
 	return newError(http.StatusInternalServerError, "server_error", description)
 }

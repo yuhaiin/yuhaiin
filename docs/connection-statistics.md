@@ -1,9 +1,9 @@
 # Connection statistics
 
-`GET /api/v2/connections/statistics` (`connections:read`) reports a
+`POST /api/v2/rpc/connections.statistics` (`connections:read`) reports a
 **runtime-only** breakdown of the connections opened through yuhaiin since the
 process started, or since the last
-`POST /api/v2/connections/statistics/reset` (`connections:write`).
+`POST /api/v2/rpc/connections.statistics.reset` (`connections:write`).
 
 | Field | Meaning |
 |---|---|
@@ -35,7 +35,7 @@ between two samples are spread evenly across the quiet intervals in between.
 
 ## Country telemetry
 
-The persisted telemetry (`GET /api/v2/connections/telemetry`) also groups
+The persisted telemetry (`POST /api/v2/rpc/connections.telemetry`) also groups
 traffic and failures by `geo` (destination country) and `outboundGeo` (country
 of the outbound peer). Both are ISO 3166-1 alpha-2 codes from the configured
 GeoIP database and are omitted when no database is configured.

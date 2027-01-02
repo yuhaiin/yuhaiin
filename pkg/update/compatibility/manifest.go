@@ -100,7 +100,7 @@ func Parse(data []byte) (Manifest, error) {
 }
 
 func (m Manifest) Validate() error {
-	if m.Format != "yuhaiin-update" || m.Version != 1 || m.StartupGuard != 1 || m.UpdateGuard < 0 || m.UpdateGuard > 1 || m.Size < 1 || m.Size > MaxBinaryBytes || m.Asset == "" || filepath.Base(m.Asset) != m.Asset || strings.ContainsAny(m.Asset, "/\\\x00") || len(m.Asset) > 128 {
+	if m.Format != "yuhaiin-update" || m.Version != 1 || m.StartupGuard < 1 || m.UpdateGuard < 0 || m.Size < 1 || m.Size > MaxBinaryBytes || m.Asset == "" || filepath.Base(m.Asset) != m.Asset || strings.ContainsAny(m.Asset, "/\\\x00") || len(m.Asset) > 128 {
 		return errors.New("unsupported update compatibility manifest")
 	}
 	if !validDigest(m.SHA256) {

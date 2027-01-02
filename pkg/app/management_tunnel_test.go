@@ -12,6 +12,7 @@ import (
 
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 )
 
 // Use the actual app registrations and outer identity middleware: a Tunnel
@@ -69,12 +70,12 @@ func TestManagementTunnelLoginRefreshAndLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store := managementauth.NewStore(db.DB())
-	user, enrollment, err := store.CreateUser(t.Context(), "local", "admin", managementauth.Admin, true)
+	store := identity.NewStore(db.DB())
+	user, enrollment, err := store.CreateUser(t.Context(), "local", "admin", identity.Admin, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	passwords, err := managementauth.NewPasswordService(t.Context(), store)
+	passwords, err := identity.NewPasswordService(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestManagementTunnelLoginRefreshAndLogout(t *testing.T) {
 		t.Fatal("tunnel login did not issue a secure HttpOnly cookie")
 	}
 	cookie := cookies[0]
-	var issued managementauth.IssuedCredential
+	var issued identity.IssuedCredential
 	if err := json.Unmarshal(login.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +114,8 @@ func TestManagementTunnelLoginRefreshAndLogout(t *testing.T) {
 		t.Fatalf("tunnel refresh status=%d", refresh.Code)
 	}
 	var restored struct {
-		Principal managementauth.Principal `json:"principal"`
-		ExpiresAt int64                    `json:"expiresAt"`
+		Principal identity.Principal `json:"principal"`
+		ExpiresAt int64              `json:"expiresAt"`
 	}
 	if err := json.Unmarshal(refresh.Body.Bytes(), &restored); err != nil {
 		t.Fatal(err)

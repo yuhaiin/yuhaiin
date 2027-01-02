@@ -26,30 +26,10 @@ type Shadowsocksr struct {
 }
 
 func init() {
-	register.RegisterProtocol("shadowsocksr", func(config contractnode.Shadowsocksr, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			Server:     config.Server,
-			Port:       config.Port,
-			Method:     config.Method,
-			Password:   config.Password,
-			Obfs:       config.Obfs,
-			ObfsParam:  config.ObfsParam,
-			Protocol:   config.Protocol,
-			ProtoParam: config.ProtoParam,
-		}, p)
-	})
+	register.RegisterProtocol("shadowsocksr", NewClient)
 }
 
-type Config struct {
-	Server     string `json:"server"`
-	Port       string `json:"port"`
-	Method     string `json:"method"`
-	Password   string `json:"password"`
-	Obfs       string `json:"obfs"`
-	ObfsParam  string `json:"obfsparam"`
-	Protocol   string `json:"protocol"`
-	ProtoParam string `json:"protoparam"`
-}
+type Config = contractnode.Shadowsocksr
 
 func NewClient(c Config, p netapi.Proxy) (netapi.Proxy, error) {
 	cipher, err := cipher.NewCipher(c.Method, c.Password)

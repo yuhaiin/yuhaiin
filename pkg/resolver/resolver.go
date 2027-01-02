@@ -2,7 +2,6 @@ package resolver
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -20,6 +19,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/response"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/clone"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
 
@@ -193,7 +193,7 @@ func (r *Resolver) ApplyBootstrap(c contractresolver.Resolver) {
 		r.bootstrapMu.Unlock()
 		return
 	}
-	nextConfig := cloneResolver(c)
+	nextConfig := clone.Deep(c)
 	r.bootstrapMu.Unlock()
 
 	log.Debug("apply bootstrap dns", "config", c)
@@ -355,7 +355,7 @@ type ResolverCtr struct {
 
 type ResolverBook interface {
 	List(context.Context) ([]contractresolver.Resolver, error)
-	Save(context.Context, contractresolver.Resolver, int64) error
+	Update(context.Context, string, int64, func(contractresolver.Resolver) (contractresolver.Resolver, error)) (contractresolver.Resolver, error)
 	Delete(context.Context, string) error
 }
 
@@ -372,16 +372,6 @@ func NewResolverCtr(resolvers ResolverBook, config ResolverConfigBook, hosts *Ho
 	r2 := &ResolverCtr{resolvers: resolvers, config: config, hosts: hosts, fakedns: fakedns, r: r, responses: responses, server: server}
 	r2.ApplyStored(context.Background())
 	return r2
-}
-
-func cloneResolver(src contractresolver.Resolver) contractresolver.Resolver {
-	dst := contractresolver.Resolver{}
-	if data, err := json.Marshal(src); err == nil {
-		if err := json.Unmarshal(data, &dst); err == nil {
-			return dst
-		}
-	}
-	return src
 }
 
 func (r *ResolverCtr) ApplyStored(ctx context.Context) {
@@ -451,40 +441,28 @@ func (r *ResolverCtr) Save(ctx context.Context, req contractresolver.Resolver) (
 	if req.ID == "" {
 		req.ID = uuid.New().String()
 	}
-	var mergeErr error
-	req, mergeErr = r.mergeSecretDraft(ctx, req)
-	if mergeErr != nil {
-		return contractresolver.Resolver{}, mergeErr
-	}
-	if req.Name == "" {
-		req.Name = req.Host
-		if strings.ContainsAny(req.Host, "?@#") || strings.Contains(req.Host, "://") {
-			req.Name = secret.PublicURL(req.Host)
-		}
-	}
-	if req.Name == "" {
-		req.Name = req.ID
-	}
-	if err := req.Validate(); err != nil {
-		return contractresolver.Resolver{}, err
-	}
-
 	if r.resolvers == nil {
 		return contractresolver.Resolver{}, errors.New("resolver store is unavailable")
 	}
-	if err := r.resolvers.Save(secret.WithResolvedConfiguration(ctx), req, 0); err != nil {
-		return contractresolver.Resolver{}, err
-	}
-
 	// Apply the value that was actually committed, never an opaque editor marker.
-	if reader, ok := r.resolvers.(interface {
-		Get(context.Context, string) (contractresolver.Resolver, error)
-	}); ok {
-		stored, err := reader.Get(ctx, req.ID)
+	req, err := r.resolvers.Update(ctx, req.ID, 0, func(previous contractresolver.Resolver) (contractresolver.Resolver, error) {
+		next, err := secret.Merge(ctx, req, previous)
 		if err != nil {
-			return contractresolver.Resolver{}, err
+			return next, err
 		}
-		req = stored
+		if next.Name == "" {
+			next.Name = next.Host
+			if strings.ContainsAny(next.Host, "?@#") || strings.Contains(next.Host, "://") {
+				next.Name = secret.PublicURL(next.Host)
+			}
+		}
+		if next.Name == "" {
+			next.Name = next.ID
+		}
+		return next, next.Validate()
+	})
+	if err != nil {
+		return contractresolver.Resolver{}, err
 	}
 	if req.ID == "bootstrap" {
 		r.r.ApplyBootstrap(req)

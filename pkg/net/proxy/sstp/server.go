@@ -15,13 +15,18 @@ import (
 	"sync"
 	"time"
 
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
+
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp/wire"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/ppp"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
@@ -59,6 +64,32 @@ type Server struct {
 }
 
 var _ netapi.Accepter = (*Server)(nil)
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolSSTP, func(c contractinbound.SSTPProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		network := s.Inbound.Network
+		if network.Type != contractinbound.NetworkTCPUDP || network.TCPUDP.UDP != contractinbound.UDPDisabled && network.TCPUDP.UDP != contractinbound.UDPTCPOnly {
+			return nil, errors.New("sstp inbound requires TCP-only networking")
+		}
+		if len(s.Inbound.Transports) != 0 {
+			return nil, errors.New("sstp inbound does not support transports")
+		}
+		if c.TLS == nil {
+			return nil, errors.New("sstp: TLS configuration is required")
+		}
+		if s.MSCHAPv2 == nil {
+			return nil, errors.New("sstp requires MS-CHAPv2-capable identity provider")
+		}
+		tlsConfig, err := ytls.ParseServerTLSConfig(ytls.InboundServerConfig(*c.TLS))
+		if err != nil {
+			return nil, err
+		}
+		return NewServer(ServerConfig{
+			ServerAddress: c.ServerAddress, ClientAddresses: c.ClientAddresses,
+			DNS: c.DNS, MTU: c.MTU, MaxSessions: c.MaxSessions, Authenticate: s.MSCHAPv2(),
+		}, tlsConfig, lis, s.Handler)
+	})
+}
 
 func (s *Server) Interface() string { return "sstp" }
 
@@ -197,7 +228,7 @@ type serverLink struct {
 	authStop      func() bool
 	bound         bool
 	up            bool
-	device        *wireguard.LightweightNetTun
+	device        *lightweight.NetTun
 	flows         netapi.Accepter
 	pumpDone      chan struct{}
 }
@@ -412,7 +443,7 @@ func validClientPacket(b []byte, ip netip.Addr, mtu int) bool {
 
 func (l *serverLink) startData() error {
 	addr := netip.PrefixFrom(l.server.serverIP, 32)
-	dev, err := wireguard.CreateLightweightInboundTUN([]netip.Prefix{addr}, l.server.mtu)
+	dev, err := lightweight.NewInboundNetTun([]netip.Prefix{addr}, l.server.mtu, nil)
 	if err != nil {
 		return err
 	}

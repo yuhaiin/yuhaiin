@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -25,35 +27,49 @@ func PrepareStartup(ctx context.Context, directory, executable, restoredBackupID
 	case "completed", "recovered":
 		return nil, nil
 	case "failed":
-		err := verify(ctx, executable, r.Source)
-		if err == nil {
-			return nil, nil
-		}
-		if !PreparationFailure(r) {
-			return nil, blockedStartup(ctx, directory, executable, r, err)
-		}
-		adoptErr := verifyAdoption(ctx, directory, executable, r)
-		if adoptErr == nil {
-			return nil, nil
-		}
-		return nil, blockedStartup(ctx, directory, executable, r, fmt.Errorf("%w; %w", err, adoptErr))
+		// An update only fails before it starts the target, so the databases are
+		// untouched and any executable that the operator installed may run.
+		return nil, nil
 	case "starting", "healthy":
 		if err := verify(ctx, executable, r.Target); err != nil {
 			return nil, err
 		}
 		return &Startup{directory: directory, id: r.ID}, nil
 	case "manual_recovery":
+		// The target ran and may have migrated the databases. Starting the source
+		// on them, or the target again, is refused until the matching recovery
+		// point is restored.
 		if r.BackupID == "" || restoredBackupID != r.BackupID || r.SourceInstanceID == "" || restoredInstanceID != r.SourceInstanceID {
-			return nil, blockedStartup(ctx, directory, executable, r, errors.New("update requires authenticated offline restoration of its matching recovery point"))
+			return nil, refuseStartup(directory, r, errors.New("the matching recovery point has not been restored"))
 		}
 		if err := verify(ctx, executable, r.Source); err != nil {
-			return nil, blockedStartup(ctx, directory, executable, r, errors.New("update recovery requires the recorded source executable and matching database archive"))
+			return nil, refuseStartup(directory, r, errors.New("the recorded source executable is not installed"))
 		}
 		return &Startup{directory: directory, id: r.ID, recovered: true}, nil
 	default:
 		return nil, errors.New("update maintenance has not authorized this service startup")
 	}
 }
+
+func refuseStartup(directory string, r *Record, reason error) error {
+	return fmt.Errorf("update operation %s failed after the new version started (%s): %w\n  %s", r.ID, r.ErrorCode, reason, strings.Join(RecoverySteps(directory, r), "\n  "))
+}
+
+// RecoverySteps tells the operator how to leave manual_recovery.
+func RecoverySteps(directory string, r *Record) []string {
+	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+	point := "your own full backup from before the update, because this update recorded no recovery point"
+	if r.BackupJobID != "" {
+		point = quote(filepath.Join(directory, ".recovery-archives", r.BackupJobID+".yhb"))
+	}
+	return []string{
+		"Keep the service stopped.",
+		fmt.Sprintf("Install the previous executable as %s. A copy may be at %s (sha256 %s).", quote(r.TargetPath), quote(filepath.Join(directory, "update", "versions", r.SourceSHA256+".bin")), r.SourceSHA256),
+		fmt.Sprintf("Restore %s in original mode, as described in docs/recovery-archive.md.", point),
+		"Start the service.",
+	}
+}
+
 func (s *Startup) Complete(ctx context.Context, address string, certificate []byte) error {
 	if s == nil {
 		return nil

@@ -122,7 +122,7 @@ func selectContainment(config Config) (*sessionnet.CgroupManager, string, error)
 		}
 		return cgroups, "cgroup v2 " + root, nil
 	}
-	if hostRoot() {
+	if HostRoot() {
 		cgroups, err := sessionnet.NewCgroupManager(root)
 		if err == nil {
 			return cgroups, "cgroup v2 " + root, nil
@@ -145,10 +145,10 @@ func optionalID(id *uint32) string {
 	return strconv.FormatUint(uint64(*id), 10)
 }
 
-// hostRoot reports whether Yuhaiin runs as root of the host. Root of a nested
+// HostRoot reports whether Yuhaiin runs as root of the host. Root of a nested
 // user namespace (for example `podman unshare`) cannot write the host cgroup
 // hierarchy and is treated like the normal user it stands for.
-func hostRoot() bool {
+func HostRoot() bool {
 	if os.Geteuid() != 0 {
 		return false
 	}
@@ -487,7 +487,7 @@ func (s *Server) execute(ctx context.Context, channel gossh.Channel, argv []stri
 	release := sync.OnceFunc(network.release)
 	defer release()
 
-	home, username := sessionUser(s.config.UID, s.config.Username)
+	home, username := SessionUser(s.config.UID, s.config.Username)
 	config := sessionnet.Config{
 		Command:    argv,
 		Dir:        home,
@@ -578,7 +578,7 @@ func sessionEnvironment(config Config, home, username string) []string {
 	return env
 }
 
-func sessionUser(uid uint32, fallbackName string) (home, username string) {
+func SessionUser(uid uint32, fallbackName string) (home, username string) {
 	account, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
 	if err != nil {
 		return "/", fallbackName

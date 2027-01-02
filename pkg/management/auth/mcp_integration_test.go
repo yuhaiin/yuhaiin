@@ -17,7 +17,13 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	"github.com/Asutorufa/yuhaiin/pkg/management/mcpserver"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oauthserver"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -74,7 +80,7 @@ type mcpTest struct {
 	t       *testing.T
 	runtime *Runtime
 	url     string
-	admin   User
+	admin   identity.User
 	client  string
 	nodes   *fakeNodes
 }
@@ -89,7 +95,16 @@ func newMCPTest(t *testing.T) *mcpTest {
 
 func newMCPTestWith(t *testing.T, services httpapi.Services) *mcpTest {
 	t.Helper()
-	runtime, err := OpenRuntime(t.Context(), t.TempDir())
+	runtime, err := OpenRuntimeWithOptions(t.Context(), t.TempDir(), RuntimeOptions{ResourceServers: []func(*httpapi.Operations) (ResourceServer, error){
+		func(operations *httpapi.Operations) (ResourceServer, error) {
+			server, err := mcpserver.New(operations, "test")
+			if err != nil {
+				return ResourceServer{}, err
+			}
+			return ResourceServer{Resource: server.Resource(), Handler: server, Permission: permission.MCPConnect,
+				Methods: []string{http.MethodPost, http.MethodGet, http.MethodDelete}}, nil
+		},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +121,11 @@ func newMCPTestWith(t *testing.T, services httpapi.Services) *mcpTest {
 	}
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	m := &mcpTest{t: t, runtime: runtime, url: server.URL, admin: testUser(t, runtime.store, "admin", Admin)}
-	runtime.Authorization.limiter = newRateLimiter(1<<20, 1<<20)
+	m := &mcpTest{t: t, runtime: runtime, url: server.URL, admin: identitytest.User(t, runtime.store, "admin", identity.Admin)}
+	runtime.Authorization.Limiter = management.NewRateLimiter(1<<20, 1<<20)
 	settings, _ := runtime.Authorization.Settings(t.Context())
 	settings.Enabled, settings.Issuer = true, server.URL
-	if _, err := runtime.Authorization.SaveSettings(t.Context(), principal(m.admin), settings); err != nil {
+	if _, err := runtime.Authorization.SaveSettings(t.Context(), identitytest.Principal(m.admin), settings); err != nil {
 		t.Fatal(err)
 	}
 	return m
@@ -118,14 +133,14 @@ func newMCPTestWith(t *testing.T, services httpapi.Services) *mcpTest {
 
 // authorize performs dynamic registration, the authorization request, the
 // user's consent and the token exchange over HTTP, as an MCP client would.
-func (m *mcpTest) authorize(user User, scope string) (string, string) {
+func (m *mcpTest) authorize(user identity.User, scope string) (string, string) {
 	m.t.Helper()
 	if m.client == "" {
 		response, err := http.Post(m.url+"/oauth/register", "application/json", strings.NewReader(`{"client_name":"MCP test","redirect_uris":["http://127.0.0.1/callback"],"token_endpoint_auth_method":"none"}`))
 		if err != nil {
 			m.t.Fatal(err)
 		}
-		var registered ClientRegistrationResponse
+		var registered oauthserver.ClientRegistrationResponse
 		_ = json.UnmarshalRead(response.Body, &registered)
 		response.Body.Close()
 		m.client = registered.ClientID
@@ -143,8 +158,15 @@ func (m *mcpTest) authorize(user User, scope string) (string, string) {
 	if !ok {
 		m.t.Fatalf("authorize redirected to %q", location)
 	}
-	request, _ := m.runtime.Authorization.pendingRequest(id, false)
-	redirect, err := m.runtime.Authorization.Decide(m.t.Context(), principal(user), id, true, request.Scopes)
+	details, err := m.runtime.Authorization.Authorization(m.t.Context(), identitytest.Principal(user), id)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	var scopes []permission.Permission
+	for _, scope := range details.Scopes {
+		scopes = append(scopes, scope.ID)
+	}
+	redirect, err := m.runtime.Authorization.Decide(m.t.Context(), identitytest.Principal(user), id, true, scopes)
 	if err != nil {
 		m.t.Fatal(err)
 	}
@@ -155,7 +177,7 @@ func (m *mcpTest) authorize(user User, scope string) (string, string) {
 		m.t.Fatal(err)
 	}
 	defer response.Body.Close()
-	var tokens TokenResponse
+	var tokens oauthserver.TokenResponse
 	if err := json.UnmarshalRead(response.Body, &tokens); err != nil || response.StatusCode != 200 {
 		m.t.Fatal(response.StatusCode, err)
 	}
@@ -223,7 +245,7 @@ func TestMCPOAuthDiscoveryAndChallenge(t *testing.T) {
 		t.Fatalf("authorization server metadata = %+v", metadata)
 	}
 	// Session cookies and API tokens are not MCP credentials.
-	token, _ := m.runtime.store.IssueToken(t.Context(), principal(m.admin), m.admin.ID, nil, 0)
+	token, _ := m.runtime.store.IssueToken(t.Context(), identitytest.Principal(m.admin), m.admin.ID, nil, 0)
 	if _, err := m.connect(t.Context(), token.Secret); err == nil {
 		t.Fatal("API token connected to MCP")
 	}
@@ -299,7 +321,7 @@ func TestMCPToolsFollowGrantedPermissions(t *testing.T) {
 
 func TestMCPRevocationAndPermissionChangesApplyToNextCall(t *testing.T) {
 	m := newMCPTest(t)
-	user := testUser(t, m.runtime.store, "operator", Admin)
+	user := identitytest.User(t, m.runtime.store, "operator", identity.Admin)
 	access, refresh := m.authorize(user, "mcp:connect nodes:read nodes:write")
 	session, err := m.connect(t.Context(), access)
 	if err != nil {
@@ -310,7 +332,7 @@ func TestMCPRevocationAndPermissionChangesApplyToNextCall(t *testing.T) {
 		t.Fatal(isError, err)
 	}
 	// Demotion removes nodes:write; the grant exceeding it is revoked at once.
-	if err := m.runtime.store.UpdateUser(t.Context(), m.admin.ID, user.ID, user.Login, ReadOnly, false); err != nil {
+	if err := m.runtime.store.UpdateUser(t.Context(), m.admin.ID, user.ID, user.Login, identity.ReadOnly, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, isError, err := callText(t, session, "select_node", map[string]any{"node_id": "n3"}); err == nil && !isError {

@@ -72,12 +72,11 @@ func sqliteErrorDetails(err error) string {
 
 // openConfiguredStore opens a single read/write connection. It is called only
 // after the read-only schema preflight. Init reapplies connection-local settings
-// whenever database/sql replaces a handle; fullSync reports a durability
-// requirement which was added after the store had been opened.
-func openConfiguredStore(path, schema string, fullSync func() bool) (*sql.DB, error) {
+// whenever database/sql replaces a handle. Management commits are always durable.
+func openConfiguredStore(path, schema string) (*sql.DB, error) {
 	db, err := openPool(path, func() []string {
 		pragmas := sqlitePragmas()
-		if schema == "management" || fullSync() {
+		if schema == "management" {
 			pragmas = append(pragmas, "PRAGMA synchronous = FULL")
 		}
 		return pragmas

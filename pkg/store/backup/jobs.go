@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/backup/archive"
 	"time"
 	"uuid"
+
+	"github.com/Asutorufa/yuhaiin/pkg/backup/archive"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
@@ -18,9 +19,10 @@ import (
 // No private backup key or duplicate S3 credential is stored in the history.
 type RecoveryJob struct {
 	contractrecovery.Backup
-	Policy     contractrecovery.Policy `json:"policy"`
-	S3Digest   string                  `json:"s3Digest,omitempty"`
-	DeleteFrom string                  `json:"deleteFrom,omitempty"`
+	Policy         contractrecovery.Policy `json:"policy"`
+	UploadAttempts int                     `json:"uploadAttempts,omitzero"`
+	S3Digest       string                  `json:"s3Digest,omitempty"`
+	DeleteFrom     string                  `json:"deleteFrom,omitempty"`
 }
 
 func NormalizeRecoveryPolicy(input contractrecovery.Policy) (contractrecovery.Policy, error) {

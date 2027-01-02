@@ -9,16 +9,9 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/ethernet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
 )
-
-const (
-	etherIPv4        = 0x0800
-	etherARP         = 0x0806
-	maxEthernetFrame = 3200
-)
-
-type macAddr [6]byte
 
 type lease struct {
 	ip        netip.Addr
@@ -35,77 +28,30 @@ type dhcpLeaseReply struct {
 	kind      byte
 	xid       uint32
 	lease     lease
-	sourceMAC macAddr
+	sourceMAC ethernet.MAC
 }
 
-func randomMAC() (macAddr, error) {
-	var m macAddr
-	if _, err := rand.Read(m[:]); err != nil {
-		return m, err
+func etherType(frame []byte) uint16 { return binary.BigEndian.Uint16(frame[12:]) }
+
+func parseARP(frame []byte) (ethernet.ARP, bool) {
+	if len(frame) < ethernet.HeaderSize || etherType(frame) != ethernet.TypeARP {
+		return ethernet.ARP{}, false
 	}
-	m[0] = (m[0] | 2) &^ byte(1) // locally administered unicast
-	return m, nil
+	return ethernet.ParseARP(frame[ethernet.HeaderSize:])
 }
 
-func ethernetFrame(dst, src macAddr, ethertype uint16, payload []byte) []byte {
-	b := make([]byte, 14+len(payload))
-	copy(b[:6], dst[:])
-	copy(b[6:12], src[:])
-	binary.BigEndian.PutUint16(b[12:14], ethertype)
-	copy(b[14:], payload)
-	return b
-}
-
-func buildARP(mac macAddr, srcIP, targetIP netip.Addr, dst macAddr, op uint16) []byte {
-	var b [28]byte
-	binary.BigEndian.PutUint16(b[:2], 1) // Ethernet
-	binary.BigEndian.PutUint16(b[2:4], etherIPv4)
-	b[4], b[5] = 6, 4
-	binary.BigEndian.PutUint16(b[6:8], op)
-	copy(b[8:14], mac[:])
-	src := srcIP.As4()
-	copy(b[14:18], src[:])
-	copy(b[18:24], dst[:])
-	target := targetIP.As4()
-	copy(b[24:28], target[:])
-	if op == 1 {
-		return ethernetFrame(macAddr{255, 255, 255, 255, 255, 255}, mac, etherARP, b[:])
+// arpFrame broadcasts requests and sends replies to the station that asked.
+func arpFrame(a ethernet.ARP) []byte {
+	dst := ethernet.Broadcast
+	if a.Op == ethernet.ARPReply {
+		dst = a.TargetMAC
 	}
-	return ethernetFrame(dst, mac, etherARP, b[:])
-}
-
-func parseARP(frame []byte) (op uint16, mac macAddr, sender, target netip.Addr, ok bool) {
-	if len(frame) < 42 || binary.BigEndian.Uint16(frame[12:14]) != etherARP {
-		return
-	}
-	b := frame[14:]
-	if binary.BigEndian.Uint16(b[:2]) != 1 || binary.BigEndian.Uint16(b[2:4]) != etherIPv4 || b[4] != 6 || b[5] != 4 {
-		return
-	}
-	op = binary.BigEndian.Uint16(b[6:8])
-	copy(mac[:], b[8:14])
-	sender = netip.AddrFrom4([4]byte{b[14], b[15], b[16], b[17]})
-	target = netip.AddrFrom4([4]byte{b[24], b[25], b[26], b[27]})
-	return op, mac, sender, target, true
-}
-
-func ipChecksum(p []byte) uint16 {
-	var sum uint32
-	for i := 0; i+1 < len(p); i += 2 {
-		sum += uint32(binary.BigEndian.Uint16(p[i:]))
-	}
-	if len(p)%2 == 1 {
-		sum += uint32(p[len(p)-1]) << 8
-	}
-	for sum>>16 != 0 {
-		sum = (sum & 65535) + (sum >> 16)
-	}
-	return ^uint16(sum)
+	return ethernet.Frame(dst, a.SenderMAC, ethernet.TypeARP, a.Marshal())
 }
 
 // DHCP is deliberately done before attaching the user-mode IP stack. SoftEther
 // native sessions transport Ethernet, not an assigned tunnel IP.
-func buildDHCP(mac macAddr, xid uint32, typ byte, requested, server netip.Addr) []byte {
+func buildDHCP(mac ethernet.MAC, xid uint32, typ byte, requested, server netip.Addr) []byte {
 	payload := make([]byte, 240)
 	payload[0], payload[1], payload[2] = 1, 1, 6
 	binary.BigEndian.PutUint32(payload[4:8], xid)
@@ -130,18 +76,18 @@ func buildDHCP(mac macAddr, xid uint32, typ byte, requested, server netip.Addr) 
 	b[0], b[8], b[9] = 0x45, 64, 17
 	binary.BigEndian.PutUint16(b[2:4], uint16(ipLen))
 	copy(b[16:20], []byte{255, 255, 255, 255})
-	binary.BigEndian.PutUint16(b[10:12], ipChecksum(b[:20]))
+	binary.BigEndian.PutUint16(b[10:12], ethernet.Checksum(b[:20]))
 	binary.BigEndian.PutUint16(b[20:22], 68)
 	binary.BigEndian.PutUint16(b[22:24], 67)
 	binary.BigEndian.PutUint16(b[24:26], uint16(udpLen))
 	copy(b[28:], payload)
-	return ethernetFrame(macAddr{255, 255, 255, 255, 255, 255}, mac, etherIPv4, b)
+	return ethernet.Frame(ethernet.Broadcast, mac, ethernet.TypeIPv4, b)
 }
 
 // buildDHCPRenewal creates a DHCPREQUEST in RENEWING or REBINDING state.
 // Renewal is unicast to the original server; rebinding broadcasts to any
 // server after T2. Both carry ciaddr and omit requested-IP/server-ID options.
-func buildDHCPRenewal(mac, dst macAddr, xid uint32, l lease, rebind bool) []byte {
+func buildDHCPRenewal(mac, dst ethernet.MAC, xid uint32, l lease, rebind bool) []byte {
 	payload := make([]byte, 240)
 	payload[0], payload[1], payload[2] = 1, 1, 6
 	binary.BigEndian.PutUint32(payload[4:8], xid)
@@ -160,7 +106,7 @@ func buildDHCPRenewal(mac, dst macAddr, xid uint32, l lease, rebind bool) []byte
 	dstIP := l.server.As4()
 	if rebind {
 		dstIP = [4]byte{255, 255, 255, 255}
-		dst = macAddr{255, 255, 255, 255, 255, 255}
+		dst = ethernet.Broadcast
 	}
 	udpLen := 8 + len(payload)
 	ipLen := 20 + udpLen
@@ -169,16 +115,16 @@ func buildDHCPRenewal(mac, dst macAddr, xid uint32, l lease, rebind bool) []byte
 	binary.BigEndian.PutUint16(packet[2:4], uint16(ipLen))
 	copy(packet[12:16], ip[:])
 	copy(packet[16:20], dstIP[:])
-	binary.BigEndian.PutUint16(packet[10:12], ipChecksum(packet[:20]))
+	binary.BigEndian.PutUint16(packet[10:12], ethernet.Checksum(packet[:20]))
 	binary.BigEndian.PutUint16(packet[20:22], 68)
 	binary.BigEndian.PutUint16(packet[22:24], 67)
 	binary.BigEndian.PutUint16(packet[24:26], uint16(udpLen))
 	copy(packet[28:], payload)
-	return ethernetFrame(dst, mac, etherIPv4, packet)
+	return ethernet.Frame(dst, mac, ethernet.TypeIPv4, packet)
 }
 
 func isDHCPServerReply(frame []byte) bool {
-	if len(frame) < 14+20+8 || binary.BigEndian.Uint16(frame[12:14]) != etherIPv4 {
+	if len(frame) < 14+20+8 || binary.BigEndian.Uint16(frame[12:14]) != ethernet.TypeIPv4 {
 		return false
 	}
 	ip := frame[14:]
@@ -194,8 +140,8 @@ func isDHCPServerReply(frame []byte) bool {
 		binary.BigEndian.Uint16(ip[ihl+2:ihl+4]) == 68
 }
 
-func parseDHCP(frame []byte, mac macAddr, xid uint32) (msg byte, l lease, ok bool) {
-	if len(frame) < 14+20+8+240 || binary.BigEndian.Uint16(frame[12:14]) != etherIPv4 {
+func parseDHCP(frame []byte, mac ethernet.MAC, xid uint32) (msg byte, l lease, ok bool) {
+	if len(frame) < 14+20+8+240 || binary.BigEndian.Uint16(frame[12:14]) != ethernet.TypeIPv4 {
 		return
 	}
 	ip := frame[14:]
@@ -297,7 +243,7 @@ func parseDHCP(frame []byte, mac macAddr, xid uint32) (msg byte, l lease, ok boo
 	return msg, l, msg != 0 && l.ip.Is4()
 }
 
-func negotiateDHCP(s *native.ClientSession, mac macAddr, timeout time.Duration) (lease, error) {
+func negotiateDHCP(s *native.ClientSession, mac ethernet.MAC, timeout time.Duration) (lease, error) {
 	var xid [4]byte
 	if _, err := rand.Read(xid[:]); err != nil {
 		return lease{}, err
@@ -353,27 +299,30 @@ func negotiateDHCP(s *native.ClientSession, mac macAddr, timeout time.Duration) 
 	}
 }
 
-func resolveGateway(s *native.ClientSession, mac macAddr, local, router netip.Addr, timeout time.Duration) (macAddr, error) {
+func resolveGateway(s *native.ClientSession, mac ethernet.MAC, local, router netip.Addr, timeout time.Duration) (ethernet.MAC, error) {
 	deadline := time.Now().Add(timeout)
 	if err := s.SetReadDeadline(deadline); err != nil {
-		return macAddr{}, err
+		return ethernet.MAC{}, err
 	}
 	defer func() { _ = s.SetReadDeadline(time.Time{}) }()
-	if err := s.WriteFrame(buildARP(mac, local, router, macAddr{}, 1)); err != nil {
-		return macAddr{}, err
+	if err := s.WriteFrame(arpFrame(ethernet.ARP{Op: ethernet.ARPRequest, SenderMAC: mac, Sender: local, Target: router})); err != nil {
+		return ethernet.MAC{}, err
 	}
 	for {
 		frame, err := s.ReadFrame()
 		if err != nil {
-			return macAddr{}, fmt.Errorf("softether: ARP router %s: %w", router, err)
+			return ethernet.MAC{}, fmt.Errorf("softether: ARP router %s: %w", router, err)
 		}
-		op, from, src, dst, ok := parseARP(frame)
-		if ok && op == 2 && src == router && dst == local && from != (macAddr{}) {
-			return from, nil
+		arp, ok := parseARP(frame)
+		if !ok || arp.Target != local {
+			continue
+		}
+		if arp.Op == ethernet.ARPReply && arp.Sender == router && arp.SenderMAC.IsUnicast() {
+			return arp.SenderMAC, nil
 		}
 		// We may receive an ARP question for our IP while resolving the router.
-		if ok && op == 1 && dst == local {
-			_ = s.WriteFrame(buildARP(mac, local, src, from, 2))
+		if arp.Op == ethernet.ARPRequest {
+			_ = s.WriteFrame(arpFrame(arp.Reply(mac)))
 		}
 	}
 }

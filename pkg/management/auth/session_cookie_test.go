@@ -8,12 +8,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
 )
 
 func TestCookieSessionRestoresAndRevokesAcrossRefresh(t *testing.T) {
-	s := testStore(t)
-	u := testUser(t, s, "admin", Admin)
-	issued := testSession(t, s, u)
+	s := identitytest.Store(t)
+	u := identitytest.User(t, s, "admin", identity.Admin)
+	issued := identitytest.Session(t, s, u)
 	server := &Server{Store: s, AcceptOrigin: func(origin string, _ *http.Request) bool { return origin == "https://ui.example" }}
 	mux := http.NewServeMux()
 	server.Register(mux)
@@ -44,8 +47,8 @@ func TestCookieSessionRestoresAndRevokesAcrossRefresh(t *testing.T) {
 		t.Fatalf("restore: %d %s", w.Code, w.Body.String())
 	}
 	var restored struct {
-		Principal Principal `json:"principal"`
-		ExpiresAt int64     `json:"expiresAt"`
+		Principal identity.Principal `json:"principal"`
+		ExpiresAt int64              `json:"expiresAt"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &restored); err != nil {
 		t.Fatal(err)
@@ -82,7 +85,7 @@ func TestCookieSessionRestoresAndRevokesAcrossRefresh(t *testing.T) {
 }
 
 func TestCookieSecurityAndSessionExpiry(t *testing.T) {
-	issued := IssuedCredential{ExpiresAt: time.Now().Add(time.Hour).Unix(), Secret: "opaque"}
+	issued := identity.IssuedCredential{ExpiresAt: time.Now().Add(time.Hour).Unix(), Secret: "opaque"}
 	for _, secure := range []bool{false, true} {
 		r := httptest.NewRequest("GET", "http://localhost/", nil)
 		if secure {
@@ -102,7 +105,7 @@ func TestTunnelSessionCookieUsesPublicHTTPS(t *testing.T) {
 	r.RemoteAddr = "127.0.0.1:1000"
 	r.Header.Set("X-Forwarded-Proto", "https")
 	w := httptest.NewRecorder()
-	setSessionCookie(w, r, IssuedCredential{ExpiresAt: time.Now().Add(time.Hour).Unix(), Secret: "opaque"})
+	setSessionCookie(w, r, identity.IssuedCredential{ExpiresAt: time.Now().Add(time.Hour).Unix(), Secret: "opaque"})
 	cookie := w.Result().Cookies()[0]
 	if cookie.Name != "__Host-yuhaiin-session" || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteNoneMode {
 		t.Fatalf("tunnel HTTPS cookie flags: name=%s secure=%v httpOnly=%v sameSite=%v", cookie.Name, cookie.Secure, cookie.HttpOnly, cookie.SameSite)
@@ -115,7 +118,7 @@ func TestTunnelSessionCookieUsesPublicHTTPS(t *testing.T) {
 }
 
 func TestLoopbackCookieSurvivesReloadFromStaticUI(t *testing.T) {
-	issued := IssuedCredential{ExpiresAt: time.Now().Add(time.Hour).Unix(), Secret: "opaque"}
+	issued := identity.IssuedCredential{ExpiresAt: time.Now().Add(time.Hour).Unix(), Secret: "opaque"}
 	request := func(origin string) *http.Request {
 		r := httptest.NewRequest("POST", "http://127.0.0.1:50051/api/v2/auth/login", nil)
 		r.RemoteAddr = "127.0.0.1:1000"

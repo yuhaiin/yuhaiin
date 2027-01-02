@@ -8,15 +8,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addRegistryRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointRouteRegistriesGet, api.routeRegistries)
-	addRPCRoute(handlers, endpointRouteRegistriesPost, api.createRouteRegistry)
-	addRPCRoute(handlers, endpointRouteRegistryPut, api.saveRouteRegistry)
-	addRPCRoute(handlers, endpointRouteRegistryDelete, api.deleteRouteRegistry)
-	addRPCRoute(handlers, endpointRouteRegistryCatalogs, api.routeRegistryCatalogs)
-}
-
 func (a rpcAPI) routeRegistries(ctx context.Context, _ *emptyRequest) (*contractroute.RegistryList, error) {
 	if a.services.RouteRegistries == nil {
 		return nil, unavailable("route registry store is unavailable")

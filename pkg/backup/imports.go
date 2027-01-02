@@ -16,10 +16,10 @@ import (
 	backupfs "github.com/Asutorufa/yuhaiin/pkg/backup/internal/backupfs"
 	"github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/s3"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
 const recoveryImportLifetime = 30 * time.Minute
@@ -276,8 +276,8 @@ func (b *Backup) PreviewRecoveryImport(ctx context.Context, request contractreco
 		return empty, err
 	}
 	defer file.Close()
-	size, digest, err := backupfs.DigestArchiveFile(ctx, file)
-	if err != nil || size != item.Size || digest != item.SHA256 {
+	// Decryption authenticates the contents, so they need no further pass here.
+	if info, err := file.Stat(); err != nil || info.Size() != item.Size {
 		return empty, errors.New("encrypted recovery upload changed")
 	}
 	prepared, err := recovery.PrepareImport(ctx, b.dir, item.ID, file, backuparchive.Decryption{Identity: request.Identity, Passphrase: request.Passphrase}, request.Mode)
@@ -322,7 +322,7 @@ func (b *Backup) DiscardRecoveryImport(ctx context.Context, id string) error {
 		return errors.New("recovery import is unavailable")
 	}
 	if item.State == "activating" {
-		lease, err := lockfile.Acquire(filepath.Join(b.dir, ".recovery-maintenance.lock"))
+		lease, err := maintenancelock.Acquire(b.dir)
 		if err != nil {
 			return errors.New("restore maintenance is active; wait for its startup or rollback result")
 		}

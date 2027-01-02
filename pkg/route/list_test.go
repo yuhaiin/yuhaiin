@@ -16,14 +16,14 @@ import (
 )
 
 type listSettingsStub struct {
-	value RouteListSettings
+	value contractroute.ListConfig
 }
 
-func (s *listSettingsStub) ListSettings(context.Context) (RouteListSettings, error) {
+func (s *listSettingsStub) ListSettings(context.Context) (contractroute.ListConfig, error) {
 	return s.value, nil
 }
 
-func (s *listSettingsStub) SaveListSettings(_ context.Context, value RouteListSettings) error {
+func (s *listSettingsStub) SaveListSettings(_ context.Context, value contractroute.ListConfig) error {
 	s.value = value
 	return nil
 }

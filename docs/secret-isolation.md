@@ -47,8 +47,9 @@ References bind the resource type/ID, source field path and an opaque keyed
 revision of its current configuration. Reordering repeated protocol layers with
 secret management permission resolves their original values, rather than copying
 another layer's password by array position. Cross-resource references, forged
-references and stale revisions fail with HTTP 409. Restarting the process changes
-the reference key; reload an open editor after restart or a conflicting save.
+references and stale revisions fail with HTTP 409. The reference key
+derives from the management database, so an open editor survives a restart;
+reload it after a conflicting save.
 No password hash is exposed as a public revision. The reserved legacy bare marker
 can only preserve the current field of an existing resource.
 
@@ -85,9 +86,7 @@ retrieval or mutation fails before exposing or writing the private value.
 
 These are authorization records. The configuration and identity databases may
 be separate: these records do not assert that a subsequent configuration commit
-succeeded and are not a cross-database transaction. The unified configuration
-change journal must supply final commit/activation outcomes. This limitation is
-explicit until that workflow is completed.
+succeeded and are not a cross-database transaction.
 
 New remote-download diagnostics omit URL capability paths, user information,
 query values and arbitrary remote error response bodies. Previously written logs

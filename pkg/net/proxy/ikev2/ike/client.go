@@ -3,26 +3,22 @@ package ike
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/aggfrag"
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/eap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/esp"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/payload"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/transform"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/cryptoutil"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 // ErrAuthFailed indicates the peer's authentication could not be verified —
@@ -30,7 +26,7 @@ import (
 // distinguish credential failures from transport/negotiation failures.
 var ErrAuthFailed = errors.New("authentication failed")
 
-// errNotAttached is returned by a control exchange (DPD, rekey) invoked before
+// errNotAttached is returned by a control exchange (rekey) invoked before
 // Attach put the client into post-handshake control mode.
 var errNotAttached = errors.New("ike: client not attached for control exchanges")
 
@@ -53,25 +49,13 @@ type ClientConfig struct {
 	PSK []byte
 	// LocalID is the identity this client presents (IDi).
 	LocalID Identity
-	// RemoteID, if set, is checked against the server's IDr. With certificate
-	// authentication the server certificate must also be valid for it (or for
-	// ServerHost when RemoteID is nil).
+	// RemoteID, if set, is checked against the server's IDr.
 	RemoteID *Identity
 
 	// EAPUsername/EAPPassword, if set, switch client authentication to
 	// EAP-MSCHAPv2 (the server still authenticates itself with the PSK).
 	EAPUsername string
 	EAPPassword string
-
-	// ClientCert, if set, authenticates the client with an X.509 certificate
-	// (RFC 7427 digital signature, or the legacy RSA method against a peer that
-	// does not offer RFC 7427) instead of the PSK. It takes precedence over PSK
-	// but not over EAP.
-	ClientCert *tls.Certificate
-	// CARoots verifies the server's certificate when ClientCert is set. A nil
-	// pool falls back to the host's system roots. The certificate must also be
-	// valid for RemoteID, or for ServerHost when RemoteID is not set.
-	CARoots *x509.CertPool
 
 	// PostQuantum offers ML-KEM-768 as an additional key exchange (RFC 9370),
 	// carried in an IKE_INTERMEDIATE exchange (RFC 9242) between IKE_SA_INIT and
@@ -81,28 +65,11 @@ type ClientConfig struct {
 	// simply proceeds classically.
 	PostQuantum bool
 
-	// PostQuantumAuth additionally requires the responder to authenticate with
-	// an ML-DSA certificate, and refuses an RSA or ECDSA one. It is what the
-	// pq-ikev2 name sets, alongside PostQuantum.
-	//
-	// It says nothing about PSK: a pre-shared key is symmetric and is not broken
-	// by a quantum adversary, which is the premise RFC 8784 rests on.
-	PostQuantumAuth bool
-
-	// IPTFS enables AGGFRAG aggregation and fragmentation (RFC 9347) for the
-	// Child SA. When set, USE_AGGFRAG is advertised in IKE_AUTH.
-	IPTFS bool
-	// IPTFSRate is the constant-rate transmission target in bytes/sec. Zero
-	// means aggregation-only.
-	IPTFSRate int
-
 	// TCP carries IKE and ESP over one TCP connection to the NAT-T port instead
 	// of UDP (RFC 8229, updated by RFC 9329), for a network that blocks UDP.
 	// There is no port-500 phase and no NAT-T float: the whole exchange is on
 	// the stream from the first octet. See tcpstream.go.
 	TCP bool
-
-	Logger *vlog.Logger
 }
 
 // ClientResult holds the outcome of a successful handshake: the assigned
@@ -123,20 +90,6 @@ type ClientResult struct {
 	IntegKeyOut []byte
 	EncKeyIn    []byte // responder->initiator (we decrypt with this)
 	IntegKeyIn  []byte
-	// AggFrag is true when both peers agreed USE_AGGFRAG, so the Child SA
-	// carries RFC 9347 AGGFRAG payloads instead of plain inner IP packets.
-	AggFrag bool
-	// AggFragFlags is what the PEER requires of us, from its USE_AGGFRAG
-	// notify -- not what we asked of it. Its one flag that matters to a sender
-	// is Don't Fragment: a peer that set it cannot reassemble, so every inner
-	// packet must go in a single data block.
-	AggFragFlags aggfrag.Flags
-	// IPTFSRate, when positive, transmits at that many bytes per second
-	// regardless of offered load. Copied from the config rather than
-	// negotiated: RFC 9347 has no field for it, and there is nothing to
-	// negotiate -- a constant-rate sender is indistinguishable to the receiver
-	// from one that happens to be busy.
-	IPTFSRate int
 }
 
 // Client is an IKEv2 initiator. It performs the handshake and exposes the
@@ -144,7 +97,6 @@ type ClientResult struct {
 // a single IKE SA.
 type Client struct {
 	cfg  ClientConfig
-	log  *vlog.Logger
 	conn *net.UDPConn
 	// tcp is set instead of conn when cfg.TCP is on. The two are exclusive:
 	// exactly one of them carries this SA, and every accessor below picks.
@@ -191,13 +143,6 @@ type Client struct {
 
 	result *ClientResult
 
-	// Certificate authentication (set when cfg.ClientCert != nil). certCred is
-	// the local credential we sign AUTH with; caRoots verifies the server's
-	// certificate; peerSigHashes is the server's advertised RFC 7427 hash list.
-	certCred      *certCredential
-	caRoots       *x509.CertPool
-	peerSigHashes []uint16
-
 	serverIDBody []byte // captured IDr body (for EAP final AUTH verification)
 
 	mu     sync.Mutex
@@ -205,9 +150,9 @@ type Client struct {
 
 	// Post-handshake control channel. Once the data path owns socket reads, it
 	// can no longer read IKE responses inline, so it delivers received IKE
-	// datagrams here and the control exchanges (DPD, rekey) read from inbox
+	// datagrams here and the control exchanges (rekey) read from inbox
 	// instead of the socket. exchMu serializes every initiator-driven exchange
-	// (DPD, rekey, MOBIKE roam) so their message IDs never interleave.
+	// (rekey, MOBIKE roam) so their message IDs never interleave.
 	exchMu   sync.Mutex
 	attached atomic.Bool
 	inbox    chan []byte
@@ -221,23 +166,7 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.NATTPort == 0 {
 		cfg.NATTPort = 4500
 	}
-	logger := cfg.Logger
-	if logger == nil {
-		logger = vlog.Text(os.Stderr)
-	}
-	c := &Client{cfg: cfg, log: logger}
-	if cfg.ClientCert != nil {
-		cred, err := credentialFromTLS(cfg.ClientCert)
-		if err != nil {
-			// Defer the error to Connect so NewClient stays infallible; a nil
-			// certCred with a non-nil ClientCert is the signal.
-			logger.Printf("ikev2 client: invalid client certificate: %v", err)
-		} else {
-			c.certCred = cred
-		}
-		c.caRoots = cfg.CARoots
-	}
-	return c
+	return &Client{cfg: cfg}
 }
 
 // Connect performs IKE_SA_INIT and IKE_AUTH (PSK or EAP), returning the
@@ -255,7 +184,6 @@ func (c *Client) Connect() (*ClientResult, error) {
 		c.closeConn()
 		return nil, fmt.Errorf("IKE_SA_INIT: %w", err)
 	}
-	c.log.Printf("ikev2 client: IKE_SA_INIT complete")
 
 	// The additional key exchange runs only when the responder actually accepted
 	// an ADDKE method. Support for the exchange alone is not enough: RFC 9242
@@ -284,7 +212,6 @@ func (c *Client) Connect() (*ClientResult, error) {
 			c.closeConn()
 			return nil, fmt.Errorf("IKE_INTERMEDIATE: %w", err)
 		}
-		c.log.Printf("ikev2 client: IKE_INTERMEDIATE complete (ML-KEM-768)")
 	}
 	c.authMsgID = c.sendMsgID
 
@@ -294,22 +221,12 @@ func (c *Client) Connect() (*ClientResult, error) {
 			c.closeConn()
 			return nil, fmt.Errorf("IKE_AUTH (EAP): %w", err)
 		}
-	case c.cfg.ClientCert != nil:
-		if c.certCred == nil {
-			c.closeConn()
-			return nil, fmt.Errorf("IKE_AUTH (cert): client certificate is invalid")
-		}
-		if err := c.authCert(); err != nil {
-			c.closeConn()
-			return nil, fmt.Errorf("IKE_AUTH (cert): %w", err)
-		}
 	default:
 		if err := c.authPSK(); err != nil {
 			c.closeConn()
 			return nil, fmt.Errorf("IKE_AUTH (PSK): %w", err)
 		}
 	}
-	c.log.Printf("ikev2 client: authenticated, assigned %v", c.result.AssignedIP)
 	// Clear the handshake read deadline; the data path (which now shares this
 	// socket via DataConn, or this stream via DataStream) does its own blocking
 	// reads.
@@ -451,9 +368,6 @@ func (c *Client) writeIKE(pkt []byte) error {
 // partial send is a failed message: RFC 7383 reassembly needs all of them, and
 // the peer's reassembler drops what it has when the next message ID arrives.
 func (c *Client) writeIKEAll(pkts [][]byte) error {
-	if len(pkts) > 1 {
-		c.log.Printf("ikev2 client: fragmenting request into %d RFC 7383 fragments", len(pkts))
-	}
 	for _, p := range pkts {
 		if err := c.writeIKE(p); err != nil {
 			return err
@@ -534,11 +448,6 @@ func (c *Client) saInit() error {
 		// Advertise IKE fragmentation (RFC 7383) so a server set to always fragment
 		// can deliver large protected responses as reassemblable SKF fragments.
 		addFragSupported(b)
-		// Advertise RFC 7427 signature hashes when we will authenticate with a
-		// certificate, so the responder signs (and accepts) a Digital Signature.
-		if c.certCred != nil {
-			addSigHashNotify(b)
-		}
 		// Advertise IKE_INTERMEDIATE support (RFC 9242), but only when we have
 		// something to put in it. An unconditional notify invites a responder to
 		// expect an exchange we will never send.
@@ -585,7 +494,7 @@ func (c *Client) saInit() error {
 		if !ikeProposalOffersDH(props, group) {
 			return fmt.Errorf("ike: responder requested unoffered DH group %d", group)
 		}
-		c.log.Printf("ikev2 client: retrying IKE_SA_INIT with responder DH group %d", group)
+		log.Debug("ikev2 server asked for another DH group", "group", group)
 		dhGroup = group
 	}
 	if msg == nil {
@@ -593,7 +502,6 @@ func (c *Client) saInit() error {
 	}
 	c.spiR = msg.Header.ResponderSPI
 	c.frag = findFragSupported(msg.Payloads)
-	c.peerSigHashes = findSigHashes(msg.Payloads)
 	c.peerIntermediate = hasIntermediateSupport(msg)
 
 	saPay := msg.Find(payload.TypeSA)
@@ -633,7 +541,7 @@ func (c *Client) saInit() error {
 		}
 	}
 	if c.cfg.PostQuantum && c.addkeGroup == 0 {
-		c.log.Printf("ikev2 client: warning: server declined the post-quantum key exchange; continuing with the classical group only")
+		log.Warn("ikev2 server declined the post-quantum key exchange; continuing with the classical group only")
 	}
 
 	ke, _ := payload.ParseKE(kePay.Body)
@@ -717,40 +625,6 @@ func (c *Client) authPSK() error {
 	return c.finishAuth(inners, childOutSPI, c.cfg.PSK, false)
 }
 
-// --- IKE_AUTH (certificate) ---
-
-// authCert authenticates the client with an X.509 certificate in one round trip
-// (like PSK, but the AUTH payload is a signature rather than a MAC). It sends
-// IDi, the certificate chain, a CERTREQ, and the signed AUTH, then verifies the
-// server's certificate and AUTH from the response.
-func (c *Client) authCert() error {
-	idBody := idPayloadBody(c.cfg.LocalID)
-	octets := AuthOctets(c.suite.PRF, c.saInitReq, c.nr, c.keys.SKpi, idBody, c.intAuth(c.authMsgID))
-	method, authData, err := signAuth(c.certCred, octets, c.peerSigHashes)
-	if err != nil {
-		return err
-	}
-
-	inner, childOutSPI := c.buildCertAuthInner(idBody, method, authData)
-	pkts, err := c.seal(payload.IKE_AUTH, c.authMsgID, inner.FirstType(), inner.Bytes())
-	if err != nil {
-		return err
-	}
-	if err := c.writeIKEAll(pkts); err != nil {
-		return err
-	}
-
-	inners, err := c.recvInners()
-	if err != nil {
-		return err
-	}
-	c.sendMsgID = c.authMsgID + 1
-	if err := c.verifyServerCertAuth(inners); err != nil {
-		return err
-	}
-	return c.applyAuthResult(inners, childOutSPI)
-}
-
 // dualStackTS is the TSi/TSr set the client offers: every IPv4 and every IPv6
 // address, so one Child SA can carry both families (the server narrows/echoes).
 func dualStackTS() payload.TSPayload {
@@ -767,105 +641,6 @@ func dualStackCPRequest() payload.CPPayload {
 		{Type: payload.CFGInternalIP6Address},
 		{Type: payload.CFGInternalIP6DNS},
 	}}
-}
-
-// buildCertAuthInner assembles the certificate IKE_AUTH inner payloads: IDi, the
-// certificate chain (leaf first), a CERTREQ, the signed AUTH, then the same CP /
-// Child SA / TS / MOBIKE payloads the PSK path sends.
-func (c *Client) buildCertAuthInner(idBody []byte, method payload.AuthMethod, authData []byte) (*payload.Builder, uint32) {
-	childOutSPI := newChildSPI()
-	tsAll := dualStackTS()
-	cpReq := dualStackCPRequest()
-
-	b := payload.NewBuilder()
-	b.Add(payload.TypeIDi, false, idBody)
-	for _, der := range c.certCred.chain {
-		b.Add(payload.TypeCERT, false, payload.MarshalCert(payload.CertPayload{
-			Encoding: payload.CertX509Signature, Data: der,
-		}))
-	}
-	// Empty CERTREQ CA field: "send a certificate from any CA you trust".
-	b.Add(payload.TypeCERTREQ, false, payload.MarshalCertReq(payload.CertReqPayload{
-		Encoding: payload.CertX509Signature,
-	}))
-	b.Add(payload.TypeAUTH, false, payload.MarshalAuth(payload.AuthPayload{Method: method, Data: authData}))
-	b.Add(payload.TypeCP, false, payload.MarshalCP(cpReq))
-	b.Add(payload.TypeSA, false, payload.MarshalSA(payload.SAPayload{Proposals: DefaultESPProposals(u32BE(childOutSPI))}))
-	b.Add(payload.TypeTSi, false, payload.MarshalTS(tsAll))
-	b.Add(payload.TypeTSr, false, payload.MarshalTS(tsAll))
-	if c.tcp == nil {
-		addMobikeSupported(b)
-	}
-	return b, childOutSPI
-}
-
-// verifyServerCertAuth verifies the responder's IDr, certificate chain and AUTH
-// signature in a certificate-authenticated IKE_AUTH response.
-func (c *Client) verifyServerCertAuth(inners []payload.RawPayload) error {
-	idrPay := findInner(inners, payload.TypeIDr)
-	authPay := findInner(inners, payload.TypeAUTH)
-	if idrPay == nil || authPay == nil {
-		return fmt.Errorf("ike: cert response missing IDr/AUTH")
-	}
-	idr, err := payload.ParseID(idrPay.Body)
-	if err != nil {
-		return err
-	}
-	if c.cfg.RemoteID != nil {
-		if idr.Type != c.cfg.RemoteID.Type || string(idr.Data) != string(c.cfg.RemoteID.Data) {
-			return fmt.Errorf("ike: server identity mismatch")
-		}
-	}
-
-	certs := findAllInner(inners, payload.TypeCERT)
-	if len(certs) == 0 {
-		return fmt.Errorf("ike: server sent no certificate")
-	}
-	leafDER, intermediates, perr := parseCertChain(certs)
-	if perr != nil {
-		return perr
-	}
-	roots := c.caRoots
-	if roots == nil {
-		sys, serr := x509.SystemCertPool()
-		if serr != nil {
-			return fmt.Errorf("ike: no CA roots configured and system pool unavailable: %w", serr)
-		}
-		roots = sys
-	}
-	leaf, err := verifyPeerCertChain(leafDER, intermediates, roots)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrAuthFailed, err)
-	}
-	if err := certMatchesID(leaf, idr); err != nil {
-		return fmt.Errorf("%w: %v", ErrAuthFailed, err)
-	}
-	// Bind the certificate to the server the client meant to reach, not only to
-	// the identity the responder chose to claim.
-	expected, err := expectedServerIdentity(c.cfg.RemoteID, c.cfg.ServerHost)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrAuthFailed, err)
-	}
-	if err := certMatchesExpectedID(leaf, expected); err != nil {
-		return fmt.Errorf("%w: %v", ErrAuthFailed, err)
-	}
-
-	auth, err := payload.ParseAuth(authPay.Body)
-	if err != nil {
-		return err
-	}
-	idrBody := idPayloadBody(Identity{Type: idr.Type, Data: idr.Data})
-	octets := AuthOctets(c.suite.PRF, c.saInitResp, c.ni, c.keys.SKpr, idrBody, c.intAuth(c.authMsgID))
-	if c.cfg.PostQuantumAuth {
-		if err := requirePostQuantumKey(leaf.PublicKey); err != nil {
-			return fmt.Errorf("ike: the responder's certificate is not post-quantum: %w", err)
-		}
-	}
-	if err := verifyAuth(leaf.PublicKey, auth.Method, octets, auth.Data); err != nil {
-		return fmt.Errorf("%w: %v", ErrAuthFailed, err)
-	}
-	c.serverIDBody = idrBody
-	return nil
 }
 
 // --- IKE_AUTH (EAP-MSCHAPv2) ---
@@ -990,48 +765,7 @@ func (c *Client) buildAuthInner(idBody []byte, auth *payload.AuthPayload) (*payl
 	if c.tcp == nil {
 		addMobikeSupported(b)
 	}
-	if c.cfg.IPTFS {
-		// USE_AGGFRAG (RFC 9347 section 3.1). Both peers must send it; if the
-		// responder does not echo it the Child SA carries ordinary inner IP
-		// packets and we fall back, exactly as the PostQuantum path does.
-		//
-		// The one-octet flags body is not optional. This used to send the
-		// notify empty, which every veepin accepted and strongSwan refuses the
-		// whole IKE_AUTH message over -- "invalid notify data length for
-		// USE_AGGFRAG (0)", checked before it looks at anything else.
-		b.Add(payload.TypeNotify, false, payload.MarshalNotify(payload.NotifyPayload{
-			Protocol: payload.ProtoNone, Type: payload.UseAggFrag,
-			Data: aggfrag.OurFlags.NotifyData(),
-		}))
-	}
 	return b, childOutSPI
-}
-
-// acceptAggFrag reads the responder's USE_AGGFRAG echo and reports whether the
-// Child SA carries AGGFRAG payloads, along with the flags the peer requires.
-//
-// A malformed notify, or one requiring something unimplemented, turns AGGFRAG
-// OFF rather than failing the handshake. That is RFC 9347 section 5.1's own
-// instruction -- "the receiver SHOULD NOT enable use of AGGFRAG_PAYLOAD" -- and
-// it is the safe direction: the Child SA is already established and carries
-// plain inner IP perfectly well, whereas refusing it here would turn a
-// negotiable option into a connection failure.
-func (c *Client) acceptAggFrag(inners []payload.RawPayload) (bool, aggfrag.Flags) {
-	n := findNotify(inners, payload.UseAggFrag)
-	if n == nil {
-		return false, 0
-	}
-	flags, err := aggfrag.ParseFlags(n.Data)
-	if err != nil {
-		c.log.Printf("ike: %v; not enabling AGGFRAG", err)
-		return false, 0
-	}
-	if flags.Unsupported() {
-		c.log.Printf("ike: peer requires AGGFRAG flags 0x%02x this does not implement; "+
-			"not enabling AGGFRAG", byte(flags))
-		return false, 0
-	}
-	return true, flags
 }
 
 // verifyServerAuth checks the responder's IDr and AUTH payload. On the EAP
@@ -1090,7 +824,7 @@ func (c *Client) finishAuth(inners []payload.RawPayload, childOutSPI uint32, aut
 // applyAuthResult captures the negotiated configuration from a verified IKE_AUTH
 // response: MOBIKE confirmation, the CP address assignment, and the Child SA. It
 // runs after the server's AUTH has been checked by whichever method was used
-// (PSK, EAP-MSK or certificate).
+// (PSK or EAP-MSK).
 func (c *Client) applyAuthResult(inners []payload.RawPayload, childOutSPI uint32) error {
 	// MOBIKE is enabled only if the server confirmed it (RFC 4555 3.1).
 	c.mobike = findMobikeSupported(inners)
@@ -1138,20 +872,6 @@ func (c *Client) applyAuthResult(inners []payload.RawPayload, childOutSPI uint32
 	res.Suite = es
 	if len(espSA.Proposals) > 0 && len(espSA.Proposals[0].SPI) == 4 {
 		res.OutboundSPI = beU32(espSA.Proposals[0].SPI)
-	}
-
-	// AGGFRAG is on only if the responder echoed USE_AGGFRAG. Assuming it from
-	// our own request would put next-header 144 on the wire against a peer
-	// expecting plain inner IP, and every packet would be dropped as malformed.
-	if c.cfg.IPTFS {
-		res.AggFrag, res.AggFragFlags = c.acceptAggFrag(inners)
-		res.IPTFSRate = c.cfg.IPTFSRate
-		if res.AggFrag {
-			c.log.Printf("ike: AGGFRAG (RFC 9347) negotiated; ESP next header %d, peer flags 0x%02x",
-				aggfrag.ESPNextHeader, byte(res.AggFragFlags))
-		} else {
-			c.log.Printf("ike: peer did not offer USE_AGGFRAG; falling back to plain ESP")
-		}
 	}
 
 	// Derive Child keys (initiator perspective).
@@ -1344,7 +1064,7 @@ func (c *Client) recvInners() ([]payload.RawPayload, error) {
 
 // recvInnersFrom is recvInners with an explicit datagram source: the socket
 // (c.readMessage) during the handshake and MOBIKE roam, or the delivered-inbox
-// reader once the data path owns socket reads (DPD, rekey).
+// reader once the data path owns socket reads (rekey).
 func (c *Client) recvInnersFrom(read func() ([]byte, error)) ([]payload.RawPayload, error) {
 	// A fragmented response spans several datagrams (RFC 7383); loop reading and
 	// reassembling until one complete message is in hand.
@@ -1480,22 +1200,13 @@ func (r *ClientResult) BuildTunnel() (dataplane.Tunnel, error) {
 			EncKey: r.EncKeyIn, IntegKey: r.IntegKeyIn,
 		},
 	}
-	t := &espTunnel{
+	return &espTunnel{
 		espSA: sa,
 		inSPI: r.InboundSPI,
 		// Client side: everything leaving the local TUN belongs to the one server,
 		// so this tunnel carries all destinations in both families.
 		routes: append(defaultRoute(), defaultRoute6()...),
-	}
-	t.peer.Store(r.ServerAddr)
-	if !r.AggFrag {
-		return t, nil
-	}
-	af := newAggfragTunnel(t)
-	if r.IPTFSRate > 0 {
-		return newPacedTunnel(af, r.IPTFSRate, iptfsPayloadSize), nil
-	}
-	return af, nil
+	}, nil
 }
 
 func mustNonce(n int) []byte {

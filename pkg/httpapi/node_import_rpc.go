@@ -19,10 +19,7 @@ func (a rpcAPI) commitNodeImport(ctx context.Context, request *node.ImportCommit
 	}
 	result := &node.ImportResults{Items: make([]node.ImportResult, 0, len(indices))}
 	for _, i := range indices {
-		value, err := secret.Merge(ctx, items[i], node.Node{})
-		if err == nil {
-			_, err = a.services.Node.Save(ctx, value)
-		}
+		_, err := a.services.Node.Save(ctx, items[i])
 		status := node.ImportResult{Index: i, ID: items[i].ID, Saved: err == nil}
 		if err != nil {
 			switch {

@@ -29,12 +29,6 @@ type Header struct {
 	Length       uint32 // total message length including header
 }
 
-// IsInitiator reports whether the original-initiator flag is set.
-func (h *Header) IsInitiator() bool { return h.Flags&FlagInitiator != 0 }
-
-// IsResponse reports whether the response flag is set.
-func (h *Header) IsResponse() bool { return h.Flags&FlagResponse != 0 }
-
 // Marshal appends the encoded header to dst and returns the extended slice.
 func (h *Header) Marshal(dst []byte) []byte {
 	var b [HeaderLen]byte
@@ -83,14 +77,6 @@ type Message struct {
 	Payloads []RawPayload
 }
 
-// FirstPayloadType returns the type of the first payload, or NoNextPayload.
-func (m *Message) FirstPayloadType() PayloadType {
-	if len(m.Payloads) == 0 {
-		return NoNextPayload
-	}
-	return m.Payloads[0].Type
-}
-
 // Find returns the first payload of type t, or nil.
 func (m *Message) Find(t PayloadType) *RawPayload {
 	for i := range m.Payloads {
@@ -99,17 +85,6 @@ func (m *Message) Find(t PayloadType) *RawPayload {
 		}
 	}
 	return nil
-}
-
-// FindAll returns every payload of type t in order.
-func (m *Message) FindAll(t PayloadType) []RawPayload {
-	var out []RawPayload
-	for i := range m.Payloads {
-		if m.Payloads[i].Type == t {
-			out = append(out, m.Payloads[i])
-		}
-	}
-	return out
 }
 
 // ParseMessage decodes a complete IKEv2 message. It validates the header

@@ -6,16 +6,19 @@ import (
 	"strconv"
 
 	usage "github.com/Asutorufa/yuhaiin/pkg/contract/usage"
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
-func usageRequest(r *http.Request, p Principal) (usage.Query, error) {
+func usageRequest(r *http.Request, p identity.Principal) (usage.Query, error) {
 	values := r.URL.Query()
 	owner := values.Get("owner")
 	if owner == "" {
 		owner = p.UserID
 	}
-	if owner != p.UserID && !p.Allows(UsageRead) {
-		return usage.Query{}, ErrForbidden
+	if owner != p.UserID && !p.Allows(permission.UsageRead) {
+		return usage.Query{}, management.ErrForbidden
 	}
 	if owner == "unattributed" {
 		owner = ""
@@ -28,7 +31,7 @@ func usageRequest(r *http.Request, p Principal) (usage.Query, error) {
 		if raw := values.Get(field.name); raw != "" {
 			n, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || n < 0 || n > 1<<40 {
-				return q, ErrInvalid
+				return q, management.ErrInvalid
 			}
 			*field.out = n
 		}
@@ -36,13 +39,13 @@ func usageRequest(r *http.Request, p Principal) (usage.Query, error) {
 	if raw := values.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return q, ErrInvalid
+			return q, management.ErrInvalid
 		}
 		q.Limit = n
 	}
 	for _, value := range []string{q.UserID, q.CredentialID, q.InboundID, q.NodeID, q.Protocol, q.Result} {
 		if len(value) > 128 {
-			return q, ErrInvalid
+			return q, management.ErrInvalid
 		}
 	}
 	return q, nil
@@ -50,17 +53,17 @@ func usageRequest(r *http.Request, p Principal) (usage.Query, error) {
 
 func usageError(err error) error {
 	if errors.Is(err, usage.ErrQuery) {
-		return ErrInvalid
+		return management.ErrInvalid
 	}
 	return err
 }
 
-func (s *Server) registerUsage(register func(string, Permission, http.HandlerFunc)) {
+func (s *Server) registerUsage(register func(string, permission.Permission, http.HandlerFunc)) {
 	if s.Usage == nil {
 		return
 	}
-	register("GET /api/v2/auth/usage", UsageOwn, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("GET /api/v2/auth/usage", permission.UsageOwn, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		q, err := usageRequest(r, p)
 		if err != nil {
 			respond(w, nil, err)
@@ -85,8 +88,8 @@ func (s *Server) registerUsage(register func(string, Permission, http.HandlerFun
 		}
 		respond(w, out, usageError(err))
 	})
-	register("GET /api/v2/auth/usage/audit", UsageOwn, func(w http.ResponseWriter, r *http.Request) {
-		p, _ := FromContext(r.Context())
+	register("GET /api/v2/auth/usage/audit", permission.UsageOwn, func(w http.ResponseWriter, r *http.Request) {
+		p, _ := identity.FromContext(r.Context())
 		q, err := usageRequest(r, p)
 		if err != nil {
 			respond(w, nil, err)
@@ -95,20 +98,20 @@ func (s *Server) registerUsage(register func(string, Permission, http.HandlerFun
 		out, err := s.Usage.Audit(r.Context(), q)
 		respond(w, out, usageError(err))
 	})
-	register("GET /api/v2/auth/usage/owners", UsageRead, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/usage/owners", permission.UsageRead, func(w http.ResponseWriter, r *http.Request) {
 		out, err := s.Usage.UsageUsers(r.Context(), r.URL.Query().Get("after"), 200)
 		respond(w, out, usageError(err))
 	})
-	register("GET /api/v2/auth/usage/settings", UsageOwn, func(w http.ResponseWriter, _ *http.Request) { respond(w, s.Usage.Options(), nil) })
-	register("PUT /api/v2/auth/usage/settings", UsersManage, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/usage/settings", permission.UsageOwn, func(w http.ResponseWriter, _ *http.Request) { respond(w, s.Usage.Options(), nil) })
+	register("PUT /api/v2/auth/usage/settings", permission.UsersManage, func(w http.ResponseWriter, r *http.Request) {
 		var options usage.Options
 		if !decode(r, w, &options) {
 			return
 		}
 		err := s.Usage.SetOptions(r.Context(), options)
 		if err == nil {
-			p, _ := FromContext(r.Context())
-			s.Store.audit(r.Context(), "usage.retention_updated", p.UserID, "")
+			p, _ := identity.FromContext(r.Context())
+			s.Store.Audit.Write(r.Context(), "usage.retention_updated", p.UserID, "")
 		}
 		respond(w, options, usageError(err))
 	})

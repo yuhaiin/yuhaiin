@@ -3,6 +3,9 @@ package device
 import (
 	"net/netip"
 	"os/exec"
+	"slices"
+
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -48,6 +51,31 @@ type DarwinConfig struct {
 	ExperimentalBatch bool   `json:"experimental_batch,omitzero"`
 	BatchSize         int    `json:"batch_size,omitzero"`
 	PendingPackets    int    `json:"pending_packets,omitzero"`
+}
+
+// NewTunConfig returns the device settings of a TUN inbound. Its legacy routes
+// stay out: TUNs install none themselves.
+func NewTunConfig(config contractinbound.TunProtocol) TunConfig {
+	return TunConfig{
+		Platform: PlatformConfig{Darwin: DarwinConfig{
+			ExperimentalBatch: config.Darwin.ExperimentalBatch,
+			BatchSize:         config.Darwin.BatchSize,
+			PendingPackets:    config.Darwin.PendingPackets,
+		}},
+		Stack:             config.Stack,
+		OutputScheduler:   config.OutputScheduler,
+		CongestionControl: config.CongestionControl, LossRecovery: config.LossRecovery,
+		AutoFakeIPRoute: config.AutoFakeIPRoute,
+		Name:            config.Name,
+		MTU:             config.MTU,
+		ForceFakeIP:     config.ForceFakeIP,
+		SkipMulticast:   config.SkipMulticast,
+		Driver:          Driver(config.Driver),
+		Portal:          config.Portal,
+		PortalV6:        config.PortalV6,
+		PostUp:          slices.Clone(config.PostUp),
+		PostDown:        slices.Clone(config.PostDown),
+	}
 }
 
 var configureDarwinTUN = func(d netlink.Tun, _ bool, _ DarwinConfig) netlink.Tun { return d }

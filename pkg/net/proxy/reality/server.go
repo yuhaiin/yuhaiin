@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"net"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/xtls/reality"
@@ -21,13 +24,10 @@ Private key: CKr8-tipwbEwwDa97S3Rwqzs9L8AlcLOCZJah1zjLlw
 Public key: SOW7P-17ibm_-kz-QUQwGGyitSbsa5wOmRGAigGvDH8
 */
 
-type ServerConfig struct {
-	Dest        string   `json:"dest"`
-	ShortID     []string `json:"short_id,omitzero"`
-	ServerName  []string `json:"server_name,omitzero"`
-	PrivateKey  string   `json:"private_key"`
-	MLDSA65Seed string   `json:"mldsa65_seed,omitzero"`
-	Debug       bool     `json:"debug,omitzero"`
+type ServerConfig = contractinbound.RealityTransport
+
+func init() {
+	register.RegisterTransport(contractinbound.TransportReality, NewServer)
 }
 
 func ShortIDMap(s []string) (map[[8]byte]bool, error) {
@@ -64,7 +64,7 @@ func NewServer(config ServerConfig, ii netapi.Listener) (netapi.Listener, error)
 	var ids map[[8]byte]bool
 	privateKey, err := parseX25519PrivateKey(config.PrivateKey)
 	if err == nil {
-		ids, err = ShortIDMap(config.ShortID)
+		ids, err = ShortIDMap(config.ShortIDs)
 	}
 	if err != nil {
 		return nil, err
@@ -86,7 +86,7 @@ func NewServer(config ServerConfig, ii netapi.Listener) (netapi.Listener, error)
 		Show:                   config.Debug,
 		Type:                   "tcp",
 		ShortIds:               ids,
-		ServerNames:            ServerNameMap(config.ServerName),
+		ServerNames:            ServerNameMap(config.ServerNames),
 		Dest:                   config.Dest,
 		PrivateKey:             privateKey,
 		Mldsa65Key:             mldsa65Key,

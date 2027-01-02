@@ -2,7 +2,6 @@ package recovery
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -180,7 +179,7 @@ func (c *recoveryInventory) unsupported(kind string, resource store.UnsupportedR
 }
 
 func (c *recoveryInventory) protocols(nodeID string, chain []nodecontract.Protocol) error {
-	for _, protocol := range chain {
+	return eachProtocol(chain, func(protocol nodecontract.Protocol) error {
 		if err := c.ctx.Err(); err != nil {
 			return err
 		}
@@ -192,104 +191,52 @@ func (c *recoveryInventory) protocols(nodeID string, chain []nodecontract.Protoc
 		case protocol.ZeroTier != nil:
 			files, err = zerotier.RecoveryFiles(c.source, *protocol.ZeroTier)
 		case protocol.Nebula != nil:
-			inventory, dependencyErr := nebula.RecoveryInventory(*protocol.Nebula)
-			paths := inventory.Files
-			if dependencyErr != nil {
-				return fmt.Errorf("nebula node %s recovery dependencies: %w", nodeID, dependencyErr)
-			}
-			if inventory.NeedsReconfiguration {
-				if err := c.requirement(contractrecovery.Requirement{Kind: "protocol_reconfiguration", NodeID: nodeID}); err != nil {
-					return err
-				}
-			}
-			for _, path := range paths {
-				missing, err := c.configuredFile(path)
-				if err != nil {
-					return err
-				}
-				if missing {
-					if err := c.requirement(contractrecovery.Requirement{Kind: "protocol_reconfiguration", NodeID: nodeID}); err != nil {
-						return err
-					}
-				}
-			}
+			return c.nebula(nodeID, *protocol.Nebula)
+		default:
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("node %s identity inventory: %w", nodeID, err)
 		}
-		if (protocol.Tailscale != nil || protocol.ZeroTier != nil) && len(files) == 0 {
-			if err := c.requirement(contractrecovery.Requirement{Kind: "identity_not_initialized", NodeID: nodeID}); err != nil {
-				return err
-			}
+		if len(files) == 0 {
+			return c.requirement(contractrecovery.Requirement{Kind: "identity_not_initialized", NodeID: nodeID})
 		}
 		for _, path := range files {
 			if _, err := c.copy(path, "protocol_identity", true); err != nil {
 				return err
 			}
 		}
-		if protocol.NetworkSplit != nil {
-			for _, child := range []*nodecontract.Protocol{protocol.NetworkSplit.TCP, protocol.NetworkSplit.UDP} {
-				if child != nil {
-					if err := c.protocols(nodeID, []nodecontract.Protocol{*child}); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
-// Decode the typed documents back to JSON only to walk the small set of actual
-// file-reference fields. URLs, websocket paths and inline key bytes are not file
-// dependencies. Protocol-owned persistent identities are handled separately.
-func (c *recoveryInventory) fileReferences(document any) error {
-	data, err := json.Marshal(document)
+func (c *recoveryInventory) nebula(nodeID string, config nodecontract.Nebula) error {
+	inventory, err := nebula.RecoveryInventory(config)
 	if err != nil {
-		return err
+		return fmt.Errorf("nebula node %s recovery dependencies: %w", nodeID, err)
 	}
-	var value any
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	var walk func(any) error
-	walk = func(value any) error {
-		if err := c.ctx.Err(); err != nil {
+	reconfigure := inventory.NeedsReconfiguration
+	for _, path := range inventory.Files {
+		missing, err := c.configuredFile(path)
+		if err != nil {
 			return err
 		}
-		switch value := value.(type) {
-		case map[string]any:
-			for key, child := range value {
-				if isRecoveryFileReference(key) {
-					name, ok := child.(string)
-					if ok && name != "" {
-						if key == "library_path" {
-							if err := c.requirement(contractrecovery.Requirement{Kind: "external_runtime", Path: c.absolute(name)}); err != nil {
-								return err
-							}
-						} else if _, err := c.configuredFile(name); err != nil {
-							return err
-						}
-					}
-				}
-				if err := walk(child); err != nil {
-					return err
-				}
-			}
-		case []any:
-			for _, child := range value {
-				if err := walk(child); err != nil {
-					return err
-				}
-			}
-		}
+		reconfigure = reconfigure || missing
+	}
+	if !reconfigure {
 		return nil
 	}
-	return walk(value)
+	return c.requirement(contractrecovery.Requirement{Kind: "protocol_reconfiguration", NodeID: nodeID})
 }
 
-func isRecoveryFileReference(key string) bool {
-	return slices.Contains([]string{"cert_file_path", "key_file_path", "certFile", "keyFile", "certificateFile", "library_path"}, key)
+func (c *recoveryInventory) fileReferences(document any) error {
+	return eachFileReference(c.ctx, document, func(key, path string) error {
+		if key == "library_path" {
+			return c.requirement(contractrecovery.Requirement{Kind: "external_runtime", Path: c.absolute(path)})
+		}
+		_, err := c.configuredFile(path)
+		return err
+	})
 }
 
 // canonicalReference resolves symbolic links in the deepest existing

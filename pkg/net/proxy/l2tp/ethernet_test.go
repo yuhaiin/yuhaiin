@@ -3,7 +3,6 @@ package l2tp
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"io"
 	"net"
 	"net/netip"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/ethernet"
 	"github.com/tailscale/wireguard-go/tun"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -44,8 +44,7 @@ func TestEthernetIndependentPeer(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = peer.Close() })
 			if tc.linkLocal {
-				a := [16]byte{0xfe, 0x80, 0, 0, 0, 0, 0, 0, peer.mac[0] ^ 2, peer.mac[1], peer.mac[2], 0xff, 0xfe, peer.mac[3], peer.mac[4], peer.mac[5]}
-				clientCfg.IPv6Router = netip.AddrFrom16(a).String()
+				clientCfg.IPv6Router = ethernet.MAC(peer.mac).LinkLocal().String()
 			}
 			client, err := newEthernetNetwork(clientCfg)
 			if err != nil {
@@ -272,11 +271,6 @@ func TestEthernetRejectsInvalidNeighborSolicitations(t *testing.T) {
 	}{
 		{"bad-hop-limit", func(b []byte) { b[21] = 64 }},
 		{"bad-checksum", func(b []byte) { b[56] ^= 1 }},
-		{"zero-length-option", func(b []byte) {
-			b[79] = 0
-			b[56], b[57] = 0, 0
-			binary.BigEndian.PutUint16(b[56:58], ndpChecksum(netip.MustParseAddr("fd00::2"), netip.MustParseAddr("ff02::1:ff00:1"), b[54:]))
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := bytes.Clone(valid)

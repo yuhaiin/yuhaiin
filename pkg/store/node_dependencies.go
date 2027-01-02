@@ -5,15 +5,22 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
+
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 )
 
 // validateNodeDependencies rejects Set and point-as-endpoint cycles before
 // constructing runtime proxies. Selectors refer only to Node IDs, so they
 // cannot introduce a separate selector-to-selector namespace or bypass this.
+// Only the changed nodes can have closed a cycle, so nothing is read when none
+// of them depends on another node.
 func validateNodeDependencies(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}) error {
+}, changed ...contract.Node) error {
+	if !slices.ContainsFunc(changed, func(n contract.Node) bool { return len(nodeDependencies(n)) != 0 }) {
+		return nil
+	}
 	rows, err := q.QueryContext(ctx, `SELECT id,data_json FROM nodes_v2`)
 	if err != nil {
 		return err
@@ -30,10 +37,7 @@ func validateNodeDependencies(ctx context.Context, q interface {
 			_ = rows.Close()
 			return err
 		}
-		edges[id] = nil
-		for _, p := range n.Chain {
-			edges[id] = append(edges[id], protocolDependencies(p)...)
-		}
+		edges[id] = nodeDependencies(n)
 	}
 	err = rows.Err()
 	_ = rows.Close()
@@ -67,6 +71,14 @@ func validateNodeDependencies(ctx context.Context, q interface {
 		}
 	}
 	return nil
+}
+
+func nodeDependencies(n contract.Node) []string {
+	var ids []string
+	for _, p := range n.Chain {
+		ids = append(ids, protocolDependencies(p)...)
+	}
+	return ids
 }
 
 func protocolDependencies(p contract.Protocol) []string {

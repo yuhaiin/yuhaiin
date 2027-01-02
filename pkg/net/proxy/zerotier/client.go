@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"io"
 	"net"
 	"net/netip"
@@ -18,11 +17,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	zt "github.com/yuhaiin/zerotier-go"
 )
@@ -32,7 +33,7 @@ const defaultListen = ":0"
 var identities sync.Map
 
 type session struct {
-	tun      *wireguard.LightweightNetTun
+	tun      *lightweight.NetTun
 	bridge   *etherBridge
 	mtu      int
 	prefixes []netip.Prefix
@@ -71,7 +72,7 @@ func init() {
 // NewClient starts the ZeroTier protocol engine without waiting for network
 // approval. Dialers wait until the controller supplies managed addresses.
 func NewClient(cfg contractnode.ZeroTier, previous netapi.Proxy) (*Client, error) {
-	if err := wireguard.ValidateTCPSettings(cfg.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(cfg.TCPSettings); err != nil {
 		return nil, err
 	}
 	if !register.IsZero(previous) {
@@ -260,7 +261,7 @@ func (c *Client) applyConfig(cfg zt.NetworkConfig) {
 		old.bridge.updateRoutes(cfg.Routes)
 		return
 	}
-	tun, err := wireguard.CreateLightweightNetTUNWithOptions(cfg.Addresses, mtu, c.tcpSettings)
+	tun, err := lightweight.NewNetTunWithTCP(cfg.Addresses, mtu, c.tcpSettings)
 	if err != nil {
 		c.deactivate(fmt.Errorf("zerotier: initialize lightweight stack: %w", err))
 		c.readyOnce.Do(func() { close(c.ready) })
@@ -355,7 +356,7 @@ func (c *Client) onFrame(frame zt.Frame) {
 	}
 }
 
-func (c *Client) current(ctx context.Context) (*wireguard.LightweightNetTun, error) {
+func (c *Client) current(ctx context.Context) (*lightweight.NetTun, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -394,7 +395,7 @@ func (c *Client) PacketConn(ctx context.Context, _ netapi.Address) (net.PacketCo
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), pc), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), pc), nil
 }
 
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,6 +50,9 @@ func New(store *backupstore.Store, dir string, maintainer RecoveryMaintainer, pr
 	b.done, b.changed = make(chan struct{}), make(chan struct{}, 1)
 	b.scheduleStarted = time.Now()
 	if store != nil {
+		if legacy, err := store.LegacySchedule(b.ctx); err == nil && legacy {
+			log.Warn("scheduled configuration uploads to S3 were removed; enable scheduled full backups, which are encrypted and restore everything")
+		}
 		if err := b.recoverInterruptedBackups(b.ctx); err != nil {
 			log.Warn("backup history recovery failed")
 		}
@@ -69,9 +71,6 @@ func (b *Backup) Save(ctx context.Context, opt contractbackup.Option) (contractb
 	}
 	if b.store == nil {
 		return contractbackup.Option{}, fmt.Errorf("backup store is unavailable")
-	}
-	if opt.Interval > 365*24*60 {
-		return contractbackup.Option{}, errors.New("backup interval exceeds one year")
 	}
 	if opt.Recovery != nil {
 		policy, err := backupstore.NormalizeRecoveryPolicy(*opt.Recovery)
@@ -94,7 +93,6 @@ func (b *Backup) Save(ctx context.Context, opt contractbackup.Option) (contractb
 		}
 		opt.Recovery = &policy
 	}
-	opt.LastBackupHash = ""
 	if err := b.store.Save(ctx, opt); err != nil {
 		return contractbackup.Option{}, err
 	}
@@ -132,8 +130,6 @@ func (b *Backup) operationContext(ctx context.Context) (context.Context, context
 	}
 	return ctx, func() { stop(); cancel() }
 }
-
-func (s *backupSnapshot) Close() error { return errors.Join(s.File.Close(), os.RemoveAll(s.directory)) }
 
 func (b *Backup) Close() error {
 	if b.cancel != nil {

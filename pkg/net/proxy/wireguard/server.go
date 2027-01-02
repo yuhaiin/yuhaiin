@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
@@ -19,29 +22,28 @@ import (
 
 // ServerPeer is a client identity. AllowedIPs are deliberately limited to
 // individual host addresses, preventing one peer from impersonating another.
-type ServerPeer struct {
-	PublicKey    string
-	PreSharedKey string
-	AllowedIPs   []string
-}
+type ServerPeer = contractinbound.WireguardPeer
 
-type ServerConfig struct {
-	PrivateKey string
-	ListenPort int
-	Addresses  []string
-	MTU        int
-	Peers      []ServerPeer
-}
+type ServerConfig = contractinbound.WireguardProtocol
 
 type inboundServer struct {
 	device *device.Device
-	tunnel *LightweightNetTun
+	tunnel *lightweight.NetTun
 	flows  netapi.Accepter
 	once   sync.Once
 	err    error
 }
 
 var _ netapi.Accepter = (*inboundServer)(nil)
+
+func init() {
+	register.RegisterStandaloneServer(contractinbound.ProtocolWireguard, func(c contractinbound.WireguardProtocol, s register.Server) (netapi.Accepter, error) {
+		if s.Inbound.Network.Type != contractinbound.NetworkEmpty || len(s.Inbound.Transports) != 0 {
+			return nil, errors.New("wireguard inbound requires empty network without transports")
+		}
+		return NewServer(c, s.Handler)
+	})
+}
 
 // StackDiagnostic exposes the lightweight IP stack behind this WireGuard
 // inbound without collecting decrypted payloads or probing peers.
@@ -165,7 +167,7 @@ func newServer(config ServerConfig, handler netapi.Handler, logger *device.Logge
 	if mtu == 0 {
 		mtu = 1420
 	}
-	tunnel, err := CreateLightweightInboundTUN(addresses, mtu)
+	tunnel, err := lightweight.NewInboundNetTun(addresses, mtu, nil)
 	if err != nil {
 		return nil, err
 	}

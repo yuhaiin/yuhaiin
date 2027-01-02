@@ -1,12 +1,12 @@
 package lightweight
 
-import "github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+import "github.com/Asutorufa/yuhaiin/pkg/net/fq"
 
-func (s *Stack) initOutput(mode trafficcontrol.SchedulerMode, packets int, bytes int64) {
-	s.output = trafficcontrol.NewOutputQueue(trafficcontrol.OutputOptions[*ownedBuffer]{
-		Limits: trafficcontrol.FairConfig{MaxPackets: packets, MaxBytes: bytes}, Mode: mode,
+func (s *Stack) initOutput(mode fq.SchedulerMode, packets int, bytes int64) {
+	s.output = fq.NewOutputQueue(fq.OutputOptions[*ownedBuffer]{
+		Limits: fq.FairConfig{MaxPackets: packets, MaxBytes: bytes}, Mode: mode,
 		Size:     func(p *ownedBuffer) int { return len(outputBytes(p)) },
-		Classify: func(p *ownedBuffer) trafficcontrol.Classification { return trafficcontrol.Classify(outputBytes(p)) },
+		Classify: func(p *ownedBuffer) fq.Classification { return fq.Classify(outputBytes(p)) },
 		Release:  func(p *ownedBuffer) { p.release(); s.drops.Add(1) },
 	})
 }

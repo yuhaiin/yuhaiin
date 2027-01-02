@@ -235,7 +235,7 @@ func (s *Route) skipResolve(mode ModeEnum) bool {
 		return false
 	}
 
-	switch s.configFor(mode).UDPProxyFQDNStrategy {
+	switch UDPProxyFQDNStrategy(s.configFor(mode).UdpProxyFqdnStrategy) {
 	case UDPProxyFQDNSkipResolve:
 		return mode.UdpProxyFqdn() != UDPProxyFQDNResolve
 	default:

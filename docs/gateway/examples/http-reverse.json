@@ -6,13 +6,11 @@
       "id": "site",
       "name": "Example site",
       "enabled": true,
-      "revision": 0,
       "policies": [
         {
           "id": "ads",
           "name": "Block ad paths",
           "enabled": true,
-          "revision": 0,
           "priority": 10,
           "match": {
             "all": [
@@ -41,7 +39,6 @@
           "id": "api",
           "name": "API route",
           "enabled": true,
-          "revision": 0,
           "priority": 20,
           "match": {
             "field": "path",
@@ -63,7 +60,6 @@
         {
           "id": "application",
           "name": "Application",
-          "revision": 0,
           "backends": [
             {
               "url": "http://127.0.0.1:3000",

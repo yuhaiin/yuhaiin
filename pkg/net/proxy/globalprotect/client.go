@@ -20,7 +20,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
 )
@@ -29,7 +28,7 @@ type Client struct {
 	netapi.EmptyDispatch
 	control      *control
 	session      session
-	tunnel       *wireguard.LightweightNetTun
+	tunnel       *lightweight.NetTun
 	conn         *tls.Conn
 	esp          *espTunnel
 	ctx          context.Context
@@ -63,24 +62,18 @@ var (
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterProtocol("globalprotect", func(config contractnode.GlobalProtect, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			TCPSettings: config.TCPSettings, Gateway: config.Gateway, Username: config.Username, Password: config.Password,
-			Computer: config.Computer, CACertPEM: config.CACertPEM,
-			InsecureSkipVerify: config.InsecureSkipVerify, MTU: int(config.MTU), UseESP: config.UseESP,
-		}, p)
-	})
+	register.RegisterProtocol("globalprotect", NewClient)
 }
 
 // connectClient establishes one session with a directly addressed gateway.
-func connectClient(parent context.Context, config Config) (_ *Client, err error) {
-	if err := wireguard.ValidateTCPSettings(config.TCPSettings); err != nil {
+func connectClient(parent context.Context, config Config, upstream netapi.Proxy) (_ *Client, err error) {
+	if err := lightweight.ValidateTCPSettings(config.TCPSettings); err != nil {
 		return nil, err
 	}
 	if config.Username == "" || config.Password == "" {
 		return nil, errors.New("globalprotect: username and password required")
 	}
-	control, err := newControl(config)
+	control, err := newControl(config, upstream)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +129,7 @@ func connectClient(parent context.Context, config Config) (_ *Client, err error)
 		}
 	}
 
-	mtuValue := config.MTU
+	mtuValue := int(config.MTU)
 	if mtuValue == 0 {
 		mtuValue = cfg.MTU
 	}
@@ -155,7 +148,7 @@ func connectClient(parent context.Context, config Config) (_ *Client, err error)
 		closeTransport()
 		return nil, fmt.Errorf("globalprotect: invalid MTU %d", mtu)
 	}
-	network, err := wireguard.CreateLightweightNetTUNWithOptions([]netip.Prefix{addr}, mtu, config.TCPSettings)
+	network, err := lightweight.NewNetTunWithTCP([]netip.Prefix{addr}, mtu, config.TCPSettings)
 	if err != nil {
 		closeTransport()
 		return nil, err
@@ -335,7 +328,7 @@ func writeFull(w io.Writer, data []byte) error {
 }
 
 func (c *Client) Conn(ctx context.Context, addr netapi.Address) (net.Conn, error) {
-	if err := c.stateError(); err != nil {
+	if err := c.Err(); err != nil {
 		return nil, err
 	}
 	conn, err := c.dialer.DialHappyEyeballsv2(ctx, addr)
@@ -346,21 +339,24 @@ func (c *Client) Conn(ctx context.Context, addr netapi.Address) (net.Conn, error
 }
 
 func (c *Client) PacketConn(ctx context.Context, _ netapi.Address) (net.PacketConn, error) {
-	if err := c.stateError(); err != nil {
+	if err := c.Err(); err != nil {
 		return nil, err
 	}
 	conn, err := c.tunnel.DialUDP(nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
 	return 0, errors.ErrUnsupported
 }
 
-func (c *Client) stateError() error {
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+// Err is nil while the tunnel is usable.
+func (c *Client) Err() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.failure != nil {

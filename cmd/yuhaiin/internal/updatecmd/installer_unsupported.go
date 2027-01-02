@@ -3,7 +3,6 @@
 package updatecmd
 
 import (
-	"context"
 	"errors"
 
 	updatepkg "github.com/Asutorufa/yuhaiin/pkg/update"
@@ -15,9 +14,8 @@ func NewInstaller(string) updatepkg.Installer { return unsupportedUpdateInstalle
 func (unsupportedUpdateInstaller) Supported() (bool, string) {
 	return false, "automatic updates are not supported on this platform"
 }
-func (unsupportedUpdateInstaller) Start(context.Context, string) error {
-	return errors.New("automatic updates are not supported on this platform")
-}
 func Install([]string) error {
 	return errors.New("automatic updates are not supported on this platform")
 }
+func ProtectedInstall(args []string) error { return Install(args) }
+func RecoverProtected(args []string) error { return Install(args) }

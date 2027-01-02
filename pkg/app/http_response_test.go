@@ -30,7 +30,7 @@ func TestManagementResponseContentTypes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mux := http.NewServeMux()
-			HandleFunc(mux, nil, "GET /echo", func(w http.ResponseWriter, r *http.Request) error {
+			HandleFunc(mux, "GET /echo", func(w http.ResponseWriter, r *http.Request) error {
 				tc.start(w)
 				_, err := io.WriteString(w, r.URL.Query().Get("value"))
 				return err

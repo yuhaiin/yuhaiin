@@ -1,3 +1,5 @@
+// Package eap implements the client side of EAP-MSCHAPv2 (RFC 3748, RFC 2759,
+// RFC 3079) for IKEv2 username and password authentication.
 package eap
 
 import (

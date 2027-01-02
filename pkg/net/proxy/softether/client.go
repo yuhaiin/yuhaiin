@@ -7,11 +7,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net"
 	"net/netip"
 	"strconv"
@@ -20,46 +18,26 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
+	"github.com/Asutorufa/yuhaiin/pkg/net/ethernet"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether/internal/native"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
 )
 
-type Config struct {
-	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
-	AuthType           string
-	ClientCertPEM      string
-	ClientKeyPEM       string
-	IPv6Address        string
-	IPv6Router         string
-	UDPAcceleration    bool
-	AutoReconnect      bool
-	Gateway            string
-	Username           string
-	Password           string
-	Hub                string
-	CACertPEM          string
-	InsecureSkipVerify bool
-	// Address is an optional static client IPv4 prefix, such as 192.168.30.25/24.
-	// When empty, DHCP is required on the SoftEther virtual hub.
-	Address string
-	// Router is the IPv4 address of the next-hop on the virtual hub.
-	// It is required for static addressing; DHCP determines it automatically.
-	Router string
-	MTU    int
-}
+type Config = contractnode.SoftEther
 
 type Client struct {
 	netapi.EmptyDispatch
 	session     *native.ClientSession
-	network     *wireguard.LightweightNetTun
-	mac         macAddr
-	gatewayMAC  macAddr
-	gatewayMAC6 macAddr
+	network     *lightweight.NetTun
+	mac         ethernet.MAC
+	gatewayMAC  ethernet.MAC
+	gatewayMAC6 ethernet.MAC
 	ipv6        netip.Addr
 	router6     netip.Addr
 	ip          netip.Addr
@@ -78,14 +56,7 @@ type Client struct {
 var _ netapi.Proxy = (*Client)(nil)
 
 func init() {
-	register.RegisterProtocol("softether", func(cfg contractnode.SoftEther, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewOutbound(Config{
-			TCPSettings: cfg.TCPSettings, Gateway: cfg.Gateway, Username: cfg.Username, Password: cfg.Password,
-			Hub: cfg.Hub, CACertPEM: cfg.CACertPEM, InsecureSkipVerify: cfg.InsecureSkipVerify,
-			Address: cfg.Address, Router: cfg.Router, MTU: int(cfg.MTU),
-			AuthType: cfg.AuthType, ClientCertPEM: cfg.ClientCertPEM, ClientKeyPEM: cfg.ClientKeyPEM, IPv6Address: cfg.IPv6Address, IPv6Router: cfg.IPv6Router, UDPAcceleration: cfg.UDPAcceleration, AutoReconnect: cfg.AutoReconnect,
-		}, p)
-	})
+	register.RegisterProtocol("softether", NewOutbound)
 }
 
 func gatewayAddress(input string) (host, endpoint string, err error) {
@@ -111,7 +82,7 @@ func gatewayAddress(input string) (host, endpoint string, err error) {
 }
 
 func NewClient(cfg Config, upstream netapi.Proxy) (*Client, error) {
-	if err := wireguard.ValidateTCPSettings(cfg.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(cfg.TCPSettings); err != nil {
 		return nil, err
 	}
 	return newClientContext(context.Background(), cfg, upstream)
@@ -184,12 +155,9 @@ func newClientContext(parent context.Context, cfg Config, upstream netapi.Proxy)
 		static = lease{ip: prefix.Addr(), router: router, mask: prefix.Bits()}
 	}
 
-	roots, err := x509.SystemCertPool()
-	if err != nil || roots == nil {
-		roots = x509.NewCertPool()
-	}
-	if cfg.CACertPEM != "" && !roots.AppendCertsFromPEM([]byte(cfg.CACertPEM)) {
-		return nil, errors.New("softether: invalid CA PEM")
+	roots, err := cert.LoadRootCAs(cfg.CACertPEM)
+	if err != nil {
+		return nil, fmt.Errorf("softether: %w", err)
 	}
 	tlsConf := &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12,
 		InsecureSkipVerify: cfg.InsecureSkipVerify} //nolint:gosec // explicit user opt-in
@@ -255,11 +223,7 @@ func newClientContext(parent context.Context, cfg Config, upstream netapi.Proxy)
 		return nil, err
 	}
 	// From this point on, every failure must close the TLS session.
-	mac, err := randomMAC()
-	if err != nil {
-		_ = session.Close()
-		return nil, err
-	}
+	mac := ethernet.RandomMAC()
 	l := static
 	useDHCP := !l.ip.Is4()
 	if useDHCP {
@@ -274,7 +238,7 @@ func newClientContext(parent context.Context, cfg Config, upstream netapi.Proxy)
 			}
 		}
 	}
-	var nextHop macAddr
+	var nextHop ethernet.MAC
 	prefixes := make([]netip.Prefix, 0, 2)
 	if l.ip.Is4() {
 		nextHop, err = resolveGateway(session, mac, l.ip, l.router, 7*time.Second)
@@ -294,11 +258,11 @@ func newClientContext(parent context.Context, cfg Config, upstream netapi.Proxy)
 			} else {
 				// A DHCP server on the local segment can still receive a
 				// unicast IP request sent to the Ethernet broadcast address.
-				renewalMAC = macAddr{255, 255, 255, 255, 255, 255}
+				renewalMAC = ethernet.Broadcast
 			}
 		}
 	}
-	var nextHop6 macAddr
+	var nextHop6 ethernet.MAC
 	if ipv6Prefix.IsValid() {
 		nextHop6, err = resolveIPv6Router(session, mac, ipv6Prefix.Addr(), ipv6Router, 7*time.Second)
 		if err != nil {
@@ -307,14 +271,14 @@ func newClientContext(parent context.Context, cfg Config, upstream netapi.Proxy)
 		}
 		prefixes = append(prefixes, ipv6Prefix)
 	}
-	network, err := wireguard.CreateLightweightNetTUNWithOptions(prefixes, cfg.MTU, cfg.TCPSettings)
+	network, err := lightweight.NewNetTunWithTCP(prefixes, int(cfg.MTU), cfg.TCPSettings)
 	if err != nil {
 		_ = session.Close()
 		return nil, err
 	}
 	runCtx, runCancel := context.WithCancel(context.Background())
 	c := &Client{session: session, network: network, mac: mac, gatewayMAC: nextHop,
-		ip: l.ip, router: l.router, mtu: cfg.MTU, ctx: runCtx, cancel: runCancel,
+		ip: l.ip, router: l.router, mtu: int(cfg.MTU), ctx: runCtx, cancel: runCancel,
 		ipv6: ipv6Prefix.Addr(), router6: ipv6Router, gatewayMAC6: nextHop6}
 	if useDHCP && l.leaseTime > 0 {
 		c.dhcpReplies = make(chan dhcpLeaseReply, 8)
@@ -361,22 +325,22 @@ func (c *Client) receive() {
 		if !acceptsDestinationMAC(dst, c.mac) {
 			continue
 		}
-		switch uint16(frame[12])<<8 | uint16(frame[13]) {
-		case etherARP:
-			op, from, src, target, ok := parseARP(frame)
-			if ok && op == 1 && target == c.ip {
-				if e := c.session.WriteFrame(buildARP(c.mac, c.ip, src, from, 2)); e != nil {
+		switch etherType(frame) {
+		case ethernet.TypeARP:
+			arp, ok := parseARP(frame)
+			if ok && arp.Op == ethernet.ARPRequest && arp.Target == c.ip {
+				if e := c.session.WriteFrame(arpFrame(arp.Reply(c.mac))); e != nil {
 					go c.Close()
 					return
 				}
 			}
-		case etherIPv6:
+		case ethernet.TypeIPv6:
 			if !c.ipv6.Is6() {
 				continue
 			}
-			typ, target, src, _, from, ok := parseNeighborMessage(frame)
-			if ok && typ == 135 && target == c.ipv6 && src.Is6() && !src.IsUnspecified() {
-				if err := c.session.WriteFrame(neighborAdvertise(c.mac, from, c.ipv6, src)); err != nil {
+			n, from, ok := parseNeighbor(frame)
+			if ok && n.Type == ethernet.NeighborSolicitation && n.Target == c.ipv6 {
+				if err := c.session.WriteFrame(neighborFrame(n.Advertise(c.mac, from))); err != nil {
 					go c.Close()
 					return
 				}
@@ -390,7 +354,7 @@ func (c *Client) receive() {
 				go c.Close()
 				return
 			}
-		case etherIPv4:
+		case ethernet.TypeIPv4:
 			if isDHCPServerReply(frame) {
 				if c.dhcpReplies != nil {
 					if xid := c.dhcpXID.Load(); xid != 0 {
@@ -418,7 +382,7 @@ func (c *Client) receive() {
 	}
 }
 
-func (c *Client) maintainDHCP(current lease, serverMAC macAddr) {
+func (c *Client) maintainDHCP(current lease, serverMAC ethernet.MAC) {
 	defer c.dhcpXID.Store(0)
 	if current.leaseTime <= 0 || current.acquired.IsZero() {
 		return
@@ -492,7 +456,7 @@ renewalLoop:
 				}
 				if !updated.server.Is4() || updated.server.IsUnspecified() {
 					updated.server = current.server
-				} else if updated.server != current.server && reply.sourceMAC != (macAddr{}) {
+				} else if updated.server != current.server && reply.sourceMAC != (ethernet.MAC{}) {
 					serverMAC = reply.sourceMAC
 				}
 				if updated.leaseTime <= 0 {
@@ -519,7 +483,7 @@ renewalLoop:
 	}
 }
 
-func acceptsDestinationMAC(dst []byte, clientMAC macAddr) bool {
+func acceptsDestinationMAC(dst []byte, clientMAC ethernet.MAC) bool {
 	if len(dst) != len(clientMAC) {
 		return false
 	}
@@ -578,20 +542,20 @@ func (c *Client) transmit() {
 				continue
 			}
 			ip := buf[p.Offset : p.Offset+p.Size]
-			var ethertype uint16
-			var dst macAddr
+			var typ uint16
+			var dst ethernet.MAC
 			switch ip[0] >> 4 {
 			case 4:
-				ethertype, dst = etherIPv4, c.gatewayMAC
+				typ, dst = ethernet.TypeIPv4, c.gatewayMAC
 			case 6:
 				if !c.ipv6.Is6() {
 					continue
 				}
-				ethertype, dst = etherIPv6, c.gatewayMAC6
+				typ, dst = ethernet.TypeIPv6, c.gatewayMAC6
 			default:
 				continue
 			}
-			frame := ethernetFrame(dst, c.mac, ethertype, ip)
+			frame := ethernet.Frame(dst, c.mac, typ, ip)
 			if c.accel != nil && c.accel.ready() && len(frame) <= 1350 {
 				if err := c.accel.send(frame); err == nil {
 					continue
@@ -649,7 +613,7 @@ func (c *Client) PacketConn(ctx context.Context, destination netapi.Address) (ne
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
@@ -679,23 +643,23 @@ func (c *Client) deliverUDP(frame []byte) {
 	if !acceptsDestinationMAC(dst, c.mac) {
 		return
 	}
-	switch uint16(frame[12])<<8 | uint16(frame[13]) {
-	case etherARP:
-		op, from, src, target, ok := parseARP(frame)
-		if ok && op == 1 && target == c.ip {
-			_ = c.session.WriteFrame(buildARP(c.mac, c.ip, src, from, 2))
+	switch etherType(frame) {
+	case ethernet.TypeARP:
+		arp, ok := parseARP(frame)
+		if ok && arp.Op == ethernet.ARPRequest && arp.Target == c.ip {
+			_ = c.session.WriteFrame(arpFrame(arp.Reply(c.mac)))
 		}
-	case etherIPv4:
+	case ethernet.TypeIPv4:
 		if len(frame) > 14 && frame[14]>>4 == 4 {
 			_, _ = c.network.Write([][]byte{frame[14:]}, 0)
 		}
-	case etherIPv6:
+	case ethernet.TypeIPv6:
 		if !c.ipv6.Is6() {
 			return
 		}
-		typ, target, src, _, from, ok := parseNeighborMessage(frame)
-		if ok && typ == 135 && target == c.ipv6 && !src.IsUnspecified() {
-			_ = c.session.WriteFrame(neighborAdvertise(c.mac, from, c.ipv6, src))
+		n, from, ok := parseNeighbor(frame)
+		if ok && n.Type == ethernet.NeighborSolicitation && n.Target == c.ipv6 {
+			_ = c.session.WriteFrame(neighborFrame(n.Advertise(c.mac, from)))
 			return
 		}
 		if len(frame) > 14 && frame[14]>>4 == 6 && equalMAC(dst, c.mac[:]) {

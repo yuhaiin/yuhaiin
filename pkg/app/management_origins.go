@@ -44,21 +44,6 @@ func (p *managementOriginPolicy) accepts(origin string, r *http.Request) bool {
 	return current != nil && slices.Contains(*current, origin)
 }
 
-func (p *managementOriginPolicy) authorize(auth *Auth, r *http.Request) bool {
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	localPeer := err == nil && peer.Addr().Unmap().IsLoopback()
-	// A trusted browser origin is not user authentication: remote network peers
-	// still need Basic credentials, including for requests without Origin.
-	if !localPeer && auth == nil {
-		return false
-	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true // CLI/native clients; subject to peer and Basic checks.
-	}
-	return p.accepts(origin, r) || (!localPeer && auth != nil && sameRequestOrigin(origin, r))
-}
-
 func localBrowserOrigin(origin string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u == nil || !validOriginURL(u, origin) {
@@ -115,8 +100,4 @@ func validateTrustedOrigins(origins []string) error {
 		seen[origin] = struct{}{}
 	}
 	return nil
-}
-
-func handleRPCFunc(mux *http.ServeMux, auth *Auth, policy *managementOriginPolicy, path string, next func(http.ResponseWriter, *http.Request) error) {
-	handleFunc(mux, auth, policy, path, next)
 }

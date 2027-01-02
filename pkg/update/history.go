@@ -111,28 +111,29 @@ func ListHistory(dataDir string) ([]contractupdate.HistoryEntry, error) {
 }
 
 // SaveHistory snapshots the running version before it is replaced. Do not
-// prune yet: installation or service restart might still fail.
-func SaveHistory(dataDir, executable, version, commit string) error {
+// prune yet: installation or service restart might still fail. It returns the
+// SHA-256 of the saved executable.
+func SaveHistory(dataDir, executable, version, commit string) (string, error) {
 	dir := HistoryDirectory(dataDir)
 	if err := checkHistoryDirectory(dir, true); err != nil {
-		return err
+		return "", err
 	}
 	source, err := os.Open(executable)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer source.Close()
 	info, err := source.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("current executable is not a regular file")
+		return "", errors.New("current executable is not a regular file")
 	}
 
 	tmp, err := os.CreateTemp(dir, ".binary-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
@@ -140,52 +141,52 @@ func SaveHistory(dataDir, executable, version, commit string) error {
 	size, copyErr := io.Copy(io.MultiWriter(tmp, hash), source)
 	if copyErr != nil {
 		_ = tmp.Close()
-		return copyErr
+		return "", copyErr
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return err
+		return "", err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return "", err
 	}
 	id := hex.EncodeToString(hash.Sum(nil))
 	binPath, metaPath := historyPaths(dir, id)
 	if err := os.Rename(tmpPath, binPath); err != nil {
-		return err
+		return "", err
 	}
 
 	if err := saveCurrentCompatibility(binPath, id, size); err != nil {
-		return err
+		return "", err
 	}
 	item := contractupdate.HistoryEntry{
 		ID: id, Version: version, Commit: commit, Size: size, SavedAt: time.Now().UTC(),
 	}
 	raw, err := json.MarshalIndent(item, "", "  ")
 	if err != nil {
-		return err
+		return "", err
 	}
 	metaTmp, err := os.CreateTemp(dir, ".metadata-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	metaTmpPath := metaTmp.Name()
 	defer os.Remove(metaTmpPath)
 	if _, err := metaTmp.Write(raw); err != nil {
 		_ = metaTmp.Close()
-		return err
+		return "", err
 	}
 	if err := metaTmp.Sync(); err != nil {
 		_ = metaTmp.Close()
-		return err
+		return "", err
 	}
 	if err := metaTmp.Close(); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Rename(metaTmpPath, metaPath); err != nil {
-		return err
+		return "", err
 	}
-	return syncHistoryDir(dir)
+	return id, syncHistoryDir(dir)
 }
 
 func syncHistoryDir(dir string) error {

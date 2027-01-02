@@ -8,14 +8,15 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
 )
 
+// Version is the only supported version of Config.
+const Version = 2
+
 // Config is replaced as one revision so references and activation stay atomic.
+// Policies, backend pools and filters have exactly one owning Gateway.
 type Config struct {
-	Revision      uint64         `json:"revision"`
-	Gateways      []Gateway      `json:"gateways"`
-	Rules         []Rule         `json:"rules"`
-	Upstreams     []Upstream     `json:"upstreams"`
-	Interceptions []Interception `json:"interceptions"`
-	FilterLists   []FilterList   `json:"filterLists"`
+	Version  int       `json:"version"`
+	Revision uint64    `json:"revision"`
+	Gateways []Gateway `json:"gateways"`
 }
 
 type Gateway struct {
@@ -23,20 +24,27 @@ type Gateway struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	// RejectWhenDisabled protects routes targeting a redacted imported Gateway.
-	RejectWhenDisabled bool   `json:"rejectWhenDisabled,omitzero"`
-	Debug              bool   `json:"debug"`
-	Revision           uint64 `json:"revision"`
-	// Empty listen means interception only. Non-loopback listeners require an ACL.
+	RejectWhenDisabled bool `json:"rejectWhenDisabled,omitzero"`
+	Debug              bool `json:"debug"`
+	// A Gateway without a listener only intercepts.
+	Listener     *Listener     `json:"listener,omitzero"`
+	Policies     []Rule        `json:"policies"`
+	BackendPools []Upstream    `json:"backendPools"`
+	Interception *Interception `json:"interception,omitzero"`
+	Filters      []FilterList  `json:"filters"`
+	Fallback     Action        `json:"fallback"`
+	MaxBodyBytes int64         `json:"maxBodyBytes"`
+}
+
+// Listener accepts requests directly. Non-loopback listeners require an ACL.
+type Listener struct {
 	Listen                string   `json:"listen"`
 	AllowedSources        []string `json:"allowedSources"`
 	TLSMode               string   `json:"tlsMode"`
-	CertificateFile       string   `json:"certificateFile" privilege:"secrets:manage"`
-	KeyFile               string   `json:"keyFile" privilege:"secrets:manage"`
+	CertificateFile       string   `json:"certificateFile,omitempty" privilege:"secrets:manage"`
+	KeyFile               string   `json:"keyFile,omitempty" privilege:"secrets:manage"`
 	ManagedCertificateIDs []string `json:"managedCertificateIds,omitempty"`
 	ACMEHTTP01            bool     `json:"acmeHttp01,omitzero"`
-	RuleIDs               []string `json:"ruleIds"`
-	Default               Action   `json:"default"`
-	MaxBodyBytes          int64    `json:"maxBodyBytes"`
 }
 
 type Rule struct {
@@ -44,7 +52,6 @@ type Rule struct {
 	Name     string    `json:"name"`
 	Enabled  bool      `json:"enabled"`
 	Priority int       `json:"priority"`
-	Revision uint64    `json:"revision"`
 	Match    Condition `json:"match"`
 	Action   Action    `json:"action"`
 }
@@ -84,7 +91,6 @@ type Rewrite struct {
 type Upstream struct {
 	ID                string       `json:"id"`
 	Name              string       `json:"name"`
-	Revision          uint64       `json:"revision"`
 	Backends          []Backend    `json:"backends"`
 	Balance           string       `json:"balance"`
 	Outbound          route.Target `json:"outbound"`
@@ -98,7 +104,7 @@ type Upstream struct {
 	MaxConcurrent     int          `json:"maxConcurrent"`
 	RequestsPerSecond float64      `json:"requestsPerSecond"`
 	Burst             int          `json:"burst"`
-	HealthPath        string       `json:"healthPath,omitempty"`
+	HealthPath        string       `json:"healthPath,omitempty" export:"url"`
 	HealthIntervalMS  int          `json:"healthIntervalMs"`
 	FailureThreshold  int          `json:"failureThreshold"`
 	RecoveryMS        int          `json:"recoveryMs"`
@@ -110,8 +116,9 @@ type Backend struct {
 	Weight int    `json:"weight"`
 }
 
+// Interception controls HTTP/TLS handling after Routing selected the owning
+// Gateway. Routing owns Inbound selection.
 type Interception struct {
-	GatewayID      string   `json:"gatewayId"`
 	Mode           string   `json:"mode"`
 	Domains        []string `json:"domains"`
 	ExcludeDomains []string `json:"excludeDomains"`
@@ -128,8 +135,6 @@ type FilterList struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Enabled   bool      `json:"enabled"`
-	GatewayID string    `json:"gatewayId"`
-	Revision  uint64    `json:"revision"`
 	URL       string    `json:"url,omitempty" secret:"url"`
 	Text      string    `json:"text"`
 	UpdatedAt time.Time `json:"updatedAt,omitzero"`

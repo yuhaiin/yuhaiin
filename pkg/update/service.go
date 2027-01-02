@@ -39,13 +39,17 @@ type Asset struct {
 	ChecksumURL      string
 	CompatibilityURL string
 	SHA256           string
-	Consent          *contractupdate.ApplyRequest
 	Size             int64
 }
 
+// Installer is either a SupervisedInstaller or a DirectInstaller.
 type Installer interface {
 	Supported() (bool, string)
-	Start(context.Context, string) error
+}
+
+// DirectInstaller launches a helper that swaps the executable without a journal.
+type DirectInstaller interface {
+	Start(ctx context.Context, staged string) error
 }
 
 type stagingDirProvider interface{ StagingDir() string }
@@ -227,14 +231,7 @@ func (s *Service) Apply(ctx context.Context, request contractupdate.ApplyRequest
 		return fail(err)
 	}
 	log.Info("software update release metadata received", "count", len(releases))
-	channel := request.Channel
-	if channel == "" {
-		channel = contractupdate.ChannelStable
-		if request.IncludePrerelease {
-			channel = contractupdate.ChannelBeta
-		}
-	}
-	selected, ok := selectReleaseChannel(releases, s.current, s.currentCommit, s.currentTimestamp, normalizeChannel(channel), s.targetOS, s.targetArch, s.targetABI)
+	selected, ok := selectReleaseChannel(releases, s.current, s.currentCommit, s.currentTimestamp, normalizeChannel(request.Channel), s.targetOS, s.targetArch, s.targetABI)
 	if !ok || selected.Tag != request.TargetTag {
 		return fail(errors.New("requested release is no longer available"))
 	}
@@ -246,12 +243,11 @@ func (s *Service) Apply(ctx context.Context, request contractupdate.ApplyRequest
 		return fail(errors.New("release changed after review; check for updates again"))
 	}
 	selected.Asset.SHA256 = manifest.SHA256
-	selected.Asset.Consent = &request
 	compatibilityStatus, err := s.inspectCompatibility(ctx, manifest)
 	if err != nil {
 		return fail(err)
 	}
-	if err := s.validateUpdateConsent(ctx, compatibilityStatus, request); err != nil {
+	if err := s.validateUpdate(ctx, compatibilityStatus, request.OperationID); err != nil {
 		return fail(err)
 	}
 	log.Info("software update release selected", "version", selected.Version, "tag", selected.Tag, "asset", selected.Asset.Name, "size", selected.Asset.Size)
@@ -265,7 +261,7 @@ func (s *Service) Apply(ctx context.Context, request contractupdate.ApplyRequest
 
 	go func() {
 		log.Info("software update download started", "asset", selected.Asset.Name)
-		err := s.downloadAndInstall(context.Background(), selected.Asset)
+		err := s.downloadAndInstall(context.Background(), selected.Asset, request.OperationID)
 		s.finishUpdate(err)
 	}()
 	return nil
@@ -323,7 +319,7 @@ func (s *Service) Rollback(ctx context.Context, request contractupdate.RollbackR
 	if status.State != "compatible" {
 		return errors.New("binary rollback is incompatible with the current databases; restore a matching database recovery point offline")
 	}
-	if err := s.validateUpdateConsent(ctx, status, contractupdate.ApplyRequest{OperationID: request.OperationID, ConfirmMaintenance: request.ConfirmMaintenance, ConfirmManualRecovery: request.ConfirmManualRecovery, ConfirmNoRecoveryPoint: request.ConfirmNoRecoveryPoint}); err != nil {
+	if err := s.validateUpdate(ctx, status, request.OperationID); err != nil {
 		return err
 	}
 	provider, ok := s.installer.(stagingDirProvider)
@@ -449,14 +445,6 @@ func (s *Service) releases(ctx context.Context) ([]release, error) {
 	}
 }
 
-func selectRelease(releases []release, current string, includePrerelease bool, targetOS, targetArch string) (release, bool) {
-	channel := contractupdate.ChannelStable
-	if includePrerelease {
-		channel = contractupdate.ChannelBeta
-	}
-	return selectReleaseChannel(releases, current, "", time.Time{}, channel, targetOS, targetArch)
-}
-
 func selectReleaseChannel(releases []release, current, currentCommit string, currentTimestamp time.Time, channel, targetOS, targetArch string, libc ...string) (release, bool) {
 	channel = normalizeChannel(channel)
 	currentVersion := normalizeVersion(current)
@@ -574,7 +562,7 @@ func normalizeChannel(channel string) string {
 	}
 }
 
-func (s *Service) downloadAndInstall(ctx context.Context, asset Asset) error {
+func (s *Service) downloadAndInstall(ctx context.Context, asset Asset, operationID string) error {
 	ctx, cancel := context.WithTimeout(ctx, updateHTTPTimeout)
 	defer cancel()
 	manifest, err := s.releaseCompatibility(ctx, asset)
@@ -583,9 +571,6 @@ func (s *Service) downloadAndInstall(ctx context.Context, asset Asset) error {
 	}
 	if asset.SHA256 != "" && manifest.SHA256 != asset.SHA256 {
 		return errors.New("release changed after admission; check for updates again")
-	}
-	if asset.ChecksumURL == "" {
-		return errors.New("release checksum asset is missing")
 	}
 	tempDir := ""
 	if provider, ok := s.installer.(stagingDirProvider); ok {
@@ -596,8 +581,17 @@ func (s *Service) downloadAndInstall(ctx context.Context, asset Asset) error {
 		return err
 	}
 	tmpPath := tmp.Name()
+	// The helper owns the staged files once it may have started.
+	handedOver := false
+	defer func() {
+		_ = tmp.Close()
+		if !handedOver {
+			_ = os.Remove(tmpPath + compatibility.Suffix)
+			_ = os.Remove(tmpPath)
+		}
+	}()
 	lastLoggedProgress := -10
-	if err := download(ctx, s.client, asset.URL, tmp, func(downloaded, total int64) {
+	hash, err := download(ctx, s.client, asset.URL, tmp, func(downloaded, total int64) {
 		if total <= 0 {
 			total = asset.Size
 		}
@@ -609,74 +603,33 @@ func (s *Service) downloadAndInstall(ctx context.Context, asset Asset) error {
 			}
 		}
 		s.updateProgress("downloading", downloaded, total)
-	}); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmpPath)
+	})
+	if err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}
-	log.Info("software update download finished", "asset", asset.Name)
+	// The manifest carries the digest that the release checksums list.
 	s.updateProgress("verifying", asset.Size, asset.Size)
-	log.Info("software update checksum verification started", "asset", asset.Name)
-	checksum, err := downloadText(ctx, s.client, asset.ChecksumURL)
-	if err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	want, err := parseChecksum(checksum, asset.Name)
-	if err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	hash, err := fileSHA256(tmpPath)
-	if err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if !strings.EqualFold(hash, want) {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("checksum mismatch: got %s want %s", hash, want)
-	}
-	info, err := os.Stat(tmpPath)
-	if err != nil || info.Size() != manifest.Size || hash != manifest.SHA256 {
-		_ = os.Remove(tmpPath)
-		return errors.New("downloaded binary differs from the verified schema manifest")
+	if info, err := os.Stat(tmpPath); err != nil || info.Size() != manifest.Size || hash != manifest.SHA256 {
+		return fmt.Errorf("checksum mismatch: got %s want %s", hash, manifest.SHA256)
 	}
 	status, err := s.inspectCompatibility(ctx, manifest)
-	ready, readinessErr := s.recoveryReadiness(ctx)
-	allowed := status.State == "compatible" || status.State == "migration_required" && ready != nil && ready.Enabled && ready.Ready
-	if err != nil || readinessErr != nil || !allowed {
-		_ = os.Remove(tmpPath)
-		return errors.New("database compatibility or recovery readiness changed before installation")
+	if err != nil {
+		return err
+	}
+	if err := s.validateUpdate(ctx, status, operationID); err != nil {
+		return err
 	}
 	if err := writeStagedCompatibility(tmpPath, manifest); err != nil {
-		_ = os.Remove(tmpPath)
-		_ = os.Remove(tmpPath + compatibility.Suffix)
 		return err
 	}
-	if asset.Consent != nil {
-		if err := s.validateUpdateConsent(ctx, status, *asset.Consent); err != nil {
-			_ = os.Remove(tmpPath)
-			_ = os.Remove(tmpPath + compatibility.Suffix)
-			return err
-		}
-	}
-	log.Info("software update checksum verification passed", "asset", asset.Name)
+	log.Info("software update downloaded and verified", "asset", asset.Name)
 	s.updateProgress("installing", asset.Size, asset.Size)
-	log.Info("software update installer starting", "asset", asset.Name)
-	if err := s.installPrepared(ctx, tmpPath, manifest, asset.consentOperationID()); err != nil {
-		if errors.Is(err, errProtectedHandoffUncertain) {
-			return err
-		}
-		_ = os.Remove(tmpPath + compatibility.Suffix)
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	// Start owns the staged file after successfully launching the platform helper.
-	return nil
+	err = s.installPrepared(ctx, tmpPath, manifest, operationID)
+	handedOver = err == nil || errors.Is(err, errProtectedHandoffUncertain)
+	return err
 }
 
 func (s *Service) assetChecksum(ctx context.Context, asset Asset) (string, error) {
@@ -687,28 +640,30 @@ func (s *Service) assetChecksum(ctx context.Context, asset Asset) (string, error
 	return parseChecksum(text, asset.Name)
 }
 
-func download(ctx context.Context, client *http.Client, rawURL string, dst *os.File, progress func(downloaded, total int64)) error {
+// download returns the SHA-256 of what it wrote.
+func download(ctx context.Context, client *http.Client, rawURL string, dst *os.File, progress func(downloaded, total int64)) (digest string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("download failed: %s", resp.Status)
+		return "", fmt.Errorf("download failed: %s", resp.Status)
 	}
 	if resp.ContentLength > compatibility.MaxBinaryBytes {
-		return errors.New("update binary exceeds 512 MiB")
+		return "", errors.New("update binary exceeds 512 MiB")
 	}
-	writer := progressWriter{writer: dst, total: resp.ContentLength, progress: progress}
+	hash := sha256.New()
+	writer := progressWriter{writer: io.MultiWriter(dst, hash), total: resp.ContentLength, progress: progress}
 	n, err := io.Copy(&writer, io.LimitReader(resp.Body, compatibility.MaxBinaryBytes+1))
 	if n > compatibility.MaxBinaryBytes {
-		return errors.New("update binary exceeds 512 MiB")
+		return "", errors.New("update binary exceeds 512 MiB")
 	}
-	return err
+	return hex.EncodeToString(hash.Sum(nil)), err
 }
 
 type progressWriter struct {
@@ -803,11 +758,4 @@ func errorString(err error) string {
 		return ""
 	}
 	return err.Error()
-}
-
-func (a Asset) consentOperationID() string {
-	if a.Consent == nil {
-		return ""
-	}
-	return a.Consent.OperationID
 }

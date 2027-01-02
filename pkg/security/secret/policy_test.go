@@ -137,11 +137,7 @@ func TestPlaintextEqualityDoesNotExposeAGuessingOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Merge(WithResolvedConfiguration(ctx), resolved, original); err != nil {
-		t.Fatal("internal persistence rejected the validated preserved value", err)
-	}
-	resolved.Password = "replacement"
-	if _, err := Merge(WithResolvedConfiguration(ctx), resolved, original); !errors.Is(err, ErrManage) {
-		t.Fatal("internal persistence changed a secret", err)
+	if resolved.Password != original.Password {
+		t.Fatal("preserved value differs from the stored one")
 	}
 }

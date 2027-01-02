@@ -10,6 +10,9 @@ import (
 	"os"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -35,6 +38,16 @@ type Server struct {
 type ServerConfig struct {
 	Host string            `json:"host"`
 	TLS  ytls.ServerConfig `json:"tls"`
+}
+
+func init() {
+	register.RegisterNetwork(contractinbound.NetworkQUIC, func(c contractinbound.QUICNetwork) (netapi.Listener, error) {
+		config := ServerConfig{Host: c.Host}
+		if c.TLS != nil {
+			config.TLS = ytls.InboundServerConfig(*c.TLS)
+		}
+		return NewServer(config)
+	})
 }
 
 func NewServer(c ServerConfig) (netapi.Listener, error) {

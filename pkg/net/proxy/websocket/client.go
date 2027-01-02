@@ -22,18 +22,10 @@ type client struct {
 }
 
 func init() {
-	register.RegisterProtocol("websocket", func(config contractnode.Websocket, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			Host: config.Host,
-			Path: config.Path,
-		}, p)
-	})
+	register.RegisterProtocol("websocket", NewClient)
 }
 
-type Config struct {
-	Host string `json:"host"`
-	Path string `json:"path"`
-}
+type Config = contractnode.Websocket
 
 func NewClient(cf Config, dialer netapi.Proxy) (netapi.Proxy, error) {
 	return &client{

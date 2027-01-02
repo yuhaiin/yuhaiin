@@ -3,6 +3,8 @@ package s3
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,15 @@ func localS3(t *testing.T, handler http.HandlerFunc) *S3 {
 	return client
 }
 
+// requireContentMD5 checks what the server needs to reject a damaged upload.
+func requireContentMD5(t *testing.T, r *http.Request, data []byte) {
+	t.Helper()
+	digest := md5.Sum(data)
+	if r.Header.Get("Content-MD5") != base64.StdEncoding.EncodeToString(digest[:]) {
+		t.Error("upload has no matching checksum", r.Header.Get("Content-MD5"))
+	}
+}
+
 func TestS3StreamsSignedObject(t *testing.T) {
 	payload := bytes.Repeat([]byte("snapshot"), 1024)
 	var uploads atomic.Int32
@@ -45,6 +56,7 @@ func TestS3StreamsSignedObject(t *testing.T) {
 			if err != nil || !bytes.Equal(data, payload) {
 				t.Error("upload payload mismatch")
 			}
+			requireContentMD5(t, r, data)
 			uploads.Add(1)
 			w.Header().Set("ETag", `"fixture"`)
 		case http.MethodGet:

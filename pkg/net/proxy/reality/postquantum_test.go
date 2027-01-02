@@ -113,7 +113,7 @@ func realityEcho(t *testing.T, decoy, seed string, config Config) error {
 	}
 	t.Cleanup(func() { _ = inner.Close() })
 	lis, err := NewServer(ServerConfig{
-		Dest: decoy, ShortID: []string{"123456"}, ServerName: []string{"example.com"},
+		Dest: decoy, ShortIDs: []string{"123456"}, ServerNames: []string{"example.com"},
 		PrivateKey: base64.RawURLEncoding.EncodeToString(key.Bytes()), MLDSA65Seed: seed,
 	}, inner)
 	if err != nil {

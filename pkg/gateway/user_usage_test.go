@@ -16,7 +16,7 @@ import (
 func TestGatewayLocalActionsAuditAuthorityWithoutURLOrPayload(t *testing.T) {
 	for _, action := range []contract.Action{{Type: "respond", Body: "local"}, {Type: "block"}, {Type: "redirect", Status: 307, Location: "/new"}} {
 		t.Run(action.Type, func(t *testing.T) {
-			engine, err := NewEngine(contract.Gateway{ID: "g", Default: action}, nil, nil, nil)
+			engine, err := NewEngine(contract.Gateway{ID: "g", Fallback: action}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

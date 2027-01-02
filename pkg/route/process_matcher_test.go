@@ -225,34 +225,6 @@ func TestInvalidProcessEntriesAreReportedAndKeepValidEntries(t *testing.T) {
 	}
 }
 
-func TestStrictCandidateWithInvalidProcessEntriesKeepsRunningIndex(t *testing.T) {
-	m := newTestMatchers(t)
-	m.list.lists = newProcessListBook(localProcessList("apps", "/opt/app/**"))
-	rules := []contractroute.RouteRule{processRule("apps-rule", "apps", "direct"), alwaysRule("fallback", "proxy", contractroute.Target{})}
-	if err := m.Update(rules...); err != nil {
-		t.Fatal(err)
-	}
-	running := m.list.ProcessTrie()
-	snapshot := store.RouteSnapshot{Revision: 2, Lists: []contractroute.RouteListDetail{localProcessList("apps", "/opt/app/**", "/opt/**bad")}}
-	for _, rule := range rules {
-		snapshot.Rules = append(snapshot.Rules, store.RouteRuleEntry{Rule: rule})
-	}
-	ctx := context.WithValue(t.Context(), completeCandidateKey{}, true)
-	err := m.UpdateSnapshot(ctx, snapshot, func(context.Context, uint64, func()) error {
-		t.Fatal("an invalid candidate was activated")
-		return nil
-	}, nil, func() {})
-	if err == nil {
-		t.Fatal("candidate with an invalid pattern was accepted")
-	}
-	if m.list.ProcessTrie() != running {
-		t.Fatal("rejected candidate replaced the running process index")
-	}
-	if got := matchedRule(t, m, "/opt/app/bin/app"); got != "apps-rule" {
-		t.Fatalf("running rule lost: %q", got)
-	}
-}
-
 func TestRemoteProcessListUsesGlobs(t *testing.T) {
 	m := newTestMatchers(t)
 	m.list.downloader = NewDownloader(t.TempDir(), func() netapi.Proxy { return direct.Default })

@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
 )
 
 func TestGroupHTTPPermissionsAndImmediateRevocation(t *testing.T) {
@@ -16,21 +20,21 @@ func TestGroupHTTPPermissionsAndImmediateRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	admin := testUser(t, runtime.store, "admin", Admin)
-	alice := testUser(t, runtime.store, "alice", NoManagement)
-	manager, err := runtime.store.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{UsersManage}, 0)
+	admin := identitytest.User(t, runtime.store, "admin", identity.Admin)
+	alice := identitytest.User(t, runtime.store, "alice", identity.NoManagement)
+	manager, err := runtime.store.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, []permission.Permission{permission.UsersManage}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := runtime.store.IssueToken(t.Context(), principal(admin), alice.ID, []Permission{IdentityRead}, 0)
+	user, err := runtime.store.IssueToken(t.Context(), identitytest.Principal(admin), alice.ID, []permission.Permission{permission.IdentityRead}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	credential, err := runtime.Proxy.Issue(t.Context(), principal(alice), ProxyCredentialRequest{Name: "phone"})
+	credential, err := runtime.Proxy.Issue(t.Context(), identitytest.Principal(alice), traffic.ProxyCredentialRequest{Name: "phone"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := runtime.Proxy.Verifier("entry", "http", []string{alice.ID})(t.Context(), alice.Login, []byte(credential.Secret))
+	authenticated, err := runtime.Proxy.Verifier("entry", "http", []string{alice.ID})(t.Context(), alice.Login, []byte(credential.Secret))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,10 +64,10 @@ func TestGroupHTTPPermissionsAndImmediateRevocation(t *testing.T) {
 	if response.Code != 200 {
 		t.Fatalf("create status=%d", response.Code)
 	}
-	if identity.Valid() {
+	if authenticated.Valid() {
 		t.Fatal("successful response preceded traffic revocation")
 	}
-	var group Group
+	var group identity.Group
 	if err := json.Unmarshal(response.Body.Bytes(), &group); err != nil {
 		t.Fatal(err)
 	}

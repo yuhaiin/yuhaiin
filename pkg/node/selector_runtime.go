@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/net/dialer/interfaces"
-	"golang.org/x/time/rate"
 	"io"
 	"math/rand/v2"
 	"runtime"
@@ -14,6 +12,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/dialer/interfaces"
+	"golang.org/x/time/rate"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
@@ -192,8 +193,8 @@ func (s *selectorRuntime) rebuild(now time.Time) {
 		tcp = slices.Grow(tcp[:0], candidateCount)
 		udp = slices.Grow(udp[:0], candidateCount)
 		if config.Policy != nil {
-			_, speed, upload := selectorSchedules(*config.Policy, s.defaults)
-			speedRule, uploadRule := periodicThroughputRule(speed, config.Policy.SpeedTest), periodicThroughputRule(upload, config.Policy.UploadTest)
+			_, speed, upload := s.defaults.SelectorSchedules(*config.Policy)
+			speedRule, uploadRule := periodicThroughputRule(speed), periodicThroughputRule(upload)
 			for _, c := range config.Policy.Candidates {
 				n, exists := s.nodes[c.NodeID]
 				counter := s.counters[c.NodeID]

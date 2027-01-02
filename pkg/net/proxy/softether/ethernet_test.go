@@ -5,9 +5,11 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/ethernet"
 )
 
-func dhcpReply(m macAddr, xid uint32, kind byte) []byte {
+func dhcpReply(m ethernet.MAC, xid uint32, kind byte) []byte {
 	b := buildDHCP(m, xid, 1, netip.Addr{}, netip.Addr{})
 	ip := b[14:]
 	binary.BigEndian.PutUint16(ip[20:22], 67)
@@ -29,7 +31,7 @@ func dhcpReply(m macAddr, xid uint32, kind byte) []byte {
 }
 
 func TestDHCPLease(t *testing.T) {
-	m := macAddr{2, 3, 4, 5, 6, 7}
+	m := ethernet.MAC{2, 3, 4, 5, 6, 7}
 	const xid = 0x12345678
 	for _, kind := range []byte{2, 5, 6} {
 		msg, got, ok := parseDHCP(dhcpReply(m, xid, kind), m, xid)
@@ -43,14 +45,14 @@ func TestDHCPLease(t *testing.T) {
 	if _, _, ok := parseDHCP(dhcpReply(m, xid, 2), m, xid+1); ok {
 		t.Fatal("accepted a reply with an incorrect DHCP transaction ID")
 	}
-	if _, _, ok := parseDHCP(dhcpReply(m, xid, 2), macAddr{3, 3, 4, 5, 6, 7}, xid); ok {
+	if _, _, ok := parseDHCP(dhcpReply(m, xid, 2), ethernet.MAC{3, 3, 4, 5, 6, 7}, xid); ok {
 		t.Fatal("accepted an incorrect client MAC")
 	}
 }
 
 func TestDHCPRenewalAndRebindingFrames(t *testing.T) {
-	mac := macAddr{2, 3, 4, 5, 6, 7}
-	serverMAC := macAddr{2, 8, 9, 10, 11, 12}
+	mac := ethernet.MAC{2, 3, 4, 5, 6, 7}
+	serverMAC := ethernet.MAC{2, 8, 9, 10, 11, 12}
 	l := lease{
 		ip:     netip.MustParseAddr("192.168.30.5"),
 		server: netip.MustParseAddr("192.168.30.1"),
@@ -59,7 +61,7 @@ func TestDHCPRenewalAndRebindingFrames(t *testing.T) {
 
 	for _, rebind := range []bool{false, true} {
 		frame := buildDHCPRenewal(mac, serverMAC, xid, l, rebind)
-		if binary.BigEndian.Uint16(frame[12:14]) != etherIPv4 {
+		if binary.BigEndian.Uint16(frame[12:14]) != ethernet.TypeIPv4 {
 			t.Fatal("renewal frame has wrong ethertype")
 		}
 		ip := frame[14:]
@@ -107,27 +109,10 @@ func TestDHCPRenewalAndRebindingFrames(t *testing.T) {
 }
 
 func TestDHCPTruncation(t *testing.T) {
-	m := macAddr{2, 3, 4, 5, 6, 7}
+	m := ethernet.MAC{2, 3, 4, 5, 6, 7}
 	b := dhcpReply(m, 1, 5)
 	for n := range b {
 		_, _, _ = parseDHCP(b[:n], m, 1)
-	}
-}
-
-func TestEthernetARP(t *testing.T) {
-	m := macAddr{2, 5, 5, 5, 5, 5}
-	router := netip.MustParseAddr("192.168.30.1")
-	local := netip.MustParseAddr("192.168.30.5")
-	b := buildARP(m, local, router, macAddr{}, 1)
-	if len(b) != 42 || !broadcastMAC(b[:6]) {
-		t.Fatalf("invalid ARP broadcast: %x", b)
-	}
-	op, from, src, dst, ok := parseARP(b)
-	if !ok || op != 1 || from != m || src != local || dst != router {
-		t.Fatalf("invalid ARP query: %d %v %v %v %t", op, from, src, dst, ok)
-	}
-	if _, _, _, _, ok := parseARP(b[:41]); ok {
-		t.Fatal("accepted truncated ARP")
 	}
 }
 

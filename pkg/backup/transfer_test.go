@@ -38,7 +38,7 @@ func recoveryTransferBackup(t *testing.T, handler http.HandlerFunc) (*Backup, *b
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	owner := backupstore.New(db.DB())
-	if err := owner.Save(t.Context(), contract.Option{InstanceName: "fixture", S3: contract.S3{Enabled: true, EndpointURL: server.URL, Bucket: "backups", AccessKey: "access", SecretKey: "secret"}}); err != nil {
+	if err := owner.Save(t.Context(), contract.Option{S3: contract.S3{Enabled: true, EndpointURL: server.URL, Bucket: "backups", AccessKey: "access", SecretKey: "secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	return &Backup{store: owner, dir: directory, proxy: direct.Default}, owner
@@ -78,7 +78,7 @@ func queuedArchiveFixture(t *testing.T, b *Backup, target string, created time.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	job.State, job.Verification = "local_ready", "ciphertext_sha256"
+	job.State = "local_ready"
 	job.ObjectKey = "recovery/" + job.InstanceID + "/" + job.BackupID + ".yhb"
 	if err := b.store.SaveRecoveryJob(t.Context(), job, "queued"); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestRecoveryUploadRequiresMatchingCiphertextReadback(t *testing.T) {
 				t.Fatal(readErr)
 			}
 			if fault == "none" {
-				if err != nil || current.State != "verified" || current.Verification != "s3_ciphertext_readback" {
+				if err != nil || current.State != "verified" {
 					t.Fatal("verified transfer not recorded", err, current.State)
 				}
 			} else if current.State == "verified" {
@@ -241,7 +241,7 @@ func TestRecoveryDownloadAdmissionIsBoundedAndReleasesExactlyOnce(t *testing.T) 
 	}
 }
 
-func TestUnusedRecoveryWorkerDoesNotCompeteWithManualConfigurationBackup(t *testing.T) {
+func TestUnusedRecoveryWorkerDoesNotCompeteWithManualBackup(t *testing.T) {
 	b, _ := recoveryTransferBackup(t, func(http.ResponseWriter, *http.Request) { t.Error("idle worker used network") })
 	b.mu.Lock()
 	defer b.mu.Unlock()

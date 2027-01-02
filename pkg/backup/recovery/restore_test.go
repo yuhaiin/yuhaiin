@@ -21,9 +21,12 @@ import (
 	nodecontract "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
-	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
@@ -51,7 +54,7 @@ func recoveryRestoreArchive(t *testing.T) ([]byte, contractrecovery.Manifest, *a
 func TestRecoveryCloneRotatesMachineKeys(t *testing.T) {
 	original := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
 	document := map[string]any{"type": "wireguard", "wireguard": map[string]any{"secretKey": original}}
-	if err := rebindRecoveryDocument(document, func(string) (string, error) { return "", errors.New("no file dependency") }, "clone"); err != nil {
+	if err := rebindRecoveryDocument(t.Context(), document, func(string) (string, error) { return "", errors.New("no file dependency") }, "clone"); err != nil {
 		t.Fatal(err)
 	}
 	encoded := document["wireguard"].(map[string]any)["secretKey"].(string)
@@ -178,24 +181,24 @@ func TestEncryptedRecoveryRetainsPrivateSourceURL(t *testing.T) {
 
 func TestRecoveryRestoredTokenScopeAndRevocationRemainEffective(t *testing.T) {
 	source, key := testfixture.Deployment(t)
-	identity, err := sqlite.OpenManagement(t.Context(), filepath.Join(source, "management.db"))
+	database, err := sqlite.OpenManagement(t.Context(), filepath.Join(source, "management.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	accounts := managementauth.NewStore(identity.DB())
-	actor := managementauth.Principal{UserID: "owner", CredentialType: "session", Permissions: managementauth.RolePermissions(managementauth.Admin)}
-	token, err := accounts.IssueToken(t.Context(), actor, "owner", []managementauth.Permission{managementauth.SettingsRead}, 0)
+	accounts := identity.NewStore(database.DB())
+	actor := identity.Principal{UserID: "owner", CredentialType: "session", Permissions: identity.RolePermissions(identity.Admin)}
+	token, err := accounts.IssueToken(t.Context(), actor, "owner", []permission.Permission{permission.SettingsRead}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := accounts.IssueToken(t.Context(), actor, "owner", []managementauth.Permission{managementauth.SettingsRead}, 0)
+	revoked, err := accounts.IssueToken(t.Context(), actor, "owner", []permission.Permission{permission.SettingsRead}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := identity.DB().Write().ExecContext(t.Context(), "UPDATE management_credentials SET revoked=1 WHERE id=?", revoked.ID); err != nil {
+	if _, err := database.DB().Write().ExecContext(t.Context(), "UPDATE management_credentials SET revoked=1 WHERE id=?", revoked.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := identity.Close(); err != nil {
+	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
 	archivePath := filepath.Join(t.TempDir(), "credentials.yhb")
@@ -219,12 +222,12 @@ func TestRecoveryRestoredTokenScopeAndRevocationRemainEffective(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	restored := managementauth.NewStore(sqldb.Single(reader))
+	restored := identity.NewStore(sqldb.Single(reader))
 	principal, err := restored.Authenticate(t.Context(), token.Secret, "token")
-	if err != nil || !principal.Allows(managementauth.SettingsRead) || principal.Allows(managementauth.SettingsWrite) {
+	if err != nil || !principal.Allows(permission.SettingsRead) || principal.Allows(permission.SettingsWrite) {
 		t.Fatal("restored token did not retain its effective scope", err)
 	}
-	if _, err := restored.Authenticate(t.Context(), revoked.Secret, "token"); !errors.Is(err, managementauth.ErrUnauthorized) {
+	if _, err := restored.Authenticate(t.Context(), revoked.Secret, "token"); !errors.Is(err, management.ErrUnauthorized) {
 		t.Fatal("a credential revoked before the snapshot became valid")
 	}
 }
@@ -238,14 +241,14 @@ func TestRecoverySSTPCredentialsPreservedForOriginalAndResetForClone(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, err := managementauth.NewProxyCredentials(t.Context(), managementauth.NewStore(db.DB()))
+	credentials, err := traffic.NewProxyCredentials(t.Context(), identity.NewStore(db.DB()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	actor := managementauth.Principal{UserID: "owner", CredentialType: "session", Permissions: managementauth.RolePermissions(managementauth.Admin)}
-	issue := func(name string) managementauth.IssuedProxyCredential {
+	actor := identity.Principal{UserID: "owner", CredentialType: "session", Permissions: identity.RolePermissions(identity.Admin)}
+	issue := func(name string) traffic.IssuedProxyCredential {
 		t.Helper()
-		result, err := credentials.Issue(t.Context(), actor, managementauth.ProxyCredentialRequest{Name: name, Inbounds: []string{"sstp-entry"}, Protocols: []string{"sstp"}})
+		result, err := credentials.Issue(t.Context(), actor, traffic.ProxyCredentialRequest{Name: name, Inbounds: []string{"sstp-entry"}, Protocols: []string{"sstp"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +293,7 @@ func TestRecoverySSTPCredentialsPreservedForOriginalAndResetForClone(t *testing.
 			if err := restored.DB().Read().QueryRowContext(t.Context(), `SELECT count(*) FROM management_passkeys WHERE credential_id=x'1234'`).Scan(&passkeys); err != nil || (mode == "original" && passkeys != 1) || (mode == "clone" && passkeys != 0) {
 				t.Fatal("passkey restoration does not match instance identity", mode, passkeys, err)
 			}
-			proxy, err := managementauth.NewProxyCredentials(t.Context(), managementauth.NewStore(restored.DB()))
+			proxy, err := traffic.NewProxyCredentials(t.Context(), identity.NewStore(restored.DB()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -417,7 +420,7 @@ func TestOfflineRecoveryCloneResetsIdentityCredentialsAndListeners(t *testing.T)
 		t.Fatal("clone activated source VPN nodes")
 	}
 	backups, err := backupstore.New(sqldb.Single(db)).Get(t.Context())
-	if err != nil || backups.S3.Enabled || backups.Interval != 0 || backups.S3.AccessKey != "" || backups.S3.SecretKey != "" || backups.InstanceName != result.InstanceID {
+	if err != nil || backups.S3.Enabled || backups.S3.AccessKey != "" || backups.S3.SecretKey != "" {
 		t.Fatal("clone can overwrite the source instance's scheduled S3 backups", err)
 	}
 	if err := db.Close(); err != nil {

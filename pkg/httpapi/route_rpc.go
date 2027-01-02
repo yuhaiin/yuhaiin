@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"strconv"
 	"strings"
 	"uuid"
 
@@ -11,43 +10,13 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addRouteRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointRouteActivation, api.routeActivation)
-	addRPCRoute(handlers, endpointRouteApply, api.applyRoute)
-	addRPCRoute(handlers, endpointRouteConfigGet, api.routeConfig)
-	addRPCRoute(handlers, endpointRouteConfigPut, api.saveRouteConfig)
-	addRPCRoute(handlers, endpointRouteGeoIPCountries, api.geoIPCountries)
-	addRPCRoute(handlers, endpointRouteListsGet, api.routeLists)
-	addRPCRoute(handlers, endpointRouteListConfigGet, api.routeListConfig)
-	addRPCRoute(handlers, endpointRouteListConfigPut, api.saveRouteListConfig)
-	addRPCRoute(handlers, endpointRouteListRefresh, api.refreshRouteLists)
-	addRPCRoute(handlers, endpointRouteListActivation, api.routeListActivation)
-	addRPCRoute(handlers, endpointRouteListsPost, api.createRouteList)
-	addRPCRoute(handlers, endpointRouteListGet, api.routeList)
-	addRPCRoute(handlers, endpointRouteListPut, api.saveRouteList)
-	addRPCRoute(handlers, endpointRouteListDelete, api.deleteRouteList)
-	addRPCRoute(handlers, endpointRouteRulesGet, api.routeRules)
-	addRPCRoute(handlers, endpointRouteRulesPost, api.createRouteRule)
-	addRPCRoute(handlers, endpointRouteRulesPriority, api.changeRouteRulePriority)
-	addRPCRoute(handlers, endpointRouteRuleGet, api.routeRule)
-	addRPCRoute(handlers, endpointRouteRulePut, api.saveRouteRule)
-	addRPCRoute(handlers, endpointRouteRuleDelete, api.deleteRouteRule)
-	addRPCRoute(handlers, endpointRouteRulesTest, api.testRouteRule)
-	addRPCRoute(handlers, endpointRouteRulesBlockHistory, api.routeBlockHistory)
-}
-
 func (a rpcAPI) routeActivation(ctx context.Context, _ *emptyRequest) (*contractroute.ActivationStatus, error) {
 	if a.services.Lists == nil && a.services.Rules == nil {
 		return nil, unavailable("route runtime is unavailable")
 	}
 	result := contractroute.ActivationStatus{}
 	if a.services.Lists != nil {
-		status, err := a.services.Lists.ActivationStatus(ctx)
-		if err != nil {
-			return nil, err
-		}
-		result.HostIndexRefreshAt = status.HostIndexRefreshAt
+		result.HostIndexRefreshAt = a.services.Lists.ActivationStatus().HostIndexRefreshAt
 	}
 	if a.services.Rules != nil {
 		status, err := a.services.Rules.ActivationStatus(ctx)
@@ -75,7 +44,7 @@ func (a rpcAPI) applyRoute(ctx context.Context, _ *emptyRequest) (*emptyResponse
 			return nil, err
 		}
 	} else if a.services.Lists != nil {
-		if err := a.services.Lists.Apply(ctx); err != nil {
+		if err := a.services.Lists.ApplyListChangesNow(); err != nil {
 			return nil, err
 		}
 	}
@@ -85,12 +54,7 @@ func (a rpcAPI) routeConfig(ctx context.Context, _ *emptyRequest) (*contractrout
 	if a.services.RouteSettings == nil {
 		return nil, unavailable("route settings store is unavailable")
 	}
-	value, err := a.services.RouteSettings.Settings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	result := routeConfigFromStore(value)
-	return &result, nil
+	return pointer(a.services.RouteSettings.Settings(ctx))
 }
 func (a rpcAPI) saveRouteConfig(ctx context.Context, request *contractroute.Config) (*contractroute.Config, error) {
 	if a.services.RouteSettings == nil {
@@ -101,8 +65,7 @@ func (a rpcAPI) saveRouteConfig(ctx context.Context, request *contractroute.Conf
 		return nil, badRequest(err)
 	}
 	a.scheduleRouteApply()
-	result := routeConfigFromStore(stored)
-	return &result, nil
+	return &stored, nil
 }
 func (a rpcAPI) routeLists(ctx context.Context, request *listRequest) (*contractroute.RouteList, error) {
 	if a.services.RouteLists == nil {
@@ -123,30 +86,20 @@ func (a rpcAPI) routeListConfig(ctx context.Context, _ *emptyRequest) (*contract
 	if a.services.RouteSettings == nil {
 		return nil, unavailable("route settings store is unavailable")
 	}
-	value, err := a.services.RouteSettings.ListSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	result := routeListConfigFromStore(value)
-	return &result, nil
+	return pointer(a.services.RouteSettings.ListSettings(ctx))
 }
 func (a rpcAPI) saveRouteListConfig(ctx context.Context, request *contractroute.ListConfig) (*contractroute.ListConfig, error) {
 	if a.services.RouteSettings == nil {
 		return nil, unavailable("route list settings store is unavailable")
 	}
-	interval, err := strconv.ParseUint(request.RefreshInterval, 10, 64)
-	if err != nil {
-		return nil, badRequest(err)
-	}
-	stored, err := a.services.RouteSettings.SaveListConfig(ctx, *request, interval)
+	stored, err := a.services.RouteSettings.SaveListConfig(ctx, *request)
 	if err != nil {
 		return nil, badRequest(err)
 	}
 	if err := a.scheduleListApply(ctx); err != nil {
 		return nil, err
 	}
-	result := routeListConfigFromStore(stored)
-	return &result, nil
+	return &stored, nil
 }
 func (a rpcAPI) refreshRouteLists(ctx context.Context, _ *emptyRequest) (*emptyResponse, error) {
 	if a.services.Lists == nil {
@@ -161,7 +114,7 @@ func (a rpcAPI) routeListActivation(ctx context.Context, _ *emptyRequest) (*cont
 	if a.services.Lists == nil {
 		return nil, unavailable("list controller is unavailable")
 	}
-	return pointer(a.services.Lists.ActivationStatus(ctx))
+	return new(a.services.Lists.ActivationStatus()), nil
 }
 func (a rpcAPI) createRouteList(ctx context.Context, request *contractroute.RouteListDetail) (*contractroute.RouteListDetail, error) {
 	if a.services.RouteLists == nil {
@@ -342,7 +295,7 @@ func (a rpcAPI) scheduleListApply(ctx context.Context) error {
 		return nil
 	}
 	if a.services.Lists != nil {
-		return a.services.Lists.ApplyChanges(ctx)
+		a.services.Lists.ApplyListChanges()
 	}
 	return nil
 }
@@ -351,5 +304,5 @@ func (a rpcAPI) geoIPCountries(ctx context.Context, _ *emptyRequest) (*contractr
 	if a.services.Lists == nil {
 		return nil, unavailable("list controller is unavailable")
 	}
-	return pointer(a.services.Lists.GeoIPCountries(ctx))
+	return pointer(a.services.Lists.GeoIPCountries())
 }

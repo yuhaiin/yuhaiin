@@ -10,9 +10,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/certificate"
 	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 )
@@ -65,12 +67,9 @@ func ValidateMaterial(c contract.Config, m certificates.Material, now time.Time)
 	default:
 		return nil, errors.New("unsupported certificate public key")
 	}
-	var roots *x509.CertPool
-	if c.TrustPEM != "" {
-		roots = x509.NewCertPool()
-		if !roots.AppendCertsFromPEM([]byte(c.TrustPEM)) {
-			return nil, errors.New("invalid private ACME trust roots")
-		}
+	roots, err := cert.OnlyRootCAs(c.TrustPEM)
+	if err != nil {
+		return nil, fmt.Errorf("private ACME trust: %w", err)
 	}
 	intermediates := x509.NewCertPool()
 	for _, der := range pair.Certificate[1:] {

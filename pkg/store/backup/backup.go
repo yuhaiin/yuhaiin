@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-	"uuid"
 
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqldb"
@@ -26,43 +25,18 @@ func (s *Store) Get(ctx context.Context) (contractbackup.Option, error) {
 	if s == nil || s.db == nil {
 		return contractbackup.Option{}, errors.New("backup store database is nil")
 	}
-	opt, err := s.load(ctx)
-	if err != nil {
-		return contractbackup.Option{}, err
-	}
-	if opt.InstanceName == "" {
-		opt.InstanceName = uuid.New().String()
-		data, err := json.Marshal(opt)
-		if err != nil {
-			return contractbackup.Option{}, err
-		}
-		// Initialization may race a settings save or another reader. Fill only
-		// the missing identifier, preserving every concurrently changed field.
-		if _, err := s.db.Write().ExecContext(ctx, `
-			INSERT INTO backup_settings(id, updated_at, data_json) VALUES (1, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at,
-			data_json = json_set(backup_settings.data_json, '$.instanceName', json_extract(excluded.data_json, '$.instanceName'))
-			WHERE COALESCE(json_extract(backup_settings.data_json, '$.instanceName'), '') = ''
-		`, time.Now().Unix(), string(data)); err != nil {
-			return contractbackup.Option{}, err
-		}
-		return s.load(ctx)
-	}
-	return opt, nil
+	return s.load(ctx)
 }
 
-func (s *Store) Runtime(ctx context.Context) (contractbackup.Option, error) {
-	opt, err := s.Get(ctx)
-	if err != nil {
-		return contractbackup.Option{}, err
+// LegacySchedule reports whether the stored settings still ask for the removed
+// periodic upload of the configuration. Saving the settings clears them.
+func (s *Store) LegacySchedule(ctx context.Context) (bool, error) {
+	var scheduled bool
+	err := s.db.Read().QueryRowContext(ctx, `SELECT COALESCE(json_extract(data_json,'$.interval'),0)>0 AND COALESCE(json_extract(data_json,'$.s3.enabled'),0) FROM backup_settings WHERE id=1`).Scan(&scheduled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	if opt.InstanceName == "" {
-		return contractbackup.Option{}, errors.New("instance name is empty")
-	}
-	if !opt.S3.Enabled {
-		return contractbackup.Option{}, errors.New("s3 config is empty")
-	}
-	return opt, nil
+	return scheduled, err
 }
 
 func (s *Store) Save(ctx context.Context, opt contractbackup.Option) error {
@@ -117,15 +91,6 @@ func saveBackup(ctx context.Context, execer interface {
 	return nil
 }
 
-func (s *Store) SaveHash(ctx context.Context, hash string) error {
-	opt, err := s.Get(ctx)
-	if err != nil {
-		return err
-	}
-	opt.LastBackupHash = hash
-	return s.Save(ctx, opt)
-}
-
 func (s *Store) load(ctx context.Context) (contractbackup.Option, error) {
 	var data string
 	err := s.db.Read().QueryRowContext(ctx, `
@@ -144,20 +109,4 @@ func (s *Store) load(ctx context.Context) (contractbackup.Option, error) {
 		return contractbackup.Option{}, fmt.Errorf("decode backup settings failed: %w", err)
 	}
 	return opt, nil
-}
-
-// SaveHashIfUnchanged cannot overwrite settings saved during a long upload.
-// A changed configuration will be backed up by the next run instead.
-func (s *Store) SaveHashIfUnchanged(ctx context.Context, expected contractbackup.Option, hash string) error {
-	old, err := json.Marshal(expected)
-	if err != nil {
-		return err
-	}
-	expected.LastBackupHash = hash
-	updated, err := json.Marshal(expected)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.Write().ExecContext(ctx, `UPDATE backup_settings SET updated_at = ?, data_json = ? WHERE id = 1 AND data_json = ?`, time.Now().Unix(), string(updated), string(old))
-	return err
 }

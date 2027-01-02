@@ -24,7 +24,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/disk"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trie/maxminddb"
-	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicx"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/set"
 )
@@ -188,11 +187,9 @@ type RouteListBook interface {
 }
 
 type RouteListSettingsBook interface {
-	ListSettings(context.Context) (RouteListSettings, error)
-	SaveListSettings(context.Context, RouteListSettings) error
+	ListSettings(context.Context) (contractroute.ListConfig, error)
+	SaveListSettings(context.Context, contractroute.ListConfig) error
 }
-
-type RouteListSettings = store.RouteListSettings
 
 func NewLists(lists RouteListBook, settings RouteListSettingsBook, configPath string) *Lists {
 	// remove orphan trie db
@@ -205,7 +202,7 @@ func NewLists(lists RouteListBook, settings RouteListSettingsBook, configPath st
 		}
 	}
 
-	var listConfig RouteListSettings
+	var listConfig contractroute.ListConfig
 	if settings != nil {
 		if config, err := settings.ListSettings(context.Background()); err == nil {
 			listConfig = config
@@ -315,7 +312,7 @@ func (s *Lists) LoadGeoip() *maxminddb.MaxMindDB {
 		log.Error("get maxminddb geoip download url failed", "err", err)
 		return nil
 	}
-	downloadUrl = settings.MaxMindDBDownloadURL
+	downloadUrl = settings.MaxMindDBGeoIP.DownloadURL
 
 	path := s.downloader.GetPath(downloadUrl)
 	if path == "" {
@@ -589,18 +586,18 @@ func (s *Lists) Refresh(ctx context.Context) error {
 		}
 	}
 
-	settings.MaxMindDBError = s.refreshGeoip(ctx, settings.MaxMindDBDownloadURL, true)
+	settings.MaxMindDBGeoIP.Error = s.refreshGeoip(ctx, settings.MaxMindDBGeoIP.DownloadURL, true)
 	settings.LastRefreshTime = uint64(time.Now().Unix())
 	settings.Error = ""
-	if settings.MaxMindDBError != "" {
-		refreshErr = errors.Join(refreshErr, fmt.Errorf("refresh GeoIP: %s", settings.MaxMindDBError))
+	if settings.MaxMindDBGeoIP.Error != "" {
+		refreshErr = errors.Join(refreshErr, fmt.Errorf("refresh GeoIP: %s", settings.MaxMindDBGeoIP.Error))
 	}
 	if refreshErr != nil {
 		settings.Error = refreshErr.Error()
 	}
 	var saveErr error
 	if store, ok := s.settings.(interface {
-		RecordRefresh(context.Context, RouteListSettings) error
+		RecordRefresh(context.Context, contractroute.ListConfig) error
 	}); ok {
 		saveErr = store.RecordRefresh(ctx, settings)
 	} else {

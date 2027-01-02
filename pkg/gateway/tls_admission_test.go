@@ -39,7 +39,7 @@ func TestUnsupportedTLSAdmissionIsLosslessBeforeHandshake(t *testing.T) {
 					name += "/ech-grease"
 				}
 				t.Run(name, func(t *testing.T) {
-					config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "forward"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"example.com"}, UnknownTLS: strategy}}}
+					config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "forward"}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}, UnknownTLS: strategy}}}}
 					m, _ := newTestManager(t, config, nil)
 					var hello []byte
 					if ech {
@@ -94,7 +94,7 @@ func TestUnsupportedTLSAdmissionIsLosslessBeforeHandshake(t *testing.T) {
 }
 
 func TestMITMWithoutSNIUsesIPDestinationSAN(t *testing.T) {
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "respond", Body: "ip endpoint"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"127.0.0.1"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "respond", Body: "ip endpoint"}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"127.0.0.1"}}}}}
 	m, _ := newTestManager(t, config, nil)
 	address, _ := interceptListener(t, m, "127.0.0.1:443", "127.0.0.1:1")
 	roots := x509.NewCertPool()
@@ -123,7 +123,7 @@ func TestMITMDoesNotFallbackAfterUpstreamRequiresClientCertificate(t *testing.T)
 	defer upstream.Close()
 	trust := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
 	p := &mockOutbound{destination: strings.TrimPrefix(upstream.URL, "https://")}
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}}, Upstreams: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}, TrustPEM: string(trust)}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"example.com"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: upstream.URL}}, TrustPEM: string(trust)}}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}}}}}
 	m, _ := newTestManager(t, config, func(_ context.Context, a netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Proxy: p, Identity: "up", Destination: a}, nil
 	})
@@ -145,7 +145,7 @@ func TestMITMDoesNotFallbackAfterUpstreamRequiresClientCertificate(t *testing.T)
 }
 
 func TestUnselectedInboundDoesNotProbe(t *testing.T) {
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "forward"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "http_only"}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "forward"}, Interception: &contract.Interception{Mode: "http_only"}}}}
 	m, _ := newTestManager(t, config, nil)
 	c := &failOnReadConn{}
 	dst, _ := netapi.ParseAddress("tcp", "example.com:80")
@@ -176,7 +176,7 @@ func (c shortProbeConn) SetReadDeadline(deadline time.Time) error {
 	return c.Conn.SetReadDeadline(deadline)
 }
 func TestTLSProbeTimeoutLeavesAllBytesForPassthrough(t *testing.T) {
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Default: contract.Action{Type: "forward"}}}, Interceptions: []contract.Interception{{GatewayID: "g", Mode: "https_mitm", Domains: []string{"example.com"}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "g", Enabled: true, Fallback: contract.Action{Type: "forward"}, Interception: &contract.Interception{Mode: "https_mitm", Domains: []string{"example.com"}}}}}
 	m, _ := newTestManager(t, config, nil)
 	left, right := net.Pipe()
 	defer left.Close()

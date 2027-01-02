@@ -18,7 +18,7 @@ func TestAead(t *testing.T) {
 
 	s, err := NewServer(Config{
 		Password:     "testsfsdfsf",
-		CryptoMethod: CryptoMethodXChacha20Poly1305,
+		CryptoMethod: string(CryptoMethodXChacha20Poly1305),
 	}, netapi.NewListener(lis, nil))
 	assert.NoError(t, err)
 	defer s.Close()
@@ -49,7 +49,7 @@ func TestAead(t *testing.T) {
 
 	c, err := NewClient(Config{
 		Password:     "testsfsdfsf",
-		CryptoMethod: CryptoMethodXChacha20Poly1305,
+		CryptoMethod: string(CryptoMethodXChacha20Poly1305),
 	}, p)
 	assert.NoError(t, err)
 	defer c.Close()

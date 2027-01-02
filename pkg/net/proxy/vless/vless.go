@@ -64,16 +64,10 @@ func (c *Client) Ping(ctx context.Context, addr netapi.Address) (uint64, error) 
 }
 
 func init() {
-	register.RegisterProtocol("vless", func(config contractnode.Vless, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			UUID: config.UUID,
-		}, p)
-	})
+	register.RegisterProtocol("vless", NewClient)
 }
 
-type Config struct {
-	UUID string `json:"uuid"`
-}
+type Config = contractnode.Vless
 
 func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {
 	uid, err := uuid.Parse(config.UUID)

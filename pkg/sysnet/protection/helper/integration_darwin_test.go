@@ -311,7 +311,7 @@ func newLiveEnv(t *testing.T) *liveEnv {
 		now, _ := os.ReadFile("/etc/pf.conf")
 		if string(now) != e.conf {
 			t.Errorf("/etc/pf.conf not restored:\n%s", now)
-			_ = pf.WriteFileAtomic("/etc/pf.conf", []byte(e.conf), 0o644)
+			_ = protection.WriteFileAtomic("/etc/pf.conf", []byte(e.conf), 0o644)
 		}
 		_ = exec.Command("/sbin/pfctl", "-f", "/etc/pf.conf").Run()
 		if got := shQuiet("/sbin/pfctl", "-a", "org.example.yuhaiin-test", "-s", "rules"); !strings.Contains(got, "192.0.2.250") {
@@ -624,7 +624,7 @@ func TestPFKillSwitch(t *testing.T) {
 				break
 			}
 			if time.Now().After(deadline) {
-				s, _, _ := LoadState(e.cfg.StateFile)
+				s, _, _ := protection.LoadState(e.cfg.StateFile)
 				t.Fatalf("not blocking again after PF was disabled by another program: enabled=%v token=%s\n%s\n%s\n%s", on, s.Token,
 					firstLine(shQuiet("/sbin/pfctl", "-s", "info")), shQuiet("/sbin/pfctl", "-s", "References"), shQuiet("/sbin/pfctl", "-a", pf.ProtectionAnchor, "-s", "rules"))
 			}
@@ -812,7 +812,7 @@ func installTestBinary(t *testing.T, binary string) {
 		_ = os.Remove(Binary)
 		if now, _ := os.ReadFile("/etc/pf.conf"); !bytes.Equal(now, orig) {
 			t.Errorf("/etc/pf.conf not restored")
-			_ = pf.WriteFileAtomic("/etc/pf.conf", orig, 0o644)
+			_ = protection.WriteFileAtomic("/etc/pf.conf", orig, 0o644)
 			_ = exec.Command("/sbin/pfctl", "-f", "/etc/pf.conf").Run()
 		}
 	})
@@ -826,7 +826,7 @@ func copyBinary(t *testing.T, src string) {
 		t.Fatal(err)
 	}
 	_ = os.MkdirAll(filepath.Dir(Binary), 0o755)
-	if err := pf.WriteFileAtomic(Binary, data, 0o755); err != nil {
+	if err := protection.WriteFileAtomic(Binary, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

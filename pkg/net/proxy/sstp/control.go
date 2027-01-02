@@ -8,8 +8,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp/wire"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 )
 
 // sstpURI is the fixed SSTP endpoint every server exposes ([MS-SSTP] 2.2).

@@ -70,7 +70,7 @@ Configuration backups intentionally omit statistics data.
 
 ## HTTP API and frontend
 
-`POST /api/v2/nodes/status` with `{"ids":["node-1","node-2"]}`
+`POST /api/v2/rpc/nodes.status` with `{"ids":["node-1","node-2"]}`
 returns at most 100 persisted/live node statuses and does not create
 outbound instances or run probes. It is suitable for the paginated Nodes
 workspace. The existing `node.latency` RPC records test results in the

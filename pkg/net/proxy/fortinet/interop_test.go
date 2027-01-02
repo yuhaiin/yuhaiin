@@ -28,7 +28,7 @@ func TestFortinetGatewayUDPAndReconnectAfterClose(t *testing.T) {
 	want := []byte("FortiOS SSL VPN PPP UDP echo")
 
 	for range 2 {
-		tun, unregister, sess, result := dialFortinetInterop(t)
+		tun, sess, result := dialFortinetInterop(t)
 		if result.AssignedIP.To4() == nil {
 			t.Fatalf("assigned IP = %v, want IPv4", result.AssignedIP)
 		}
@@ -61,7 +61,6 @@ func TestFortinetGatewayUDPAndReconnectAfterClose(t *testing.T) {
 			t.Fatalf("Fortinet session did not stop after Close: %v", err)
 		}
 		waitCancel()
-		unregister()
 	}
 }
 
@@ -86,18 +85,14 @@ func fortinetInteropEcho(tb testing.TB) (net.IP, uint16) {
 	return ip, uint16(port)
 }
 
-func dialFortinetInterop(tb testing.TB) (*testutil.VirtualTUN, func(), *Session, session.Result) {
+func dialFortinetInterop(tb testing.TB) (*testutil.VirtualTUN, *Session, session.Result) {
 	tb.Helper()
 	host, port, err := parseFortinetTestGateway(os.Getenv("FORTINET_TEST_GATEWAY"))
 	if err != nil {
 		tb.Fatal(err)
 	}
 
-	tunName := fmt.Sprintf("fortinet-test-%d", time.Now().UnixNano())
-	tun, unregister, err := testutil.NewVirtualTUN(tunName)
-	if err != nil {
-		tb.Fatal(err)
-	}
+	tun := testutil.NewVirtualTUN()
 	cfg := Config{
 		Server:     host,
 		Port:       port,
@@ -106,19 +101,17 @@ func dialFortinetInterop(tb testing.TB) (*testutil.VirtualTUN, func(), *Session,
 		Realm:      os.Getenv("FORTINET_TEST_REALM"),
 		Token:      os.Getenv("FORTINET_TEST_TOKEN"),
 		TOTPSecret: os.Getenv("FORTINET_TEST_TOTP_SECRET"),
-		TUNName:    tunName,
+		Device:     tun,
 		Insecure:   os.Getenv("FORTINET_TEST_INSECURE") == "true",
 		NoDTLS:     os.Getenv("FORTINET_TEST_DISABLE_DTLS") == "true",
 	}
 	if caPath := os.Getenv("FORTINET_TEST_CA_CERT"); caPath != "" {
 		pem, err := os.ReadFile(caPath)
 		if err != nil {
-			unregister()
 			tb.Fatalf("read Fortinet test CA certificate: %v", err)
 		}
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM(pem) {
-			unregister()
 			tb.Fatalf("FORTINET_TEST_CA_CERT %q contains no certificates", caPath)
 		}
 	}
@@ -127,14 +120,12 @@ func dialFortinetInterop(tb testing.TB) (*testutil.VirtualTUN, func(), *Session,
 	sess, result, err := Dial(ctx, cfg)
 	cancel()
 	if err != nil {
-		unregister()
 		tb.Fatalf("dial FortiOS SSL VPN: %v", err)
 	}
 	tb.Cleanup(func() {
 		_ = sess.Close()
-		unregister()
 	})
-	return tun, unregister, sess, result
+	return tun, sess, result
 }
 
 func parseFortinetTestGateway(gateway string) (string, int, error) {

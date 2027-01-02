@@ -48,24 +48,10 @@ type Client struct {
 }
 
 func init() {
-	register.RegisterProtocol("reality", func(config contractnode.Reality, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			ServerName:    config.ServerName,
-			PublicKey:     config.PublicKey,
-			MLDSA65Verify: config.MLDSA65Verify,
-			ShortID:       config.ShortID,
-			Debug:         config.Debug,
-		}, p)
-	})
+	register.RegisterProtocol("reality", NewClient)
 }
 
-type Config struct {
-	ServerName    string `json:"server_name"`
-	PublicKey     string `json:"public_key"`
-	MLDSA65Verify string `json:"mldsa65_verify"`
-	ShortID       string `json:"short_id"`
-	Debug         bool   `json:"debug"`
-}
+type Config = contractnode.Reality
 
 func NewClient(config Config, p netapi.Proxy) (netapi.Proxy, error) {
 	decodedPublicKey, err := base64.RawURLEncoding.DecodeString(config.PublicKey)

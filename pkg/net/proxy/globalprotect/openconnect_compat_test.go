@@ -17,7 +17,7 @@ import (
 // and checks the JNLP cookie, portal, domain and preferred-ip passed into
 // getconfig. The two tests intentionally verify those compatibility details.
 func TestOpenConnectGatewayConfigCompatibility(t *testing.T) {
-	c, err := newControl(Config{Gateway: "vpn.example.com", Computer: "compat-test"})
+	c, err := newControl(Config{Gateway: "vpn.example.com", Computer: "compat-test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestOpenConnectUnsupportedAuthenticationModes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c, err := newControl(Config{Gateway: "vpn.example.com"})
+			c, err := newControl(Config{Gateway: "vpn.example.com"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestOpenConnectGatewayExplicitFailure(t *testing.T) {
 		`<response><ssl-tunnel-url>https://evil.test/redirect</ssl-tunnel-url><ip-address>192.0.2.48</ip-address></response>`,
 	} {
 		t.Run(body, func(t *testing.T) {
-			c, err := newControl(Config{Gateway: "vpn.example.com"})
+			c, err := newControl(Config{Gateway: "vpn.example.com"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

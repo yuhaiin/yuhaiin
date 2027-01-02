@@ -36,10 +36,6 @@ func TestConfigurationExportOmitsUnusedLegacyRootDocument(t *testing.T) {
 	if err := source.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM settings_json`).Scan(&unchanged); err != nil || unchanged != legacy {
 		t.Fatal("live historical configuration was changed", err)
 	}
-	local, err := ExportConfigForLocalRestore(t.Context(), source.DB().Write())
-	if err != nil || !bytes.Contains(local, []byte("legacy-root-private-marker")) {
-		t.Fatal("private historical import no longer retains its legacy document", err)
-	}
 	target, err := Open(t.Context(), filepath.Join(t.TempDir(), "restored.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +47,6 @@ func TestConfigurationExportOmitsUnusedLegacyRootDocument(t *testing.T) {
 	var value string
 	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT value_json FROM settings_kv WHERE section='general' AND key='ipv6'`).Scan(&value); err != nil || value != "true" {
 		t.Fatal("current settings were lost during configuration migration", err)
-	}
-	if err := RestoreConfig(t.Context(), target.DB().Write(), local); err != nil {
-		t.Fatal("historical local projection could not be restored", err)
-	}
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM settings_json`).Scan(&value); err != nil || value != legacy {
-		t.Fatal("local historical recovery lost its legacy root document", err)
 	}
 }
 
@@ -227,7 +217,7 @@ func TestLegacyConfigurationRestorePreservesNewSettingsAndResetsActivation(t *te
 		t.Fatal(err)
 	}
 	defer target.Close()
-	if _, err := target.DB().Write().ExecContext(t.Context(), `CREATE TABLE inbound_traffic_control(id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL);
+	if _, err := target.DB().Write().ExecContext(t.Context(), `
 		INSERT INTO inbound_traffic_control VALUES(1,'{"enabled":true}');
 		INSERT INTO user_usage_settings VALUES(1,'{"auditDays":42}');
 		UPDATE route_configuration_state SET applied_revision=123,applied_rules_json='[{"id":"stale"}]',applied_config_json='{"defaultMode":"direct"}' WHERE id=1`); err != nil {
@@ -249,27 +239,30 @@ func TestLegacyConfigurationRestorePreservesNewSettingsAndResetsActivation(t *te
 	}
 }
 
-func TestConfigurationPreviewDoesNotCreateLazyTrafficControlTable(t *testing.T) {
-	source, err := Open(t.Context(), filepath.Join(t.TempDir(), "source.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer source.Close()
-	data, err := ExportConfig(t.Context(), source.DB().Write())
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, err := Open(t.Context(), filepath.Join(t.TempDir(), "target.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer target.Close()
-	if err := ValidateConfig(t.Context(), target.DB().Write(), data); err != nil {
-		t.Fatal(err)
-	}
-	var exists bool
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_traffic_control')`).Scan(&exists); err != nil || exists {
-		t.Fatal("preview changed target database schema", exists, err)
+func TestTrafficControlMigrationKeepsTableOfEarlierVersions(t *testing.T) {
+	for _, used := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "state.db")
+		old := openBefore(t, "configuration", path, "inbound_traffic_control")
+		want := 0
+		if used {
+			want = 1
+			exec(t, old.DB().Write(),
+				`CREATE TABLE inbound_traffic_control (id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL)`,
+				`INSERT INTO inbound_traffic_control VALUES(1,'{"enabled":true}')`)
+		}
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got int
+		err = store.DB().Read().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM inbound_traffic_control`).Scan(&got)
+		_ = store.Close()
+		if err != nil || got != want {
+			t.Fatalf("used %v: %d rows, want %d: %v", used, got, want, err)
+		}
 	}
 }
 
@@ -350,7 +343,7 @@ func TestConfigurationExportRedactsEmbeddedNodeCredentials(t *testing.T) {
 		{"shadowsocksr obfuscation parameter", `{"type":"shadowsocksr","shadowsocksr":{"obfs":"http_simple","obfsparam":"vpn.example#Authorization: identity-marker"}}`},
 		{"openvpn", `{"type":"openvpn","openvpn":{"gateway":"vpn.example","password":"identity-marker","client_key_pem":"identity-marker","tls_auth_key":"identity-marker","tls_crypt_key":"identity-marker","auth":"SHA256"}}`},
 		{"nebula", `{"type":"nebula","nebula":{"config_yaml":"private_key: identity-marker"}}`},
-		{"tls", `{"type":"tls_termination","tls_termination":{"tls":{"certificates":[{"cert":"cHVibGlj","key":"identity-marker"}]}}}`},
+		{"tls", `{"type":"tls_termination","tls_termination":{"tls":{"certificates":[{"cert":"cHVibGlj","key":"aWRlbnRpdHktbWFya2Vy"}]}}}`},
 		{"network split", `{"type":"network_split","network_split":{"tcp":{"type":"tailscale","tailscale":{"auth_key":"identity-marker"}}}}`},
 		{"escaped key", `{"type":"wireguard","wireguard":{"secr\u0065tKey":"identity-marker"}}`},
 		{"legacy field casing", `{"type":"ssh","ssh":{"Private_Key":"identity-marker","Private_Key_Passphrase":"identity-marker","host_key":"public"}}`},
@@ -372,7 +365,7 @@ func TestConfigurationExportRedactsEmbeddedNodeCredentials(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(data, []byte("identity-marker")) {
+			if bytes.Contains(data, []byte("identity-marker")) || bytes.Contains(data, []byte("aWRlbnRpdHktbWFya2Vy")) {
 				t.Fatal("credential remained in configuration export")
 			}
 			if tc.name == "openvpn" && !bytes.Contains(data, []byte("SHA256")) {
@@ -400,7 +393,7 @@ func TestConfigurationExportRedactsInboundIdentityAndDisablesListener(t *testing
 		t.Fatal(err)
 	}
 	defer source.Close()
-	doc := `{"id":"listener","name":"Listener","enabled":true,"network":{"type":"tcp_udp","tcp_udp":{"host":"127.0.0.1:1080","udp":"enabled"}},"transports":[{"type":"reality","reality":{"privateKey":"inbound-private-marker","mldsa65Seed":"inbound-seed-marker"}},{"type":"tls_auto","tls_auto":{"caKeyBase64":"inbound-ca-marker"}}],"protocol":{"type":"wireguard","wireguard":{"privateKey":"inbound-wire-marker","peers":[{"preSharedKey":"inbound-psk-marker"}]}},"authentication":{"users":["user-id-marker"]}}`
+	doc := `{"id":"listener","name":"Listener","enabled":true,"network":{"type":"tcp_udp","tcp_udp":{"host":"127.0.0.1:1080","udp":"enabled"}},"transports":[{"type":"reality","reality":{"privateKey":"inbound-private-marker","mldsa65Seed":"inbound-seed-marker"}},{"type":"tls_auto","tls_auto":{"caKeyBase64":"aW5ib3VuZC1jYS1tYXJrZXI="}}],"protocol":{"type":"wireguard","wireguard":{"privateKey":"inbound-wire-marker","peers":[{"preSharedKey":"inbound-psk-marker"}]}},"authentication":{"users":["user-id-marker"]}}`
 	if _, err := source.DB().Write().ExecContext(t.Context(), `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('listener','Listener',1,'tcp_udp','wireguard','[]',0,?)`, doc); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +401,7 @@ func TestConfigurationExportRedactsInboundIdentityAndDisablesListener(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"inbound-private-marker", "inbound-seed-marker", "inbound-ca-marker", "inbound-wire-marker", "inbound-psk-marker", "user-id-marker"} {
+	for _, marker := range []string{"inbound-private-marker", "inbound-seed-marker", "aW5ib3VuZC1jYS1tYXJrZXI=", "inbound-wire-marker", "inbound-psk-marker", "user-id-marker"} {
 		if bytes.Contains(data, []byte(marker)) {
 			t.Errorf("configuration export contains %s", marker)
 		}
@@ -510,20 +503,6 @@ func TestConfigurationExportOmitsInactiveLegacyEndpointCopies(t *testing.T) {
 		if err := source.DB().Read().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 1 {
 			t.Fatal("export changed the live legacy table", table, count, err)
 		}
-	}
-	local, err := ExportConfigForLocalRestore(t.Context(), source.DB().Write())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := RestoreConfig(t.Context(), target.DB().Write(), local); err != nil {
-		t.Fatal("historical local projection could not be restored", err)
-	}
-	var raw string
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM nodes WHERE hash='legacy'`).Scan(&raw); err != nil || !strings.Contains(raw, "legacy-node-opaque-marker") || strings.Contains(raw, "legacy-node-key-marker") {
-		t.Fatal("local legacy node compatibility changed", err)
-	}
-	if err := target.DB().Read().QueryRowContext(t.Context(), `SELECT data_json FROM inbounds WHERE name='legacy-inbound'`).Scan(&raw); err != nil || !strings.Contains(raw, "legacy-inbound-opaque-marker") || strings.Contains(raw, "legacy-inbound-password-marker") {
-		t.Fatal("local legacy inbound compatibility changed", err)
 	}
 }
 

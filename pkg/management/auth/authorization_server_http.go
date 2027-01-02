@@ -7,12 +7,14 @@ import (
 	"mime"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 
 	"encoding/json/v2"
 
+	"github.com/Asutorufa/yuhaiin/pkg/management/audit"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oauthserver"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
@@ -72,7 +74,7 @@ func oauthForm(w http.ResponseWriter, r *http.Request) (map[string][]string, err
 	return r.PostForm, nil
 }
 
-func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(string, Permission, http.HandlerFunc)) {
+func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(string, permission.Permission, http.HandlerFunc)) {
 	a := s.Authorization
 	if a == nil {
 		return
@@ -81,11 +83,11 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 		s.public[pattern] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			settings, err := a.Settings(r.Context())
-			if err != nil || !settings.active() {
+			if err != nil || !settings.Active() {
 				authError(w, http.StatusNotFound)
 				return
 			}
-			if limited && !a.limiter.allow(peerAddress(r)) {
+			if limited && !a.Limiter.Allow(peerAddress(r)) {
 				oauth.WriteJSON(w, http.StatusTooManyRequests, &oauth.Error{Code: "temporarily_unavailable", Description: "too many requests"})
 				return
 			}
@@ -101,15 +103,15 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 		if settings.DynamicRegistration {
 			metadata.RegistrationEndpoint = issuer + oauthRegisterPath
 		}
-		for _, scope := range a.activeScopes(settings) {
+		for _, scope := range a.ActiveScopes(settings) {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, string(scope))
 		}
 		oauth.WriteJSON(w, http.StatusOK, metadata)
 	})
-	for _, resource := range a.resources.All() {
+	for _, resource := range a.Resources().All() {
 		public("GET "+resource.MetadataPath(), false, func(w http.ResponseWriter, r *http.Request) {
 			settings, _ := a.Settings(r.Context())
-			if !settings.resourceEnabled(resource.ID) {
+			if !settings.ResourceEnabled(resource.ID) {
 				authError(w, http.StatusNotFound)
 				return
 			}
@@ -119,15 +121,15 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 	public("GET "+oauthAuthorizePath, true, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		request, err := a.StartAuthorization(r.Context(), r.URL.Query())
-		var redirect *redirectError
+		var redirect *oauthserver.RedirectError
 		switch {
 		case errors.As(err, &redirect):
-			_ = a.audit(withAuditReason(r.Context(), redirect.err.Code), "oauth.authorization.failed", "", r.URL.Query().Get("client_id"), oauthDetails{ClientID: r.URL.Query().Get("client_id")})
-			http.Redirect(w, r, redirect.location(), http.StatusSeeOther)
+			_ = a.Audit(audit.WithReason(r.Context(), redirect.Err.Code), "oauth.authorization.failed", "", r.URL.Query().Get("client_id"), audit.OAuthDetails{ClientID: r.URL.Query().Get("client_id")})
+			http.Redirect(w, r, redirect.Location(), http.StatusSeeOther)
 		case err != nil:
 			writeAuthorizeError(w, err)
 		default:
-			_ = a.audit(r.Context(), "oauth.authorization.started", "", request.Client.ID, oauthDetails{ClientID: request.Client.ID, Resource: request.ResourceURI, Scopes: scopeStrings(request.Scopes)})
+			_ = a.Audit(r.Context(), "oauth.authorization.started", "", request.Client.ID, audit.OAuthDetails{ClientID: request.Client.ID, Resource: request.ResourceURI, Scopes: oauthserver.ScopeStrings(request.Scopes)})
 			http.Redirect(w, r, request.Issuer+oauthConsentRoute+request.ID, http.StatusSeeOther)
 		}
 	})
@@ -157,7 +159,7 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 	})
 	public("POST "+oauthRegisterPath, true, func(w http.ResponseWriter, r *http.Request) {
 		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		var request ClientRegistration
+		var request oauthserver.ClientRegistration
 		r.Body = http.MaxBytesReader(w, r.Body, maxOAuthRegisterBytes)
 		if media != "application/json" || json.UnmarshalRead(r.Body, &request) != nil {
 			oauth.WriteError(w, oauth.InvalidClientMetadata("send client metadata as a JSON object"))
@@ -171,7 +173,7 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 		oauth.WriteJSON(w, http.StatusCreated, response)
 	})
 
-	session := func(handler func(http.ResponseWriter, *http.Request, Principal)) http.HandlerFunc {
+	session := func(handler func(http.ResponseWriter, *http.Request, identity.Principal)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			p, err := sessionPrincipal(r)
 			if err != nil {
@@ -181,45 +183,45 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 			handler(w, r, p)
 		}
 	}
-	register("GET "+oauthServerAPI+"/settings", SecurityRead, session(func(w http.ResponseWriter, r *http.Request, _ Principal) {
-		out, err := a.overview(r.Context())
+	register("GET "+oauthServerAPI+"/settings", permission.SecurityRead, session(func(w http.ResponseWriter, r *http.Request, _ identity.Principal) {
+		out, err := authorizationServerOverview(r.Context(), a)
 		respond(w, out, err)
 	}))
-	register("PUT "+oauthServerAPI+"/settings", SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
-		var request OAuthServerSettings
+	register("PUT "+oauthServerAPI+"/settings", permission.SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
+		var request oauthserver.Settings
 		if !decode(r, w, &request) {
 			return
 		}
 		out, err := a.SaveSettings(r.Context(), p, request)
 		respond(w, out, err)
 	}))
-	register("GET "+oauthServerAPI+"/clients", SecurityRead, session(func(w http.ResponseWriter, r *http.Request, _ Principal) {
+	register("GET "+oauthServerAPI+"/clients", permission.SecurityRead, session(func(w http.ResponseWriter, r *http.Request, _ identity.Principal) {
 		out, err := a.Clients(r.Context())
 		respond(w, out, err)
 	}))
-	register("POST "+oauthServerAPI+"/clients", SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
-		var request OAuthClientRequest
+	register("POST "+oauthServerAPI+"/clients", permission.SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
+		var request oauthserver.ClientRequest
 		if !decode(r, w, &request) {
 			return
 		}
 		out, err := a.CreateClient(r.Context(), p, request)
 		respondOAuth(w, out, err)
 	}))
-	register("PUT "+oauthServerAPI+"/clients/{id}", SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
-		var request OAuthClientRequest
+	register("PUT "+oauthServerAPI+"/clients/{id}", permission.SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
+		var request oauthserver.ClientRequest
 		if !decode(r, w, &request) {
 			return
 		}
 		out, err := a.UpdateClient(r.Context(), p, r.PathValue("id"), request)
 		respondOAuth(w, out, err)
 	}))
-	register("DELETE "+oauthServerAPI+"/clients/{id}", SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
+	register("DELETE "+oauthServerAPI+"/clients/{id}", permission.SecurityWrite, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 		respond(w, struct{}{}, a.DeleteClient(r.Context(), p, r.PathValue("id")))
 	}))
-	register("GET "+oauthServerAPI+"/grants", IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
+	register("GET "+oauthServerAPI+"/grants", permission.IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 		owner := p.UserID
 		if r.URL.Query().Get("scope") == "all" {
-			if !p.Allows(SecurityRead) {
+			if !p.Allows(permission.SecurityRead) {
 				authError(w, http.StatusForbidden)
 				return
 			}
@@ -228,21 +230,21 @@ func (s *Server) registerAuthorizationServer(mux *http.ServeMux, register func(s
 		out, err := a.Grants(r.Context(), owner)
 		respond(w, out, err)
 	}))
-	register("DELETE "+oauthServerAPI+"/grants/{id}", IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
+	register("DELETE "+oauthServerAPI+"/grants/{id}", permission.IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 		respond(w, struct{}{}, a.RevokeGrant(r.Context(), p, r.PathValue("id")))
 	}))
-	register("GET "+oauthServerAPI+"/grants/{id}/tokens", IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
+	register("GET "+oauthServerAPI+"/grants/{id}/tokens", permission.IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 		out, err := a.Tokens(r.Context(), p, r.PathValue("id"))
 		respond(w, out, err)
 	}))
-	register("GET "+oauthServerAPI+"/authorizations/{id}", IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
+	register("GET "+oauthServerAPI+"/authorizations/{id}", permission.IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 		out, err := a.Authorization(r.Context(), p, r.PathValue("id"))
 		respond(w, out, err)
 	}))
-	register("POST "+oauthServerAPI+"/authorizations/{id}", IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p Principal) {
+	register("POST "+oauthServerAPI+"/authorizations/{id}", permission.IdentityRead, session(func(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 		var request struct {
-			Approve bool         `json:"approve"`
-			Scopes  []Permission `json:"scopes"`
+			Approve bool                    `json:"approve"`
+			Scopes  []permission.Permission `json:"scopes"`
 		}
 		if !decode(r, w, &request) {
 			return
@@ -267,28 +269,28 @@ func respondOAuth(w http.ResponseWriter, value any, err error) {
 
 // ResourceOverview describes one protected resource for administrators.
 type ResourceOverview struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name"`
-	URI         string       `json:"uri"`
-	MetadataURL string       `json:"metadataUrl"`
-	Scopes      []Permission `json:"scopes"`
-	Required    Permission   `json:"required,omitempty"`
-	Enabled     bool         `json:"enabled"`
-	Legacy      bool         `json:"legacyCredentials"`
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	URI         string                  `json:"uri"`
+	MetadataURL string                  `json:"metadataUrl"`
+	Scopes      []permission.Permission `json:"scopes"`
+	Required    permission.Permission   `json:"required,omitempty"`
+	Enabled     bool                    `json:"enabled"`
+	Legacy      bool                    `json:"legacyCredentials"`
 }
 
 // OAuthServerOverview is the administrator view of the Authorization Server.
 type OAuthServerOverview struct {
-	Settings              OAuthServerSettings `json:"settings"`
-	MetadataURL           string              `json:"metadataUrl,omitempty"`
-	AuthorizationEndpoint string              `json:"authorizationEndpoint,omitempty"`
-	TokenEndpoint         string              `json:"tokenEndpoint,omitempty"`
-	RevocationEndpoint    string              `json:"revocationEndpoint,omitempty"`
-	RegistrationEndpoint  string              `json:"registrationEndpoint,omitempty"`
-	Resources             []ResourceOverview  `json:"resources"`
+	Settings              oauthserver.Settings `json:"settings"`
+	MetadataURL           string               `json:"metadataUrl,omitempty"`
+	AuthorizationEndpoint string               `json:"authorizationEndpoint,omitempty"`
+	TokenEndpoint         string               `json:"tokenEndpoint,omitempty"`
+	RevocationEndpoint    string               `json:"revocationEndpoint,omitempty"`
+	RegistrationEndpoint  string               `json:"registrationEndpoint,omitempty"`
+	Resources             []ResourceOverview   `json:"resources"`
 }
 
-func (a *AuthorizationServer) overview(ctx context.Context) (OAuthServerOverview, error) {
+func authorizationServerOverview(ctx context.Context, a *oauthserver.Server) (OAuthServerOverview, error) {
 	settings, err := a.Settings(ctx)
 	if err != nil {
 		return OAuthServerOverview{}, err
@@ -301,25 +303,12 @@ func (a *AuthorizationServer) overview(ctx context.Context) (OAuthServerOverview
 			out.RegistrationEndpoint = issuer + oauthRegisterPath
 		}
 	}
-	for _, r := range a.resources.All() {
-		item := ResourceOverview{ID: r.ID, Name: r.Name, Scopes: r.Scopes, Required: r.Required, Enabled: settings.resourceEnabled(r.ID), Legacy: r.LegacyCredentials}
+	for _, r := range a.Resources().All() {
+		item := ResourceOverview{ID: r.ID, Name: r.Name, Scopes: r.Scopes, Required: r.Required, Enabled: settings.ResourceEnabled(r.ID), Legacy: r.LegacyCredentials}
 		if issuer != "" {
 			item.URI, item.MetadataURL = r.URI(issuer), r.MetadataURL(issuer)
 		}
 		out.Resources = append(out.Resources, item)
 	}
 	return out, nil
-}
-
-func (a *AuthorizationServer) activeScopes(settings OAuthServerSettings) []Permission {
-	var out []Permission
-	for _, p := range permission.DelegableValues() {
-		for _, r := range a.resources.All() {
-			if settings.resourceEnabled(r.ID) && slices.Contains(r.Scopes, p) {
-				out = append(out, p)
-				break
-			}
-		}
-	}
-	return out
 }

@@ -2,11 +2,12 @@ package lightweight
 
 import (
 	"encoding/binary"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 )
 
 func TestDeliverySACKCreditedOnce(t *testing.T) {

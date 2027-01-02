@@ -10,33 +10,33 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
-func (c ConfigController) hostEntries() (contractresolver.HostEntries, error) {
-	if c.resolver != nil {
-		if store, ok := c.resolver.config.(contractresolver.HostEntries); ok {
+func (r *ResolverCtr) hostEntries() (contractresolver.HostEntries, error) {
+	if r != nil {
+		if store, ok := r.config.(contractresolver.HostEntries); ok {
 			return store, nil
 		}
 	}
 	return nil, errors.New("host entry store is unavailable")
 }
 
-func (c ConfigController) ListHostEntries(ctx context.Context, page, size int, query string) ([]contractresolver.HostEntry, int, error) {
-	store, err := c.hostEntries()
+func (r *ResolverCtr) ListHostEntries(ctx context.Context, page, size int, query string) ([]contractresolver.HostEntry, int, error) {
+	store, err := r.hostEntries()
 	if err != nil {
 		return nil, 0, err
 	}
 	return store.ListHostEntries(ctx, page, size, query)
 }
 
-func (c ConfigController) HostEntry(ctx context.Context, host string) (contractresolver.HostEntry, error) {
-	store, err := c.hostEntries()
+func (r *ResolverCtr) HostEntry(ctx context.Context, host string) (contractresolver.HostEntry, error) {
+	store, err := r.hostEntries()
 	if err != nil {
 		return contractresolver.HostEntry{}, err
 	}
 	return store.HostEntry(ctx, host)
 }
 
-func (c ConfigController) SaveHostEntry(ctx context.Context, item contractresolver.HostEntry, create bool) (contractresolver.HostEntry, error) {
-	store, err := c.hostEntries()
+func (r *ResolverCtr) SaveHostEntry(ctx context.Context, item contractresolver.HostEntry, create bool) (contractresolver.HostEntry, error) {
+	store, err := r.hostEntries()
 	if err != nil {
 		return item, err
 	}
@@ -48,38 +48,38 @@ func (c ConfigController) SaveHostEntry(ctx context.Context, item contractresolv
 			return item, fmt.Errorf("%w: address %q: %v", contractresolver.ErrInvalidHostEntry, addr, err)
 		}
 	}
-	c.resolver.hostsMu.Lock()
-	defer c.resolver.hostsMu.Unlock()
+	r.hostsMu.Lock()
+	defer r.hostsMu.Unlock()
 	saved, err := store.SaveHostEntry(ctx, item, create)
 	if err != nil {
 		return item, err
 	}
-	return saved, c.reloadHosts(ctx)
+	return saved, r.reloadHosts(ctx)
 }
 
-func (c ConfigController) DeleteHostEntry(ctx context.Context, host string) error {
-	store, err := c.hostEntries()
+func (r *ResolverCtr) DeleteHostEntry(ctx context.Context, host string) error {
+	store, err := r.hostEntries()
 	if err != nil {
 		return err
 	}
-	c.resolver.hostsMu.Lock()
-	defer c.resolver.hostsMu.Unlock()
+	r.hostsMu.Lock()
+	defer r.hostsMu.Unlock()
 	if err := store.DeleteHostEntry(ctx, host); err != nil {
 		return err
 	}
-	return c.reloadHosts(ctx)
+	return r.reloadHosts(ctx)
 }
 
-func (c ConfigController) reloadHosts(ctx context.Context) error {
+func (r *ResolverCtr) reloadHosts(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	// Only activation needs the full runtime index. Directory RPCs never load it.
-	snapshot, err := c.resolver.config.Hosts(ctx)
+	snapshot, err := r.config.Hosts(ctx)
 	if err != nil {
 		return fmt.Errorf("host mapping saved, but runtime reload failed: %w", err)
 	}
-	if c.resolver.hosts != nil {
-		c.resolver.hosts.Apply(snapshot.Hosts)
+	if r.hosts != nil {
+		r.hosts.Apply(snapshot.Hosts)
 	}
 	return nil
 }

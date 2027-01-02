@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 )
 
 func TestStackDiagnosticFollowsControllerAssignment(t *testing.T) {
@@ -14,7 +14,7 @@ func TestStackDiagnosticFollowsControllerAssignment(t *testing.T) {
 	if got := client.StackDiagnostic(32); got.MTU != 0 {
 		t.Fatalf("unassigned network: %+v", got)
 	}
-	network, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}, 1400)
+	network, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}, 1400)
 	if err != nil {
 		t.Fatal(err)
 	}

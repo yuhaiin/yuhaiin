@@ -3,7 +3,6 @@ package ike
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"net"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/payload"
@@ -33,37 +32,6 @@ func findInner(inners []payload.RawPayload, t payload.PayloadType) *payload.RawP
 		}
 	}
 	return nil
-}
-
-func findAllInner(inners []payload.RawPayload, t payload.PayloadType) []payload.RawPayload {
-	var out []payload.RawPayload
-	for i := range inners {
-		if inners[i].Type == t {
-			out = append(out, inners[i])
-		}
-	}
-	return out
-}
-
-func parseCertChain(certs []payload.RawPayload) (leafDER []byte, intermediates [][]byte, err error) {
-	for i, cp := range certs {
-		cert, err := payload.ParseCert(cp.Body)
-		if err != nil {
-			return nil, nil, err
-		}
-		if cert.Encoding != payload.CertX509Signature {
-			return nil, nil, fmt.Errorf("ike: unsupported certificate encoding %d", cert.Encoding)
-		}
-		if i == 0 {
-			leafDER = cert.Data
-		} else {
-			intermediates = append(intermediates, cert.Data)
-		}
-	}
-	if len(leafDER) == 0 {
-		return nil, nil, fmt.Errorf("ike: empty certificate payload")
-	}
-	return leafDER, intermediates, nil
 }
 
 func beU32(b []byte) uint32 {

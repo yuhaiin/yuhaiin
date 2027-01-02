@@ -33,32 +33,33 @@ type PointCleanup struct {
 }
 
 type Backup struct {
-	ID               string    `json:"id"`
-	BackupID         string    `json:"backupId,omitempty"`
-	InstanceID       string    `json:"instanceId,omitempty"`
-	CreatedAt        time.Time `json:"createdAt"`
-	CompletedAt      time.Time `json:"completedAt,omitzero"`
-	Target           string    `json:"target"`
-	State            string    `json:"state"`
-	Size             int64     `json:"size"`
-	SHA256           string    `json:"sha256,omitempty"`
-	ObjectKey        string    `json:"objectKey,omitempty"`
-	Verification     string    `json:"verification,omitempty"`
-	ErrorCode        string    `json:"errorCode,omitempty"`
-	FailureStage     string    `json:"failureStage,omitempty"`
-	FailureCode      string    `json:"failureCode,omitempty"`
-	Warnings         []string  `json:"warnings,omitempty"`
-	RequirementCount int       `json:"requirementCount,omitzero"`
-	IncludesHistory  bool      `json:"includesHistory"`
-	UploadAttempts   int       `json:"uploadAttempts"`
-	ArchiveCheck     string    `json:"archiveCheck,omitempty"`
-	ArchiveCheckedAt time.Time `json:"archiveCheckedAt,omitzero"`
+	ID          string    `json:"id"`
+	BackupID    string    `json:"backupId,omitempty"`
+	InstanceID  string    `json:"instanceId,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	CompletedAt time.Time `json:"completedAt,omitzero"`
+	Target      string    `json:"target"`
+	// State says how far the archive got: "local_ready" has a local checksum,
+	// "verified" was also read back from S3.
+	State string `json:"state"`
+	// ErrorCode is the reason of a failed State. FailureStage and FailureCode
+	// add where and why a capture failed.
+	ErrorCode        string   `json:"errorCode,omitempty"`
+	FailureStage     string   `json:"failureStage,omitempty"`
+	FailureCode      string   `json:"failureCode,omitempty"`
+	Size             int64    `json:"size"`
+	SHA256           string   `json:"sha256,omitempty"`
+	ObjectKey        string   `json:"objectKey,omitempty"`
+	IncludesHistory  bool     `json:"includesHistory"`
+	Warnings         []string `json:"warnings,omitempty"`
+	RequirementCount int      `json:"requirementCount,omitzero"`
+	UpdatePoint      bool     `json:"updatePoint,omitzero"`
+	// ArchiveCheck and Retrieval are the results of the last manual decryption
+	// check and of the last download from S3.
+	ArchiveCheck string `json:"archiveCheck,omitempty"`
+	Retrieval    string `json:"retrieval,omitempty"`
 	// LocalState is observed by the runtime, never trusted as a durable file lease.
-	LocalState         string    `json:"localState,omitempty"`
-	Retrieval          string    `json:"retrieval,omitempty"`
-	RetrievalErrorCode string    `json:"retrievalErrorCode,omitempty"`
-	RetrievedAt        time.Time `json:"retrievedAt,omitzero"`
-	UpdatePoint        bool      `json:"updatePoint,omitzero"`
+	LocalState string `json:"localState,omitempty"`
 }
 
 type RetrieveRequest struct {

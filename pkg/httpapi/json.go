@@ -3,8 +3,9 @@ package httpapi
 import (
 	json "encoding/json/v2"
 	"fmt"
-	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"net/http"
+
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 )
 
 type errorBody struct {
@@ -41,11 +42,4 @@ func writeError(w http.ResponseWriter, status int, code, message string) error {
 			Message: message,
 		},
 	})
-}
-
-func readJSONBody(r *http.Request, v any) error {
-	if err := json.UnmarshalRead(r.Body, v); err != nil {
-		return fmt.Errorf("decode request json failed: %w", err)
-	}
-	return nil
 }

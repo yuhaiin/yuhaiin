@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
-	protectionplatform "github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/platform"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
+	protectionplatform "github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/platform"
 
 	dnswire "codeberg.org/miekg/dns"
 	backupapp "github.com/Asutorufa/yuhaiin/pkg/backup"
@@ -29,56 +30,14 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/response"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/processnet"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/aead"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/amneziawg"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/anyconnect"
+	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/all"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/drop"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/fixed"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/fortinet"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/globalprotect"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/http"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/http2"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/l2tp"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/mixed"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/mock"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/mux"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/nebula"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/proxyproto"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/quic"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/reality"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/reject"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocks"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/shadowsocksr"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/socks4a"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/socks5"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/softether"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/ssh"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tailscale"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/trojan"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vless"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vmess"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/websocket"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/yuubinsya"
-	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/zerotier"
 	"github.com/Asutorufa/yuhaiin/pkg/node"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/route"
 	"github.com/Asutorufa/yuhaiin/pkg/statistics"
-	"github.com/Asutorufa/yuhaiin/pkg/store"
-	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/store/certificates"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -134,16 +93,7 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 
 	AddCloser(closers, "network_monitor", interfaces.StartNetworkMonitor())
 
-	var inboundConfigStore *store.InboundStore
-	var settingsStore *store.SettingsStore
-	var backupStore *backupstore.Store
-	var resolverStore *store.ResolverStore
-	var resolverConfigStore *store.ResolverConfigStore
-	var routeSettingsStore *store.RouteSettingsStore
-	var routeRuleStore *store.RouteRuleStore
-	var routeListStore *store.RouteListStore
-	var gatewayStore *store.GatewayStore
-	var certificateStore *certificates.Store
+	var stores stores
 	if sqlStore := so.StateStore; sqlStore != nil {
 		db, err := sqlStore.SQLDB(ctx)
 		if err != nil {
@@ -153,20 +103,11 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 			}
 			log.Error("open v2 sqlite store failed", "err", err)
 		} else {
-			inboundConfigStore = store.NewInboundStore(db)
-			settingsStore = store.NewSettingsStore(db)
-			backupStore = backupstore.New(db)
-			resolverStore = store.NewResolverStore(db)
-			resolverConfigStore = store.NewResolverConfigStore(db)
-			routeSettingsStore = store.NewRouteSettingsStore(db)
-			routeRuleStore = store.NewRouteRuleStore(db)
-			routeListStore = store.NewRouteListStore(db)
-			gatewayStore = store.NewGatewayStore(db)
-			certificateStore = certificates.New(db)
+			stores = newStores(db)
 		}
 	}
-	settingsController := NewSettingsController(settingsStore, so.ConfigPath, logController)
-	if settingsStore != nil {
+	settingsController := NewSettingsController(stores.settings, so.ConfigPath, logController)
+	if stores.settings != nil {
 		if settings, err := settingsController.Load(ctx); err != nil {
 			if ctx.Err() != nil {
 				_ = closers.Close()
@@ -179,8 +120,8 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 	}
 	// Load FakeDNS settings from the SQLite state store.
 	var initialFakeDNS contractresolver.FakeDNS
-	if resolverConfigStore != nil {
-		if config, err := resolverConfigStore.FakeDNS(ctx); err != nil {
+	if stores.resolverConfig != nil {
+		if config, err := stores.resolverConfig.FakeDNS(ctx); err != nil {
 			if ctx.Err() != nil {
 				_ = closers.Close()
 				return nil, ctx.Err()
@@ -199,11 +140,11 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 	// Proxy and DNS runtime objects are created after SQLite state initialization.
 	nodeRuntime := AddCloser(closers, "node_runtime", node.NewNodeRuntime(paths.PathGenerator.State(so.ConfigPath), node.RequireProbePolicy()))
 	dns := AddCloser(closers, "resolver", resolver.NewResolver(configuration.ProxyChain))
-	list := AddCloser(closers, "lists", route.NewLists(routeListStore, routeSettingsStore, so.ConfigPath))
+	list := AddCloser(closers, "lists", route.NewLists(stores.routeLists, stores.routeSettings, so.ConfigPath))
 	// bypass dialer and dns request
 	router := AddCloser(closers, "router", route.NewRoute(nodeRuntime, dns, list, so.ProcessDumper))
 	router.SetTrafficAccess(so.TrafficAccess)
-	rules := AddCloser(closers, "rules", route.NewRules(routeRuleStore, routeSettingsStore, router))
+	rules := AddCloser(closers, "rules", route.NewRules(stores.routeRules, stores.routeSettings, router))
 	// connections' statistic & flow data
 	stcs := AddCloser(closers, "statistic", statistics.NewSQLiteConnStore(
 		paths.PathGenerator.State(so.ConfigPath),
@@ -252,7 +193,7 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 	responses := response.New(fakedns)
 	dnsServer := AddCloser(closers, "dns server", resolver.NewDNSServer(responses, dnsObservers...))
 	log.Info("init resolver controller")
-	resolverCtr := resolver.NewResolverCtr(resolverStore, resolverConfigStore, hosts, fakedns, dns, responses, dnsServer)
+	resolverCtr := resolver.NewResolverCtr(stores.resolvers, stores.resolverConfig, hosts, fakedns, dns, responses, dnsServer)
 	log.Info("init resolver controller finished")
 
 	// make dns flow across all proxy chain
@@ -268,8 +209,8 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 	var inbounds *inbound.Inbound
 	var certificateService *certificateRuntime
 	var certificateOptions []gateway.Option
-	if certificateStore != nil {
-		certificateService, err = newCertificateRuntime(ctx, certificateStore, func(ctx context.Context) (netapi.Proxy, error) {
+	if stores.certificates != nil {
+		certificateService, err = newCertificateRuntime(ctx, stores.certificates, func(ctx context.Context) (netapi.Proxy, error) {
 			if inbounds == nil || !inbounds.ProbePolicyReady() || !rules.HasActiveSnapshot() {
 				return nil, errors.New("certificate network policy is not ready")
 			}
@@ -307,13 +248,13 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 		AddCloser(closers, "certificates", certificateService)
 		certificateOptions = append(certificateOptions, gateway.WithManagedCertificates(certificateService.TLSConfig), gateway.WithACMEHTTP01(certificateService.Challenges.Serve))
 	}
-	if gatewayStore != nil {
-		authority, err := gateway.NewAuthority(ctx, gatewayStore)
+	if stores.gateway != nil {
+		authority, err := gateway.NewAuthority(ctx, stores.gateway)
 		if err != nil {
 			_ = closers.Close()
 			return nil, err
 		}
-		gatewayManager, err = gateway.NewManager(ctx, gatewayStore, authority, func(ctx context.Context, a netapi.Address, target contractroute.Target) (gateway.Selection, error) {
+		gatewayManager, err = gateway.NewManager(ctx, stores.gateway, authority, func(ctx context.Context, a netapi.Address, target contractroute.Target) (gateway.Selection, error) {
 			a = hosts.RecoverDestination(ctx, fakedns.RecoverDestination(ctx, a))
 			proxy, destination, err := router.ResolveTCP(route.WithoutGateway(ctx), a, target)
 			if err != nil {
@@ -342,8 +283,8 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 	if len(dnsObservers) > 0 {
 		interceptionOptions = append(interceptionOptions, inbound.WithDNSObserver(dnsObservers[0]))
 	}
-	if inboundConfigStore != nil {
-		interceptionOptions = append(interceptionOptions, inbound.WithIngressStatisticsStore(inboundConfigStore))
+	if stores.inbounds != nil {
+		interceptionOptions = append(interceptionOptions, inbound.WithIngressStatisticsStore(stores.inbounds))
 	}
 	if nodeRuntime != nil {
 		nodeRuntime.SetCredentialResolver(so.UpstreamCredentials)
@@ -395,26 +336,27 @@ func Start(so *StartOptions) (_ *AppInstance, err error) {
 		StartOptions:      so,
 		Mux:               mux,
 		Tools:             tools,
-		Diagnostics:       newDiagnostics(inboundConfigStore, inbounds, nodeRuntime, hosts, rules),
+		Diagnostics:       newDiagnostics(stores.inbounds, inbounds, nodeRuntime, hosts, rules),
 		Node:              nodeRuntime,
 		NodeRuntime:       nodeRuntime,
 		Connections:       statistics.NewConnectionMonitor(stcs),
 		UserUsage:         userUsage,
-		Lists:             route.NewListController(list),
-		Rules:             route.NewRuleController(rules),
-		Resolver:          resolver.NewController(resolverCtr),
+		Lists:             list,
+		Rules:             rules,
+		Resolver:          resolverCtr,
 		FakeIP:            fakedns,
 		DNSHistory:        dnsHistoryController,
-		ResolverCache:     resolver.NewController(resolverCtr),
-		ResolverCfg:       resolver.NewConfigController(resolverCtr),
+		ResolverCache:     resolverCtr,
+		ResolverCfg:       resolverCtr,
 		Setting:           settingsController,
 		Inbound:           inbounds,
 		SystemNetwork:     systemNetwork,
 		NetworkProtection: networkProtection,
 		closers:           closers,
+		stores:            stores,
 	}
 
-	backup := backupapp.New(backupStore, so.ConfigPath, so.RecoveryMaintenance, fakedns)
+	backup := backupapp.New(stores.backup, so.ConfigPath, so.RecoveryMaintenance, fakedns)
 	if certificateService != nil {
 		app.Certificates = certificateService.Manager
 	}

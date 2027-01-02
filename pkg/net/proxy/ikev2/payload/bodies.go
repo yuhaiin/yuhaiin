@@ -2,7 +2,6 @@ package payload
 
 import (
 	"encoding/binary"
-	"fmt"
 	"net"
 )
 
@@ -121,25 +120,6 @@ type CertPayload struct {
 	Data     []byte
 }
 
-// MarshalCert encodes a CERT payload body.
-func MarshalCert(c CertPayload) []byte {
-	out := make([]byte, 1+len(c.Data))
-	out[0] = byte(c.Encoding)
-	copy(out[1:], c.Data)
-	return out
-}
-
-// ParseCert decodes a CERT payload body.
-func ParseCert(buf []byte) (CertPayload, error) {
-	if len(buf) < 1 {
-		return CertPayload{}, ErrTruncated
-	}
-	return CertPayload{
-		Encoding: CertEncoding(buf[0]),
-		Data:     append([]byte(nil), buf[1:]...),
-	}, nil
-}
-
 // --- Certificate Request (RFC 7296 3.7) ---
 
 // CertReqPayload is a decoded CERTREQ payload: an encoding byte plus the
@@ -149,25 +129,6 @@ func ParseCert(buf []byte) (CertPayload, error) {
 type CertReqPayload struct {
 	Encoding CertEncoding
 	CAs      []byte
-}
-
-// MarshalCertReq encodes a CERTREQ payload body.
-func MarshalCertReq(c CertReqPayload) []byte {
-	out := make([]byte, 1+len(c.CAs))
-	out[0] = byte(c.Encoding)
-	copy(out[1:], c.CAs)
-	return out
-}
-
-// ParseCertReq decodes a CERTREQ payload body.
-func ParseCertReq(buf []byte) (CertReqPayload, error) {
-	if len(buf) < 1 {
-		return CertReqPayload{}, ErrTruncated
-	}
-	return CertReqPayload{
-		Encoding: CertEncoding(buf[0]),
-		CAs:      append([]byte(nil), buf[1:]...),
-	}, nil
 }
 
 // --- Authentication (RFC 7296 3.8) ---
@@ -255,42 +216,6 @@ func marshalSelector(s TrafficSelector) []byte {
 	return out
 }
 
-// ParseTS decodes a TS payload body.
-func ParseTS(buf []byte) (TSPayload, error) {
-	if len(buf) < 4 {
-		return TSPayload{}, ErrTruncated
-	}
-	count := int(buf[0])
-	off := 4
-	var ts TSPayload
-	for range count {
-		if off+8 > len(buf) {
-			return ts, ErrTruncated
-		}
-		selType := TSType(buf[off])
-		proto := buf[off+1]
-		slen := int(binary.BigEndian.Uint16(buf[off+2 : off+4]))
-		if slen < 8 || off+slen > len(buf) {
-			return ts, fmt.Errorf("payload: bad selector length %d", slen)
-		}
-		startPort := binary.BigEndian.Uint16(buf[off+4 : off+6])
-		endPort := binary.BigEndian.Uint16(buf[off+6 : off+8])
-		addrLen := (slen - 8) / 2
-		startAddr := append(net.IP(nil), buf[off+8:off+8+addrLen]...)
-		endAddr := append(net.IP(nil), buf[off+8+addrLen:off+8+2*addrLen]...)
-		ts.Selectors = append(ts.Selectors, TrafficSelector{
-			Type:       selType,
-			IPProtocol: proto,
-			StartPort:  startPort,
-			EndPort:    endPort,
-			StartAddr:  startAddr,
-			EndAddr:    endAddr,
-		})
-		off += slen
-	}
-	return ts, nil
-}
-
 // --- Delete (RFC 7296 3.11) ---
 
 // DeletePayload is a decoded Delete payload.
@@ -310,28 +235,6 @@ func MarshalDelete(d DeletePayload) []byte {
 		out = append(out, spi...)
 	}
 	return out
-}
-
-// ParseDelete decodes a Delete payload body.
-func ParseDelete(buf []byte) (DeletePayload, error) {
-	if len(buf) < 4 {
-		return DeletePayload{}, ErrTruncated
-	}
-	d := DeletePayload{
-		Protocol: ProtocolID(buf[0]),
-		SPISize:  buf[1],
-	}
-	n := int(binary.BigEndian.Uint16(buf[2:4]))
-	off := 4
-	sz := int(d.SPISize)
-	for range n {
-		if off+sz > len(buf) {
-			return d, ErrTruncated
-		}
-		d.SPIs = append(d.SPIs, append([]byte(nil), buf[off:off+sz]...))
-		off += sz
-	}
-	return d, nil
 }
 
 // --- Configuration Payload (RFC 7296 3.15) ---

@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"math/big"
 	"net"
 	"net/netip"
@@ -17,7 +16,7 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/apernet/quic-go/http3"
 )
@@ -104,31 +103,13 @@ func GenerateCert(privKey *ecdsa.PrivateKey, pubKey *ecdsa.PublicKey) ([][]byte,
 }
 
 func init() {
-	register.RegisterProtocol("cloudflare_warp_masque", func(config contractnode.CloudflareWarpMasque, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewCloudflareWarpMasque(Config{
-			TCPSettings:       config.TCPSettings,
-			PrivateKey:        config.PrivateKey,
-			Endpoint:          config.Endpoint,
-			EndpointPublicKey: config.EndpointPublicKey,
-			LocalAddresses:    config.LocalAddresses,
-			MTU:               config.MTU,
-			Transport:         config.Transport,
-		}, p)
-	})
+	register.RegisterProtocol("cloudflare_warp_masque", NewCloudflareWarpMasque)
 }
 
-type Config struct {
-	TCPSettings       *transport.TCPSettings `json:"tcpSettings,omitzero"`
-	PrivateKey        string                 `json:"private_key"`
-	Endpoint          string                 `json:"endpoint"`
-	EndpointPublicKey string                 `json:"endpoint_public_key"`
-	LocalAddresses    []string               `json:"local_addresses,omitzero"`
-	MTU               int32                  `json:"mtu,omitzero"`
-	Transport         string                 `json:"transport,omitzero"`
-}
+type Config = contractnode.CloudflareWarpMasque
 
 func NewCloudflareWarpMasque(o Config, p netapi.Proxy) (netapi.Proxy, error) {
-	localAddresses, err := wireguard.ParseEndpoints(o.LocalAddresses)
+	localAddresses, err := lightweight.ParseLocalAddresses(o.LocalAddresses)
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,7 @@ import (
 // Login shells are not included in os/user.User. Consult the local account
 // database for this optional default, while retaining /bin/sh for service
 // accounts and numeric UIDs without a usable interactive shell.
-func loginShell(uid uint32) string {
+func LoginShell(uid uint32) string {
 	data, err := os.ReadFile("/etc/passwd")
 	if err != nil {
 		return "/bin/sh"

@@ -10,12 +10,7 @@ import (
 )
 
 func init() {
-	register.RegisterProtocol("aead", func(config contractnode.AEAD, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{
-			Password:     config.Password,
-			CryptoMethod: contractCryptoMethod(config.CryptoMethod),
-		}, p)
-	})
+	register.RegisterProtocol("aead", NewClient)
 }
 
 type Client struct {
@@ -23,13 +18,10 @@ type Client struct {
 	e *encryptedHandshaker
 }
 
-type Config struct {
-	Password     string       `json:"password"`
-	CryptoMethod CryptoMethod `json:"crypto_method"`
-}
+type Config = contractnode.AEAD
 
 func NewClient(cfg Config, p netapi.Proxy) (netapi.Proxy, error) {
-	crypto := NewHandshaker(false, []byte(cfg.Password), cfg.CryptoMethod)
+	crypto := NewHandshaker(false, []byte(cfg.Password), cryptoMethod(cfg.CryptoMethod))
 	return &Client{Proxy: p, e: crypto}, nil
 }
 
@@ -56,7 +48,8 @@ func (c *Client) PacketConn(ctx context.Context, addr netapi.Address) (net.Packe
 	return NewAuthPacketConn(pc, aead), nil
 }
 
-func contractCryptoMethod(value string) CryptoMethod {
+// cryptoMethod also accepts the enum names that older versions stored.
+func cryptoMethod(value string) CryptoMethod {
 	switch value {
 	case "AeadCryptoMethod_XChacha20Poly1305", string(CryptoMethodXChacha20Poly1305):
 		return CryptoMethodXChacha20Poly1305

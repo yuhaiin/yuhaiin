@@ -5,14 +5,15 @@ package vpnkit
 import (
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"io"
 	"net"
 	"net/netip"
 	"sync"
 
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	vpnclient "github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/session"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 )
 
 // packetBridge is a one-shot, packet-oriented TUN used by the vendored
@@ -23,17 +24,14 @@ type packetBridge struct {
 	mu      sync.Mutex
 	ready   chan struct{}
 	once    sync.Once
-	network *wireguard.LightweightNetTun
+	network *lightweight.NetTun
 	closed  bool
 }
 
 func newPacketBridge() *packetBridge {
 	return &packetBridge{ready: make(chan struct{})}
 }
-func (b *packetBridge) Attach(cfg vpnclient.Result) (*wireguard.LightweightNetTun, error) {
-	if cfg.Layer2 {
-		return nil, errors.New("vpnkit: layer 2 tunnels are unsupported")
-	}
+func (b *packetBridge) Attach(cfg vpnclient.Result) (*lightweight.NetTun, error) {
 	var prefixes []netip.Prefix
 	for _, addr := range []struct {
 		ip   net.IP
@@ -69,7 +67,7 @@ func (b *packetBridge) Attach(cfg vpnclient.Result) (*wireguard.LightweightNetTu
 	if mtu < 576 || mtu > 9000 {
 		return nil, fmt.Errorf("vpnkit: unsafe MTU %d", mtu)
 	}
-	network, err := wireguard.CreateLightweightNetTUNWithOptions(prefixes, mtu, b.tcp)
+	network, err := lightweight.NewNetTunWithTCP(prefixes, mtu, b.tcp)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +91,7 @@ func ipv4Bits(mask net.IPMask) int {
 	}
 	return ones
 }
-func (b *packetBridge) await() (*wireguard.LightweightNetTun, error) {
+func (b *packetBridge) await() (*lightweight.NetTun, error) {
 	<-b.ready
 	b.mu.Lock()
 	defer b.mu.Unlock()

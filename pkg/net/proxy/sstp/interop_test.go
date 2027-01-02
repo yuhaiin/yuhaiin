@@ -40,11 +40,11 @@ func TestSoftEtherSSTPRejectsBadPassword(t *testing.T) {
 		t.Skip("set SSTP_TEST_GATEWAY to run the SoftEther integration test")
 	}
 	leaktest.VerifyNoGoroutineLeaks(t)
-	dev, unregister := newSSTPTestTUN(t)
-	defer unregister()
+	dev := testutil.NewVirtualTUN()
+	defer dev.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	_, _, err := Dial(ctx, softEtherConfig("wrong-password", dev.Name()))
+	_, _, err := Dial(ctx, softEtherConfig("wrong-password", dev))
 	if !errors.Is(err, client.ErrAuth) {
 		t.Fatalf("Dial() error = %v, want client.ErrAuth", err)
 	}
@@ -153,17 +153,14 @@ func BenchmarkSoftEtherSSTPConnect(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		dev, unregister := newSSTPTestTUN(b)
-		sess, _, err := Dial(b.Context(), softEtherConfig("test-password", dev.Name()))
+		dev := testutil.NewVirtualTUN()
+		sess, _, err := Dial(b.Context(), softEtherConfig("test-password", dev))
 		if err != nil {
-			unregister()
 			b.Fatal(err)
 		}
 		if err := sess.Close(); err != nil {
-			unregister()
 			b.Fatal(err)
 		}
-		unregister()
 	}
 }
 
@@ -288,33 +285,22 @@ func sstpUDPEcho(conn net.PacketConn, addr net.Addr, payload, received []byte) e
 	return nil
 }
 
-func newSSTPTestTUN(tb testing.TB) (*testutil.VirtualTUN, func()) {
-	tb.Helper()
-	dev, unregister, err := testutil.NewVirtualTUN(fmt.Sprintf("sstp-%d", time.Now().UnixNano()))
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return dev, unregister
-}
-
 func dialSoftEther(tb testing.TB, password string) (*testutil.VirtualTUN, client.Session, client.Result) {
 	tb.Helper()
-	dev, unregister := newSSTPTestTUN(tb)
+	dev := testutil.NewVirtualTUN()
 	ctx, cancel := context.WithTimeout(tb.Context(), 30*time.Second)
 	defer cancel()
-	sess, result, err := Dial(ctx, softEtherConfig(password, dev.Name()))
+	sess, result, err := Dial(ctx, softEtherConfig(password, dev))
 	if err != nil {
-		unregister()
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
 		_ = sess.Close()
-		unregister()
 	})
 	return dev, sess, result
 }
 
-func softEtherConfig(password, tunName string) Config {
+func softEtherConfig(password string, device io.ReadWriteCloser) Config {
 	port := 443
 	if value := os.Getenv("SSTP_TEST_PORT"); value != "" {
 		parsed, err := strconv.Atoi(value)
@@ -328,7 +314,7 @@ func softEtherConfig(password, tunName string) Config {
 		Port:       port,
 		Username:   "alice",
 		Password:   password,
-		TUNName:    tunName,
+		Device:     device,
 		SkipVerify: true,
 	}
 }

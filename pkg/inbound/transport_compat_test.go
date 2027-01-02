@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/netip"
 	"testing"
 	"time"
 
@@ -78,22 +77,22 @@ func TestTLSProtocolCompatibility(t *testing.T) {
 				{name: "custom", protos: []string{"yuhaiin"}},
 			} {
 				t.Run(alpn.name, func(t *testing.T) {
-					base, err := contractNetwork(contract.Inbound{Network: contract.NewTypedNetwork(contract.TCPUDPNetwork{
+					base, err := register.Listen(contract.Inbound{Network: contract.NewTypedNetwork(contract.TCPUDPNetwork{
 						Host: "127.0.0.1:0", UDP: contract.UDPEnabled,
 					})})
 					assert.NoError(t, err)
 					t.Cleanup(func() { base.Close() })
-					lis, err := contractTransport(contract.NewTypedTransport(contract.TLSAutoTransport{
+					lis, err := register.WrapListener(contract.NewTypedTransport(contract.TLSAutoTransport{
 						CACertBase64: caCert, CAKeyBase64: caKey,
 						ServerNames: []string{"*.example.com"}, NextProtos: alpn.protos,
 					}), base)
 					assert.NoError(t, err)
 					for _, transport := range tc.transports {
-						lis, err = contractTransport(transport, lis)
+						lis, err = register.WrapListener(transport, lis)
 						assert.NoError(t, err)
 					}
 					handler := &tlsCompatHandler{destination: make(chan string, 1)}
-					srv, err := contractProtocol(tc.protocol, lis, handler, [2]netip.Prefix{}, nil, nil)
+					srv, err := register.Serve(lis, register.Server{Inbound: contract.Inbound{Protocol: tc.protocol}, Handler: handler})
 					assert.NoError(t, err)
 					t.Cleanup(func() { srv.Close() })
 

@@ -28,7 +28,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/policy"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
 	"golang.org/x/sys/unix"
 )
 
@@ -326,7 +325,7 @@ func TestKernelBackendAndRecovery(t *testing.T) {
 	if !report.Success || Inspect().Exists {
 		t.Fatal("recovery failed")
 	}
-	if s, _, _ := helper.LoadState(StateFile); s.Enabled {
+	if s, _, _ := store.Load(); s.Enabled {
 		t.Fatal("state still enabled")
 	}
 	if err := RestoreAtBoot(); err != nil || Inspect().Exists {

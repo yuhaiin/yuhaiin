@@ -8,6 +8,9 @@ import (
 	"net"
 	"unsafe"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
@@ -26,8 +29,12 @@ type Server struct {
 	usernameID string
 }
 
-type ServerConfig struct {
-	Username string `json:"username,omitzero"`
+type ServerConfig = contractinbound.Socks4AProtocol
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolSocks4A, func(c contractinbound.Socks4AProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		return NewServer(c, lis, s.Handler)
+	})
 }
 
 func (s *Server) Handle(conn net.Conn) error {

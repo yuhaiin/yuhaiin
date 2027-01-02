@@ -3,11 +3,7 @@
 // import the SQLite driver, migrations or backup machinery.
 package sqldb
 
-import (
-	"context"
-	"database/sql"
-	"sync/atomic"
-)
+import "database/sql"
 
 // DB pairs a serialized write pool with an optional concurrent read pool. In
 // single-connection modes (NFS/DELETE journals, in-memory tests) both are the
@@ -27,8 +23,6 @@ import (
 type DB struct {
 	write *sql.DB
 	read  *sql.DB
-
-	fullSync atomic.Bool
 }
 
 // New returns a handle over the given pools. A nil read pool falls back to
@@ -63,15 +57,3 @@ func (d *DB) Read() *sql.DB {
 	}
 	return d.read
 }
-
-// RequireFullSync makes every later commit durable before it returns. The
-// setting is connection-local in SQLite, so it is also remembered for the
-// storage layer to reapply when database/sql replaces the write connection.
-func (d *DB) RequireFullSync(ctx context.Context) error {
-	d.fullSync.Store(true)
-	_, err := d.write.ExecContext(ctx, "PRAGMA synchronous=FULL")
-	return err
-}
-
-// FullSync reports whether RequireFullSync has been called.
-func (d *DB) FullSync() bool { return d != nil && d.fullSync.Load() }

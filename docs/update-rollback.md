@@ -20,7 +20,7 @@ Each successful binary replacement archives the outgoing executable, removes the
 
 ## Web UI
 
-Open **About → Software Update → Previous versions**. Select **Restore** for a history entry and confirm. The page requires maintenance/manual-recovery acknowledgement and follows the same compatibility and recovery protection as an ordinary update.
+Open **About → Software Update → Previous versions**. Select **Restore** for a history entry and confirm. It follows the same compatibility and recovery protection as an ordinary update.
 
 Only the **executable** is restored. Existing configuration, SQLite databases, and any migrations are not reverted. A binary downgrade may not be compatible with newer data.
 
@@ -52,8 +52,8 @@ actual restored service passes its startup checks.
    when absent from existing settings. The periodic-backup toggle is independent.
 2. On **About → Software Update**, review schema versions and recovery readiness.
    A supported, configured service may install a `migration_required` target.
-   Explicitly accept connection interruption and confirm possession of the external
-   key/offline access. Binary-only downgrade still requires compatible catalogs.
+   Keep the external key at hand: you need it if the target fails after it
+   started. Binary-only downgrade still requires compatible catalogs.
 3. The shared maintenance lease excludes competing capture, Web restore, offline
    mutation and updates. A versioned private `.update-operation.json` persists the
    source/target manifests, executable paths, operation UUID and backup identities.
@@ -65,8 +65,7 @@ actual restored service passes its startup checks.
    and the pinned local management listener must pass before it writes a receipt.
    The independent helper verifies that receipt's PID is the installed service's
    MainPID and independently probes the exact local listener twice, pinning its
-   public TLS leaf with a short quiet period before committing. Existing connections are interrupted by this explicitly
-   confirmed service restart; helper launch is never reported as success.
+   public TLS leaf with a short quiet period before committing. The restart interrupts existing connections; helper launch is never reported as success.
 
 The required point is local encrypted storage. A configured S3 upload resumes
 through the ordinary governed proxy after service recovery; remote durability is
@@ -108,42 +107,17 @@ installed path with executable permissions, then start the service. Startup must
 bind the restored transaction's backup and original-instance IDs to the update journal and pass actual
 health checks before the result becomes `recovered`.
 
-### Manual executable replacement after a failed preparation
+### Startup after an unsuccessful update
 
-`failed` with `preparation_failed_source_preserved` or
-`cancelled_before_maintenance` means the target never replaced the source and
-never opened the databases. Startup still verifies the recorded source. Any
-other installed executable is refused **before** stores open; the process then
-logs the operation, its executable classification (`recorded_source`,
-`recorded_target`, `adopted`, `unrecorded`) and concrete next steps once and,
-when started by launchd or systemd, waits instead of exiting (a direct
-invocation still exits nonzero with the same message). That ends the launchd `KeepAlive` / systemd
-`Restart=on-failure` loop that repeated the same error every ~10 seconds. The
-wait holds no database, listener or lifecycle lock, and exits only when the
-journal, `.update-adoption.json` or the executable changes (the service manager
-then re-evaluates a fresh process) or on a termination signal.
+`failed` means that the target never started, so the databases are unchanged. The
+service starts normally, with the previous executable or with one that you
+installed by hand; the usual startup checks refuse an executable that is too old
+for the databases.
 
-To keep the manually installed binary, run it as the installed path:
-
-```sh
-sudo /usr/local/bin/yuhaiin update-status -path "/Library/Application Support/yuhaiin"
-sudo /usr/local/bin/yuhaiin update-adopt -path "/Library/Application Support/yuhaiin" -dry-run
-sudo /usr/local/bin/yuhaiin update-adopt -path "/Library/Application Support/yuhaiin"
-```
-
-`update-adopt` takes the shared maintenance lease and the lifecycle lock,
-refuses a pending database recovery or a leftover `.update-backup`, requires the
-installed regular file to be the running image, verifies platform/libc, and
-reads both schema catalogs read-only. Only `compatible` (no migration) is
-accepted; `migration_required`, `incompatible` or `unknown` is refused, with the
-instruction to reinstall the recorded source and repeat a protected update. The
-journal is not rewritten or deleted: the adoption is a separate 0600 record
-bound to the operation ID, failure code and exact executable digest, and startup
-rechecks the digest and schemas each time. A later replacement needs a new
-adoption; the recorded source is always accepted without one. `starting`,
-`healthy`, `manual_recovery` and other failure codes cannot be adopted.
-`manual_recovery` waits the same way, but its only exit remains the paired
-archive/source restoration below.
+`manual_recovery` means that the target did start. The service then refuses every
+start until the matching recovery point is restored, and logs the steps that
+`update-status` also lists. Stop the service while you recover, because launchd
+and systemd keep trying to start it.
 
 A lost launch acknowledgement preserves the admitted operation, staging and point.
 Observe status rather than repeating the update POST. Only a still-`prepared`
@@ -154,11 +128,9 @@ success to the client-generated operation UUID and reviewed SHA-256, not merely 
 changed version string. An outage after five minutes shows offline inspection
 instructions; it does not prove helper failure or stop a larger bounded snapshot.
 
-Disabling `protectUpdates` requires a separate explicit no-point acknowledgement
-for each install. It never permits a database-migrating target. Linux still uses
-startup supervision when protection is disabled. macOS/Windows currently retain
-their existing same-schema installed helpers under that opt-out; automatic
-cross-database capture/supervision on those hosts is still pending. Management
+Without `protectUpdates`, an update makes no recovery point and can only install a
+target that needs no database migration. Linux and macOS supervise the startup
+either way. Windows replaces the executable without supervision. Management
 TLS defaults and the full-backup archive format are unchanged.
 
 ## Verified target-schema preflight

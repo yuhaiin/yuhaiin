@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/payload"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/transform"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 // testResponder is a minimal PSK responder. It covers only what an initiator
@@ -212,11 +212,13 @@ func connectTestResponder(t *testing.T, r *testResponder, configure func(*Client
 		}
 	}()
 	var logs strings.Builder
+	previous := log.Default()
+	log.SetDefault(slog.NewTextHandler(&logs, nil))
+	defer log.SetDefault(previous)
 	cfg := ClientConfig{
 		ServerHost: "127.0.0.1", ServerPort: initConn.LocalAddr().(*net.UDPAddr).Port,
 		NATTPort: nattConn.LocalAddr().(*net.UDPAddr).Port,
 		PSK:      testPSK, LocalID: FQDNIdentity("client.example"),
-		Logger: vlog.From(slog.New(slog.NewTextHandler(&logs, nil))),
 	}
 	configure(&cfg)
 	client := NewClient(cfg)

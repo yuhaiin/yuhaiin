@@ -34,7 +34,7 @@ func testEngine(t testing.TB, rules []contract.Rule, handler http.Handler) (*Eng
 	up := httptest.NewServer(handler)
 	t.Cleanup(up.Close)
 	p := &mockOutbound{destination: strings.TrimPrefix(up.URL, "http://")}
-	e, err := NewEngine(contract.Gateway{ID: "g", Name: "gateway", Enabled: true, Default: contract.Action{Type: "reverse_proxy", Upstream: "u"}}, rules, []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: "http://upstream.invalid"}}}}, func(_ context.Context, a netapi.Address, _ route.Target) (Selection, error) {
+	e, err := NewEngine(contract.Gateway{ID: "g", Name: "gateway", Enabled: true, Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u"}, Policies: rules, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: "http://upstream.invalid"}}}}}, func(_ context.Context, a netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "mock", Proxy: p, Destination: a}, nil
 	})
 	if err != nil {
@@ -103,7 +103,7 @@ func TestHTTP2RequestOutboundIsolationAndSelectorChange(t *testing.T) {
 	var selected atomic.Pointer[mockOutbound]
 	selected.Store(a)
 	rules := []contract.Rule{{ID: "download", Enabled: true, Match: contract.Condition{Field: "path", Operator: "prefix", Value: "/download/"}, Action: contract.Action{Type: "reverse_proxy", Upstream: "u", Outbound: route.Target{Type: "node", ID: "b"}}}}
-	e, err := NewEngine(contract.Gateway{ID: "g", Default: contract.Action{Type: "reverse_proxy", Upstream: "u", Outbound: route.Target{Type: "selector", ID: "s"}}}, rules, []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: "http://same-origin.invalid"}}}}, func(_ context.Context, dst netapi.Address, target route.Target) (Selection, error) {
+	e, err := NewEngine(contract.Gateway{ID: "g", Fallback: contract.Action{Type: "reverse_proxy", Upstream: "u", Outbound: route.Target{Type: "selector", ID: "s"}}, Policies: rules, BackendPools: []contract.Upstream{{ID: "u", Backends: []contract.Backend{{URL: "http://same-origin.invalid"}}}}}, func(_ context.Context, dst netapi.Address, target route.Target) (Selection, error) {
 		p := selected.Load()
 		if target.ID == "b" {
 			p = b
@@ -178,7 +178,7 @@ func TestRewriteHostForwardingAndTLSVerification(t *testing.T) {
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }))
 	defer up.Close()
 	p := &mockOutbound{destination: strings.TrimPrefix(up.URL, "https://")}
-	secure, err := NewEngine(contract.Gateway{Default: contract.Action{Type: "reverse_proxy", Upstream: "tls"}}, nil, []contract.Upstream{{ID: "tls", Backends: []contract.Backend{{URL: up.URL}}}}, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
+	secure, err := NewEngine(contract.Gateway{Fallback: contract.Action{Type: "reverse_proxy", Upstream: "tls"}, BackendPools: []contract.Upstream{{ID: "tls", Backends: []contract.Backend{{URL: up.URL}}}}}, func(_ context.Context, dst netapi.Address, _ route.Target) (Selection, error) {
 		return Selection{Identity: "tls", Proxy: p, Destination: dst}, nil
 	})
 	if err != nil {
@@ -224,7 +224,7 @@ func TestStreamingAndCancellation(t *testing.T) {
 }
 
 func TestForwardRequiresOriginalDestination(t *testing.T) {
-	e, err := NewEngine(contract.Gateway{Default: contract.Action{Type: "forward"}}, nil, nil, nil)
+	e, err := NewEngine(contract.Gateway{Fallback: contract.Action{Type: "forward"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

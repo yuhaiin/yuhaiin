@@ -20,7 +20,7 @@ import (
 	recovery "github.com/Asutorufa/yuhaiin/pkg/backup/recovery"
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
-	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/s3"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
@@ -50,7 +50,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 	for _, mode := range []string{"original", "clone"} {
 		t.Run(mode, func(t *testing.T) {
 			b, data, key, db := recoveryImportFixture(t)
-			ctx := managementauth.WithPrincipal(t.Context(), managementauth.Principal{UserID: "owner"})
+			ctx := identity.WithPrincipal(t.Context(), identity.Principal{UserID: "owner"})
 			before, err := sqlite.RecoveryInstanceID(ctx, filepath.Join(b.dir, "state.db"), false)
 			if err != nil {
 				t.Fatal(err)
@@ -122,7 +122,7 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 			if err != nil || strings.Contains(metadata, key.String()) || strings.Contains(metadata, wrong.String()) {
 				t.Fatal("private preview input reached persistent metadata", err)
 			}
-			foreign := managementauth.WithPrincipal(t.Context(), managementauth.Principal{UserID: "another-manager"})
+			foreign := identity.WithPrincipal(t.Context(), identity.Principal{UserID: "another-manager"})
 			if list, err := b.RecoveryImports(foreign); err != nil || len(list) != 0 {
 				t.Fatal("another principal saw the staged identity inventory", err)
 			}
@@ -139,6 +139,58 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 				t.Fatal("discard retained ciphertext or plaintext staging", err)
 			}
 		})
+	}
+}
+
+func TestRecoveryImportFailedPreviewKeepsThePreviousOne(t *testing.T) {
+	b, data, key, db := recoveryImportFixture(t)
+	ctx := identity.WithPrincipal(t.Context(), identity.Principal{UserID: "owner"})
+	item, err := b.UploadRecoveryImport(ctx, io.NopCloser(bytes.NewReader(data)), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := func() error {
+		_, err := b.PreviewRecoveryImport(ctx, contractrecovery.ImportPreviewRequest{ID: item.ID, Mode: "clone", Identity: key.String()})
+		return err
+	}
+	usable := func() string {
+		t.Helper()
+		row, err := b.store.RecoveryImport(ctx, item.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Preview.Runtime.ManagementAuth = true
+		if err := recovery.ValidateImportActivation(ctx, b.dir, row, contractrecovery.ImportActivateRequest{ID: row.ID, PreviewID: row.PreviewID, Confirmed: true}); err != nil {
+			t.Fatal("the recorded preview cannot be restored", err)
+		}
+		stages, err := filepath.Glob(filepath.Join(b.dir, ".recovery-imports", item.ID, ".recovery-stage-*"))
+		if err != nil || len(stages) != 1 || stages[0] != filepath.Join(b.dir, row.Stage) {
+			t.Fatal("other staged files remain", stages, err)
+		}
+		return row.PreviewID
+	}
+	if err := preview(); err != nil {
+		t.Fatal(err)
+	}
+	first := usable()
+	// The second preview fails after it prepared and sealed its files.
+	if _, err := db.DB().Write().ExecContext(ctx, `CREATE TRIGGER refuse BEFORE UPDATE ON backup_recovery_imports BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := preview(); err == nil {
+		t.Fatal("the preview was recorded")
+	}
+	if usable() != first {
+		t.Fatal("a failed preview replaced the previous one")
+	}
+	if _, err := db.DB().Write().ExecContext(ctx, `DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
+	}
+	if err := preview(); err != nil {
+		t.Fatal(err)
+	}
+	if usable() == first {
+		t.Fatal("the new preview was not recorded")
 	}
 }
 

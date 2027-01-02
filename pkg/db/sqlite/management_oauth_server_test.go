@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -13,10 +14,7 @@ func TestManagementOAuthServerMigrationKeepsCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if prior[len(prior)-1].Name != managementOAuthServerMigration.Name {
-		t.Fatal("the OAuth migration must be the newest management migration for this test")
-	}
-	prior = prior[:len(prior)-1]
+	prior = prior[:slices.IndexFunc(prior, func(m Migration) bool { return m.Name == managementOAuthServerMigration.Name })]
 	old, err := open(t.Context(), path, "management", func(ctx context.Context, db *sql.DB) error {
 		if err := bootstrapBase(ctx, db); err != nil {
 			return err

@@ -2,6 +2,7 @@ package resolver
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -107,4 +108,30 @@ func validateDNSCacheDomain(domain string) error {
 		return fmt.Errorf("invalid domain: %q", domain)
 	}
 	return nil
+}
+
+// Cache lists the cached records of every active resolver.
+func (r *ResolverCtr) Cache(context.Context) (contractresolver.DNSCacheList, error) {
+	if r == nil || r.r == nil {
+		return contractresolver.DNSCacheList{}, errors.New("resolver cache controller is unavailable")
+	}
+	return r.r.DNSCache(), nil
+}
+
+// ClearCache removes one domain from one resolver's cache.
+func (r *ResolverCtr) ClearCache(_ context.Context, resolverID, domain string) (contractresolver.DNSCacheClearResponse, error) {
+	if r == nil || r.r == nil {
+		return contractresolver.DNSCacheClearResponse{}, errors.New("resolver cache controller is unavailable")
+	}
+	if strings.TrimSpace(resolverID) == "" {
+		return contractresolver.DNSCacheClearResponse{}, errors.New("resolver is empty")
+	}
+	if err := validateDNSCacheDomain(domain); err != nil {
+		return contractresolver.DNSCacheClearResponse{}, err
+	}
+	removed, err := r.r.ClearDNSCache(resolverID, domain)
+	if err != nil {
+		return contractresolver.DNSCacheClearResponse{}, fmt.Errorf("clear resolver cache failed: %w", err)
+	}
+	return contractresolver.DNSCacheClearResponse{Removed: removed}, nil
 }

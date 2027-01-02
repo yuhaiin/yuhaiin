@@ -38,9 +38,7 @@ func runtimeActivationFixture(t *testing.T) (*Backup, contractrecovery.ImportAct
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview := item.Preview
-	request := contractrecovery.ImportActivateRequest{ID: item.ID, ConfirmPreviewID: item.PreviewID, ConfirmBackupID: preview.Manifest.ID, ConfirmSourceInstanceID: preview.Manifest.InstanceID,
-		ConfirmTargetInstanceID: preview.TargetInstanceID, ConfirmResultInstanceID: preview.InstanceID, ConfirmMaintenance: true, ConfirmStartupChanges: true, ConfirmCloneEnrollment: true, ConfirmIdentityReplacement: true}
+	request := contractrecovery.ImportActivateRequest{ID: item.ID, PreviewID: item.PreviewID, Confirmed: true}
 	return b, request
 }
 
@@ -73,11 +71,11 @@ func TestWebActivationPersistsConsentAndDoesNotReplaceActiveOwners(t *testing.T)
 		t.Fatal("request handler activated a file transaction", err)
 	}
 	status, err := b.RecoveryRestoreStatus(t.Context())
-	if err != nil || status.PendingPreviewID != request.ConfirmPreviewID || status.Result != nil {
+	if err != nil || status.PendingPreviewID != request.PreviewID || status.Result != nil {
 		t.Fatal("admission was described as completed restoration", err)
 	}
-	if err := b.Run(t.Context()); !errors.Is(err, contract.ErrBusy) {
-		t.Fatal("a new configuration backup competed with restore admission", err)
+	if _, err := b.Save(t.Context(), contract.Option{}); !errors.Is(err, contract.ErrBusy) {
+		t.Fatal("changed backup settings competed with restore admission", err)
 	}
 }
 
@@ -155,7 +153,7 @@ func TestRestoreOutcomeOverridesItsStaleAdmissionAfterCleanupFailure(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			result := contractrecovery.RestoreResult{BackupID: request.ConfirmBackupID, TransactionID: request.ConfirmPreviewID, InstanceID: request.ConfirmResultInstanceID, RecoveryPoint: ".recovery-point-" + request.ConfirmPreviewID, State: state, Runtime: row.Preview.Runtime}
+			result := contractrecovery.RestoreResult{BackupID: row.Preview.Manifest.ID, TransactionID: request.PreviewID, InstanceID: row.Preview.InstanceID, RecoveryPoint: ".recovery-point-" + request.PreviewID, State: state, Runtime: row.Preview.Runtime}
 			data, err := json.Marshal(result)
 			if err != nil {
 				t.Fatal(err)

@@ -206,7 +206,7 @@ func configurationTools() []Tool {
 		// HTTP Gateway
 		dtoTool(readTool, "get_gateway", "Get HTTP Gateway", "gateway.workspace.get", "Returns the whole HTTP Gateway workspace: gateways, rules, filters and settings.", func(*struct{}) error { return nil }),
 		dtoTool(readTool, "get_gateway_status", "HTTP Gateway status", "gateway.status", "Returns the runtime status of the HTTP Gateways.", func(*struct{}) error { return nil }),
-		dtoTool[contractgateway.Workspace](writeTool, "save_gateway", "Save HTTP Gateway", "gateway.workspace.put",
+		dtoTool[contractgateway.Config](writeTool, "save_gateway", "Save HTTP Gateway", "gateway.workspace.put",
 			"Replaces the whole HTTP Gateway workspace. Read it with get_gateway first, change it, and send it back including its revision.", nil),
 		dtoTool[contractgateway.TestRequest](testTool, "test_gateway", "Test HTTP Gateway", "gateway.test",
 			"Evaluates a request against an HTTP Gateway and reports the matching rule and action, without forwarding the request.", nil),

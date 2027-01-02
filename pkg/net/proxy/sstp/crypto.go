@@ -7,8 +7,8 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/sstp/wire"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 )
 
 var sstpLabel = []byte("SSTP inner method derived CMK")

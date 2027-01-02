@@ -54,7 +54,7 @@ func (b *Backup) VerifyRecoveryBackup(ctx context.Context, request contractrecov
 	if verifyErr == nil {
 		prepared, verifyErr = backuparchive.Prepare(ctx, file, b.dir, backuparchive.Decryption{Identity: request.Identity, Passphrase: request.Passphrase})
 	}
-	job.ArchiveCheck, job.ArchiveCheckedAt = "passed", time.Now().UTC()
+	job.ArchiveCheck = "passed"
 	if verifyErr != nil {
 		job.ArchiveCheck = "failed"
 	} else {

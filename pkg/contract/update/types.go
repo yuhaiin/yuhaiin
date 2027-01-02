@@ -58,19 +58,14 @@ type CheckResult struct {
 }
 
 type CheckRequest struct {
-	Channel           string `json:"channel"`
-	IncludePrerelease bool   `json:"includePrerelease"`
+	Channel string `json:"channel"`
 }
 
 type ApplyRequest struct {
-	OperationID            string `json:"operationId,omitempty"`
-	Channel                string `json:"channel"`
-	TargetTag              string `json:"targetTag"`
-	IncludePrerelease      bool   `json:"includePrerelease"`
-	ExpectedSHA256         string `json:"expectedSha256,omitempty"`
-	ConfirmMaintenance     bool   `json:"confirmMaintenance"`
-	ConfirmManualRecovery  bool   `json:"confirmManualRecovery"`
-	ConfirmNoRecoveryPoint bool   `json:"confirmNoRecoveryPoint"`
+	OperationID    string `json:"operationId,omitempty"`
+	Channel        string `json:"channel"`
+	TargetTag      string `json:"targetTag"`
+	ExpectedSHA256 string `json:"expectedSha256,omitempty"`
 }
 
 type Status struct {
@@ -98,9 +93,6 @@ type HistoryResult struct {
 }
 
 type RollbackRequest struct {
-	OperationID            string `json:"operationId,omitempty"`
-	ID                     string `json:"id"`
-	ConfirmMaintenance     bool   `json:"confirmMaintenance"`
-	ConfirmManualRecovery  bool   `json:"confirmManualRecovery"`
-	ConfirmNoRecoveryPoint bool   `json:"confirmNoRecoveryPoint"`
+	OperationID string `json:"operationId,omitempty"`
+	ID          string `json:"id"`
 }

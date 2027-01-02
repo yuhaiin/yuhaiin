@@ -12,6 +12,7 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/resolver"
 )
 
@@ -83,7 +84,7 @@ func TestInboundFakeIPRouteLifecycle(t *testing.T) {
 func TestTunConfigCarriesAutoFlagWithoutRoutes(t *testing.T) {
 	config := contract.TunProtocol{AutoFakeIPRoute: true, Routes: []string{"192.0.2.0/24"}, Excludes: []string{"203.0.113.0/24"},
 		Routing: contract.TunRouting{Mode: "global"}}
-	got := tunConfig(config)
+	got := device.NewTunConfig(config)
 	if !got.AutoFakeIPRoute {
 		t.Fatalf("unexpected runtime config: %+v", got)
 	}

@@ -231,7 +231,7 @@ func (e *Engine) EnsureRegistered(ctx context.Context, withNAT bool) (changed bo
 		if err := e.backup(original); err != nil {
 			return false, err
 		}
-		if err := WriteFileAtomic(e.Conf, []byte(candidate), confMode(e.Conf)); err != nil {
+		if err := protection.WriteFileAtomic(e.Conf, []byte(candidate), confMode(e.Conf)); err != nil {
 			return false, protection.Problem(sysnet.ProblemRegistration, "Cannot write "+e.Conf+": "+err.Error(), "")
 		}
 		changed = true
@@ -243,7 +243,7 @@ func (e *Engine) EnsureRegistered(ctx context.Context, withNAT bool) (changed bo
 	if err := e.ReloadMain(ctx); err != nil {
 		if changed {
 			// Put back what was there and load it again.
-			restoreErr := WriteFileAtomic(e.Conf, []byte(original), confMode(e.Conf))
+			restoreErr := protection.WriteFileAtomic(e.Conf, []byte(original), confMode(e.Conf))
 			if restoreErr == nil && original != "" {
 				restoreErr = e.ReloadMain(ctx)
 			}
@@ -293,7 +293,7 @@ func (e *Engine) backup(original string) error {
 	if err := os.MkdirAll(e.BackupDir, 0o700); err != nil {
 		return err
 	}
-	return WriteFileAtomic(filepath.Join(e.BackupDir, "pf.conf.previous"), []byte(original), 0o600)
+	return protection.WriteFileAtomic(filepath.Join(e.BackupDir, "pf.conf.previous"), []byte(original), 0o600)
 }
 
 // Unregister removes the managed lines from pf.conf and reloads the main
@@ -322,7 +322,7 @@ func (e *Engine) Unregister(ctx context.Context) (bool, error) {
 	if err := e.backup(original); err != nil {
 		return false, err
 	}
-	if err := WriteFileAtomic(e.Conf, []byte(updated), confMode(e.Conf)); err != nil {
+	if err := protection.WriteFileAtomic(e.Conf, []byte(updated), confMode(e.Conf)); err != nil {
 		return false, err
 	}
 	in := e.Inspect(ctx)
@@ -339,41 +339,4 @@ func confMode(path string) fs.FileMode {
 		return info.Mode().Perm()
 	}
 	return 0o644
-}
-
-// WriteFileAtomic replaces path with data: a temporary file in the same
-// directory is written and synced, renamed over path, and the directory is
-// synced, so a crash leaves either the old or the new content.
-func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() {
-		if name != "" {
-			_ = os.Remove(name)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		return err
-	}
-	name = ""
-	return syncDir(dir)
 }

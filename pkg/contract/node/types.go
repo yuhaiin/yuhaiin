@@ -3,10 +3,12 @@ package node
 import (
 	"errors"
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"net/url"
 	"reflect"
 	"strings"
+
+	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/variant"
 )
 
 type IPVersion string
@@ -112,7 +114,7 @@ type STUNLatency struct {
 }
 
 type Protocol struct {
-	CredentialRef string `json:"credentialRef,omitempty"`
+	CredentialRef string `json:"credentialRef,omitempty" export:"omit"`
 	Type          string `json:"type"`
 
 	Shadowsocks  *Shadowsocks  `json:"shadowsocks,omitzero"`
@@ -172,7 +174,7 @@ type L2TP struct {
 	TCPSettings   *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	AuthType      string                 `json:"auth_type,omitzero"`
 	Gateway       string                 `json:"gateway"`
-	Username      string                 `json:"username,omitzero"`
+	Username      string                 `json:"username,omitzero" export:"omit"`
 	Password      string                 `json:"password,omitzero" secret:"true"`
 	SharedSecret  string                 `json:"shared_secret,omitzero" secret:"true"`
 	Hostname      string                 `json:"hostname,omitzero"`
@@ -226,7 +228,7 @@ type OpenVPN struct {
 	ClientCertPEM      string                 `json:"client_cert_pem,omitzero"`
 	ClientKeyPEM       string                 `json:"client_key_pem,omitzero" secret:"true"`
 	ServerName         string                 `json:"server_name,omitzero"`
-	Username           string                 `json:"username,omitzero"`
+	Username           string                 `json:"username,omitzero" export:"omit"`
 	Password           string                 `json:"password,omitzero" secret:"true"`
 	TLSAuthKey         string                 `json:"tls_auth_key,omitzero" secret:"true"`
 	TLSCryptKey        string                 `json:"tls_crypt_key,omitzero" secret:"true"`
@@ -253,7 +255,7 @@ type OpenVPNInfo struct {
 type GlobalProtect struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	Computer           string                 `json:"computer,omitzero"`
 	CACertPEM          string                 `json:"ca_cert_pem,omitzero"`
@@ -267,7 +269,7 @@ type GlobalProtect struct {
 type SoftEther struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	Hub                string                 `json:"hub,omitzero"`
 	AuthType           string                 `json:"auth_type,omitzero"`
@@ -333,7 +335,7 @@ type Shadowsocksr struct {
 	Method     string `json:"method"`
 	Password   string `json:"password" secret:"true"`
 	Obfs       string `json:"obfs"`
-	ObfsParam  string `json:"obfsparam"`
+	ObfsParam  string `json:"obfsparam" export:"omit"`
 	Protocol   string `json:"protocol"`
 	ProtoParam string `json:"protoparam" secret:"true"`
 }
@@ -411,7 +413,7 @@ type FixedAddress struct {
 }
 
 type Socks5 struct {
-	User         string `json:"user"`
+	User         string `json:"user" export:"omit"`
 	Password     string `json:"password" secret:"true"`
 	Hostname     string `json:"hostname"`
 	OverridePort int32  `json:"override_port,omitzero"`
@@ -420,7 +422,7 @@ type Socks5 struct {
 // SSH is an SSH direct-tcpip outbound. The preceding simple/fixed protocol
 // specifies the SSH server; host_key pins its public key or SHA256 fingerprint.
 type SSH struct {
-	User                 string `json:"user"`
+	User                 string `json:"user" export:"omit"`
 	Password             string `json:"password,omitzero" secret:"true"`
 	PrivateKey           string `json:"private_key,omitzero" secret:"true"`
 	PrivateKeyPassphrase string `json:"private_key_passphrase,omitzero" secret:"true"`
@@ -429,7 +431,7 @@ type SSH struct {
 }
 
 type HTTP struct {
-	User     string `json:"user"`
+	User     string `json:"user" export:"omit"`
 	Password string `json:"password" secret:"true"`
 }
 
@@ -486,7 +488,7 @@ type IKEv2 struct {
 	PSK         string                 `json:"psk,omitzero" secret:"true"`
 	LocalID     string                 `json:"local_id"`
 	ServerID    string                 `json:"server_id,omitzero"`
-	Username    string                 `json:"username,omitzero"`
+	Username    string                 `json:"username,omitzero" export:"omit"`
 	Password    string                 `json:"password,omitzero" secret:"true"`
 	TCP         bool                   `json:"tcp,omitzero"`
 	MTU         int32                  `json:"mtu,omitzero"`
@@ -495,7 +497,7 @@ type IKEv2 struct {
 type AnyConnect struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	InsecureSkipVerify bool                   `json:"insecure_skip_verify,omitzero"`
 	DisableDTLS        bool                   `json:"disable_dtls,omitzero"`
@@ -505,7 +507,7 @@ type AnyConnect struct {
 type SSTP struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	InsecureSkipVerify bool                   `json:"insecure_skip_verify,omitzero"`
 	MTU                int32                  `json:"mtu,omitzero"`
@@ -514,7 +516,7 @@ type SSTP struct {
 type Fortinet struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	Realm              string                 `json:"realm,omitzero"`
 	Token              string                 `json:"token,omitzero" secret:"true"`
@@ -707,108 +709,11 @@ func (Proxy) ProtocolType() string                { return "proxy" }
 func (FixedV2) ProtocolType() string              { return "fixedv2" }
 func (PointAsEndpoint) ProtocolType() string      { return "point_as_endpoint" }
 
-type ProtocolPayload interface {
-	ProtocolVariant
-}
+var protocols = variant.Of[Protocol]("protocol")
 
-func NewTypedProtocol[T ProtocolPayload](value T) (Protocol, error) {
-	switch v := any(value).(type) {
-	case Simple:
-		return newTaggedProtocol("simple", Fixed(v))
-	case *Simple:
-		if v == nil {
-			return newTaggedProtocol("simple", Fixed{})
-		}
-		return newTaggedProtocol("simple", Fixed(*v))
-	case HTTP2:
-		return newTaggedProtocol("http2", Concurrency(v))
-	case *HTTP2:
-		if v == nil {
-			return newTaggedProtocol("http2", Concurrency{})
-		}
-		return newTaggedProtocol("http2", Concurrency(*v))
-	case Mux:
-		return newTaggedProtocol("mux", Concurrency(v))
-	case *Mux:
-		if v == nil {
-			return newTaggedProtocol("mux", Concurrency{})
-		}
-		return newTaggedProtocol("mux", Concurrency(*v))
-	}
-
-	variant, err := typedProtocolVariantPointer(value)
-	if err != nil {
-		return Protocol{}, err
-	}
-	return newProtocolFromReflectValue(variant.Interface().(ProtocolVariant).ProtocolType(), variant)
-}
-
-func newTaggedProtocol[T any](typ string, value T) (Protocol, error) {
-	variant, err := typedProtocolVariantPointer(value)
-	if err != nil {
-		return Protocol{}, err
-	}
-	return newProtocolFromReflectValue(typ, variant)
-}
-
-func typedProtocolVariantPointer[T any](value T) (reflect.Value, error) {
-	variant := reflect.ValueOf(value)
-	if !variant.IsValid() {
-		return reflect.Value{}, errors.New("node protocol variant is nil")
-	}
-	if variant.Kind() == reflect.Pointer {
-		if variant.IsNil() {
-			variant = reflect.New(variant.Type().Elem())
-		}
-		return variant, nil
-	}
-	pointer := reflect.New(variant.Type())
-	pointer.Elem().Set(variant)
-	return pointer, nil
-}
-
-func newProtocolFromReflectValue(typ string, variant reflect.Value) (Protocol, error) {
-	var protocol Protocol
-	if err := setTaggedProtocolVariant(&protocol, typ, variant); err != nil {
-		return Protocol{}, err
-	}
-	return protocol, nil
-}
-
-func setTaggedProtocolVariant(protocol *Protocol, typ string, variant reflect.Value) error {
-	out := reflect.ValueOf(protocol)
-	if out.Kind() != reflect.Pointer || out.IsNil() {
-		return errors.New("node protocol target must be a non-nil pointer")
-	}
-	out = out.Elem()
-	typeField := out.FieldByName("Type")
-	if !typeField.IsValid() || !typeField.CanSet() || typeField.Kind() != reflect.String {
-		return fmt.Errorf("node protocol %s has no settable Type field", out.Type())
-	}
-	typeField.SetString(typ)
-
-	outType := out.Type()
-	for i := 0; i < out.NumField(); i++ {
-		fieldInfo := outType.Field(i)
-		if jsonTagName(fieldInfo.Tag.Get("json")) != typ {
-			continue
-		}
-		field := out.Field(i)
-		if !field.CanSet() || !variant.Type().AssignableTo(field.Type()) {
-			return fmt.Errorf("node protocol field %s cannot accept %s", fieldInfo.Name, variant.Type())
-		}
-		field.Set(variant)
-		return nil
-	}
-	return fmt.Errorf("node protocol has no variant field for %q", typ)
-}
-
-func jsonTagName(tag string) string {
-	name, _, _ := strings.Cut(tag, ",")
-	if name == "-" {
-		return ""
-	}
-	return name
+func NewTypedProtocol[T ProtocolVariant](value T) Protocol {
+	object := variant.Pointer(value)
+	return protocols.Make(object.(ProtocolVariant).ProtocolType(), object)
 }
 
 func (x Node) Validate() error {
@@ -847,27 +752,12 @@ func (x Node) Validate() error {
 	return nil
 }
 
+// Variant returns the pointer to the protocol's concrete object.
+func (x Protocol) Variant() (any, error) { return protocols.Active(x) }
+
 func (x Protocol) Validate() error {
-	if strings.TrimSpace(x.Type) == "" {
-		return errors.New("protocol type is empty")
-	}
-	var count int
-	var active string
-	for name, ok := range x.presentVariants() {
-		if !ok {
-			continue
-		}
-		count++
-		active = name
-	}
-	if count == 0 {
-		return fmt.Errorf("protocol %q has no concrete object", x.Type)
-	}
-	if count > 1 {
-		return fmt.Errorf("protocol %q has multiple concrete objects", x.Type)
-	}
-	if active != x.Type {
-		return fmt.Errorf("protocol type %q does not match concrete object %q", x.Type, active)
+	if _, err := x.Variant(); err != nil {
+		return err
 	}
 	if x.LANLink != nil {
 		if err := x.LANLink.Validate(); err != nil {
@@ -877,112 +767,16 @@ func (x Protocol) Validate() error {
 	return x.validateCredentialRef()
 }
 
-func (x Protocol) presentVariants() map[string]bool {
-	return map[string]bool{
-		"shadowsocks":            x.Shadowsocks != nil,
-		"shadowsocksr":           x.Shadowsocksr != nil,
-		"vmess":                  x.Vmess != nil,
-		"websocket":              x.Websocket != nil,
-		"quic":                   x.Quic != nil,
-		"hysteria2":              x.Hysteria2 != nil,
-		"obfs_http":              x.ObfsHTTP != nil,
-		"trojan":                 x.Trojan != nil,
-		"simple":                 x.Simple != nil,
-		"none":                   x.None != nil,
-		"socks5":                 x.Socks5 != nil,
-		"ssh":                    x.SSH != nil,
-		"http":                   x.HTTP != nil,
-		"direct":                 x.Direct != nil,
-		"reject":                 x.Reject != nil,
-		"yuubinsya":              x.Yuubinsya != nil,
-		"http2":                  x.HTTP2 != nil,
-		"reality":                x.Reality != nil,
-		"tls":                    x.TLS != nil,
-		"amneziawg":              x.AmneziaWG != nil,
-		"nebula":                 x.Nebula != nil,
-		"zerotier":               x.ZeroTier != nil,
-		"ikev2":                  x.IKEv2 != nil,
-		"anyconnect":             x.AnyConnect != nil,
-		"sstp":                   x.SSTP != nil,
-		"fortinet":               x.Fortinet != nil,
-		transport.LANLinkType:    x.LANLink != nil,
-		"wireguard":              x.Wireguard != nil,
-		"globalprotect":          x.GlobalProtect != nil,
-		"openvpn":                x.OpenVPN != nil,
-		"l2tp":                   x.L2TP != nil,
-		"l2tpv3":                 x.L2TPv3 != nil,
-		"softether":              x.SoftEther != nil,
-		"mux":                    x.Mux != nil,
-		"drop":                   x.Drop != nil,
-		"vless":                  x.Vless != nil,
-		"bootstrap_dns_warp":     x.BootstrapDNSWarp != nil,
-		"tailscale":              x.Tailscale != nil,
-		"set":                    x.Set != nil,
-		"tls_termination":        x.TLSTermination != nil,
-		"http_mock":              x.HTTPMock != nil,
-		"aead":                   x.AEAD != nil,
-		"fixed":                  x.Fixed != nil,
-		"network_split":          x.NetworkSplit != nil,
-		"cloudflare_warp_masque": x.CloudflareWarpMasque != nil,
-		"masque":                 x.Masque != nil,
-		"proxy":                  x.Proxy != nil,
-		"fixedv2":                x.FixedV2 != nil,
-		"point_as_endpoint":      x.PointAsEndpoint != nil,
-	}
-}
-
 // TCPOptions returns the shared inner-stack settings of VPN protocols.
 func (x Protocol) TCPOptions() *transport.TCPSettings {
-	if x.L2TP != nil {
-		return x.L2TP.TCPSettings
+	active, err := x.Variant()
+	if err != nil {
+		return nil
 	}
-	if x.L2TPv3 != nil {
-		return x.L2TPv3.TCPSettings
+	field := reflect.ValueOf(active).Elem().FieldByName("TCPSettings")
+	if !field.IsValid() {
+		return nil
 	}
-	if x.OpenVPN != nil {
-		return x.OpenVPN.TCPSettings
-	}
-	if x.GlobalProtect != nil {
-		return x.GlobalProtect.TCPSettings
-	}
-	if x.SoftEther != nil {
-		return x.SoftEther.TCPSettings
-	}
-	if x.IKEv2 != nil {
-		return x.IKEv2.TCPSettings
-	}
-	if x.AnyConnect != nil {
-		return x.AnyConnect.TCPSettings
-	}
-	if x.SSTP != nil {
-		return x.SSTP.TCPSettings
-	}
-	if x.Fortinet != nil {
-		return x.Fortinet.TCPSettings
-	}
-	if x.Nebula != nil {
-		return x.Nebula.TCPSettings
-	}
-	if x.ZeroTier != nil {
-		return x.ZeroTier.TCPSettings
-	}
-	if x.Wireguard != nil {
-		return x.Wireguard.TCPSettings
-	}
-	if x.AmneziaWG != nil {
-		return x.AmneziaWG.TCPSettings
-	}
-	if x.Tailscale != nil {
-		return x.Tailscale.TCPSettings
-	}
-	if x.CloudflareWarpMasque != nil {
-		return x.CloudflareWarpMasque.TCPSettings
-	}
-	if x.Masque != nil {
-		return x.Masque.TCPSettings
-	}
-	if x.LANLink != nil {
-		return x.LANLink.TCPSettings
-	}
-	return nil
+	settings, _ := field.Interface().(*transport.TCPSettings)
+	return settings
 }

@@ -27,7 +27,7 @@ const protectionPlatformHelp = `
 
 func protectionAdmin() bool                { return os.Geteuid() == 0 }
 func protectionAdminCmd(cmd string) string { return "sudo yuhaiin protection " + cmd }
-func protectionPlatformRecover(ctx context.Context) helper.RecoveryReport {
+func protectionPlatformRecover(ctx context.Context) protection.RecoveryReport {
 	return helper.NewRecovery().Run(ctx)
 }
 
@@ -63,7 +63,7 @@ func protectionPlatformStatus(ctx context.Context) (sysnet.ProtectionStatus, str
 	stopped := "Not running (it runs only while the kill switch is on)"
 	if os.Geteuid() == 0 {
 		// Read the packet filter and saved state directly.
-		state, _, stateErr := helper.LoadState(helper.StateFile)
+		state, _, stateErr := protection.LoadState(helper.StateFile)
 		status = helper.Describe(pf.NewEngine(helper.StateDir).Inspect(ctx), state, stateErr)
 		if stateErr == nil && !state.Enabled {
 			service = stopped
@@ -86,7 +86,7 @@ func protectionPlatformDisable(ctx context.Context, stdout, stderr io.Writer) in
 	if err != nil {
 		if code := protectionProblemCode(err); code == sysnet.ProblemServiceDown || code == sysnet.ProblemServiceMissing {
 			// The service only runs while protection is on.
-			if state, _, stateErr := helper.LoadState(helper.StateFile); stateErr == nil && !state.Enabled &&
+			if state, _, stateErr := protection.LoadState(helper.StateFile); stateErr == nil && !state.Enabled &&
 				len(pf.ParseRules(ruleText(ctx))) == 0 {
 				fmt.Fprintln(stdout, "Network Protection is already disabled.")
 				return 0

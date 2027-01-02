@@ -662,4 +662,9 @@ var migrations = []Migration{
 	fakeDNSSharedListsMigration,
 	dnsQueryHistoryMigration,
 	shareFeedsMigration,
+	dropConfigurationChangesMigration,
+	// Earlier versions created this table when they first used it.
+	{Version: 30, Name: "inbound_traffic_control", Statements: []string{
+		`CREATE TABLE IF NOT EXISTS inbound_traffic_control (id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL)`,
+	}},
 }

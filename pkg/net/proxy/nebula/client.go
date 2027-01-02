@@ -15,7 +15,7 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	upstreamnebula "github.com/slackhq/nebula"
 	"github.com/slackhq/nebula/config"
@@ -31,7 +31,7 @@ const defaultMTU = 1300
 type Client struct {
 	netapi.EmptyDispatch
 	control *upstreamnebula.Control
-	network *wireguard.LightweightNetTun
+	network *lightweight.NetTun
 	tcp     *dialer.HappyEyeballsv2Dialer[net.Conn]
 	once    sync.Once
 }
@@ -48,7 +48,7 @@ func init() {
 // NewClient accepts standard Nebula YAML, using embedded certificates. It
 // rejects a preexisting upstream instead of silently bypassing that upstream.
 func NewClient(cfg contractnode.Nebula, previous netapi.Proxy) (*Client, error) {
-	if err := wireguard.ValidateTCPSettings(cfg.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(cfg.TCPSettings); err != nil {
 		return nil, err
 	}
 	if !register.IsZero(previous) {
@@ -59,12 +59,12 @@ func NewClient(cfg contractnode.Nebula, previous netapi.Proxy) (*Client, error) 
 	if err != nil {
 		return nil, err
 	}
-	var network *wireguard.LightweightNetTun
+	var network *lightweight.NetTun
 	factory := func(_ *config.C, _ *slog.Logger, networks []netip.Prefix, _ int) (overlay.Device, error) {
 		if len(networks) == 0 {
 			return nil, errors.New("nebula: the certificate contains no overlay networks")
 		}
-		network, err = wireguard.CreateLightweightNetTUNWithOptions(networks, c.GetInt("tun.mtu", defaultMTU), cfg.TCPSettings)
+		network, err = lightweight.NewNetTunWithTCP(networks, c.GetInt("tun.mtu", defaultMTU), cfg.TCPSettings)
 		if err != nil {
 			return nil, fmt.Errorf("nebula: create in-memory IP stack: %w", err)
 		}
@@ -138,7 +138,7 @@ func (c *Client) PacketConn(ctx context.Context, _ netapi.Address) (net.PacketCo
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {
@@ -153,7 +153,7 @@ func (c *Client) Close() error {
 // memoryDevice implements the official Nebula overlay.Device without a host
 // TUN, operating-system route changes, or elevated privileges.
 type memoryDevice struct {
-	network  *wireguard.LightweightNetTun
+	network  *lightweight.NetTun
 	networks []netip.Prefix
 }
 

@@ -130,9 +130,7 @@ editor shows the same problems before saving. A remote list cannot be checked
 when it is saved: invalid lines are skipped when the lists are applied, and the
 list is reported as an activation issue. Because a skipped entry could have
 matched, the list then counts as incomplete: it can still prove that a process
-matches, but rules using it are marked degraded. A staged configuration change
-(see [configuration changes](configuration-changes.md)) that would activate a
-list with invalid entries is refused, and the running rules are kept.
+matches, but rules using it are marked degraded.
 
 ## Performance
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/log"
+	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/pf"
 	"golang.org/x/sys/unix"
 )
@@ -168,7 +169,7 @@ func DaemonDisabled(ctx context.Context) bool {
 
 // savedEnabled reports whether the saved state requests protection.
 func savedEnabled() bool {
-	s, _, err := LoadState(StateFile)
+	s, _, err := protection.LoadState(StateFile)
 	return err == nil && s.Enabled
 }
 
@@ -205,7 +206,7 @@ func InstallDaemon(ctx context.Context, binary string) error {
 				return fmt.Errorf("stop the protection service: %w: %s", err, out)
 			}
 		}
-		if err := pf.WriteFileAtomic(PlistPath, want, 0o644); err != nil {
+		if err := protection.WriteFileAtomic(PlistPath, want, 0o644); err != nil {
 			return err
 		}
 	}
@@ -234,7 +235,7 @@ func StartDaemon(ctx context.Context) error {
 		if _, err := EnsureGroup(ctx); err != nil {
 			return err
 		}
-		if err := pf.WriteFileAtomic(PlistPath, plist(Binary), 0o644); err != nil {
+		if err := protection.WriteFileAtomic(PlistPath, plist(Binary), 0o644); err != nil {
 			return err
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/backup/internal/backupfs"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
 )
 
@@ -52,7 +53,7 @@ func RestoreImport(ctx context.Context, directory, id string, service Service) (
 	if _, err := backupfs.ImportPath(id); err != nil {
 		return err
 	}
-	operation, err := acquireRecoveryCaptureLease(ctx, directory)
+	operation, err := maintenancelock.Wait(ctx, directory)
 	if err != nil {
 		return err
 	}
@@ -68,7 +69,7 @@ func RestoreImport(ctx context.Context, directory, id string, service Service) (
 	if item.State != "activating" || item.Activation == nil {
 		return errors.New("recovery import is not admitted for activation")
 	}
-	if err := ValidateImportActivation(ctx, item, *item.Activation); err != nil {
+	if err := ValidateImportActivation(ctx, directory, item, *item.Activation); err != nil {
 		return err
 	}
 	stopAttempted := false
@@ -161,7 +162,7 @@ func RestartImportService(ctx context.Context, directory, id string, service Ser
 	if _, err := backupfs.ImportPath(id); err != nil {
 		return err
 	}
-	lease, err := acquireRecoveryCaptureLease(ctx, directory)
+	lease, err := maintenancelock.Wait(ctx, directory)
 	if err != nil {
 		return err
 	}

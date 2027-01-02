@@ -8,7 +8,7 @@ import (
 	"io"
 
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
+	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/wfp"
 )
 
@@ -23,7 +23,9 @@ func protectionAdmin() bool { return wfp.Elevated() }
 func protectionAdminCmd(cmd string) string {
 	return "yuhaiin protection " + cmd + "   (in a terminal opened with Run as administrator)"
 }
-func protectionPlatformRecover(ctx context.Context) helper.RecoveryReport { return wfp.Recover(ctx) }
+func protectionPlatformRecover(ctx context.Context) protection.RecoveryReport {
+	return wfp.Recover(ctx)
+}
 
 func protectionPlatformCommand(string, []string, io.Writer, io.Writer) (int, bool) { return 0, false }
 

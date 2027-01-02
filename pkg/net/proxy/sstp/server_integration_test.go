@@ -15,9 +15,9 @@ import (
 
 	"crypto/subtle"
 	"errors"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/dataplane"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )
 
@@ -100,12 +100,6 @@ func TestRootlessSSTPClientServerHandshake(t *testing.T) {
 	defer server.Close()
 
 	device := &memorySSTPTUN{closed: make(chan struct{})}
-	release, err := dataplane.RegisterVirtualTUN("sstp-integration-test", device)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	session, result, err := Dial(ctx, Config{
@@ -113,7 +107,7 @@ func TestRootlessSSTPClientServerHandshake(t *testing.T) {
 		Port:       listener.Addr().(*net.TCPAddr).Port,
 		Username:   "alice",
 		Password:   "secret",
-		TUNName:    "sstp-integration-test",
+		Device:     device,
 		SkipVerify: true,
 	})
 	if err != nil {

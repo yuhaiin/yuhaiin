@@ -2,12 +2,13 @@ package lightweight
 
 import (
 	"fmt"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"net/netip"
 	"slices"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 )
 
 type NetworkProfile string
@@ -18,7 +19,7 @@ const (
 )
 
 type Config struct {
-	OutputScheduler                                                               trafficcontrol.SchedulerMode
+	OutputScheduler                                                               fq.SchedulerMode
 	Addresses                                                                     []netip.Addr
 	MTU                                                                           int
 	CongestionControl                                                             string
@@ -46,9 +47,9 @@ func (c Config) normalize() (Config, error) {
 		return c, err
 	}
 	if c.OutputScheduler == "" {
-		c.OutputScheduler = trafficcontrol.SchedulerFIFO
+		c.OutputScheduler = fq.SchedulerFIFO
 	}
-	if c.OutputScheduler != trafficcontrol.SchedulerFair && c.OutputScheduler != trafficcontrol.SchedulerFIFO {
+	if c.OutputScheduler != fq.SchedulerFair && c.OutputScheduler != fq.SchedulerFIFO {
 		return c, fmt.Errorf("lightweight: unknown output scheduler %q", c.OutputScheduler)
 	}
 	if c.MTU == 0 {

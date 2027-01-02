@@ -3,11 +3,12 @@ package lightweight
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/recovery"
 )
 
 func (c *TCPConn) receiveWindow() uint32 {

@@ -124,7 +124,7 @@ func startInboundTestClient(tb testing.TB, config Config, port int) *Wireguard {
 		tb.Fatal(err)
 	}
 	client.bind.conn = loopbackTransport{transport}
-	if err := client.init(); err != nil {
+	if err := client.Start(); err != nil {
 		tb.Fatal(err)
 	}
 	return client

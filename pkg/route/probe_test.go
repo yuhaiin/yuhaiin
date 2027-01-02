@@ -1,9 +1,10 @@
 package route
 
 import (
+	"testing"
+
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"testing"
 )
 
 func TestProbeKeepsFixedOutboundAndAppliesBlockAfterGateway(t *testing.T) {

@@ -27,14 +27,14 @@ func (s staticRuleBook) ListRules(context.Context) ([]store.RouteRuleEntry, erro
 }
 
 type routeSettingsStub struct {
-	value store.RouteSettings
+	value contractroute.Config
 	err   error
 }
 
-func (s *routeSettingsStub) Settings(context.Context) (store.RouteSettings, error) {
+func (s *routeSettingsStub) Settings(context.Context) (contractroute.Config, error) {
 	return s.value, s.err
 }
-func (s *routeSettingsStub) SaveSettings(_ context.Context, value store.RouteSettings) error {
+func (s *routeSettingsStub) SaveSettings(_ context.Context, value contractroute.Config) error {
 	s.value = value
 	return s.err
 }
@@ -43,11 +43,11 @@ type recoveringStartupSettings struct {
 	available atomic.Bool
 }
 
-func (s *recoveringStartupSettings) Settings(context.Context) (store.RouteSettings, error) {
+func (s *recoveringStartupSettings) Settings(context.Context) (contractroute.Config, error) {
 	if !s.available.Load() {
-		return store.RouteSettings{}, errors.New("startup dependencies unavailable")
+		return contractroute.Config{}, errors.New("startup dependencies unavailable")
 	}
-	return store.RouteSettings{DefaultMode: "direct"}, nil
+	return contractroute.Config{DefaultMode: "direct"}, nil
 }
 
 func TestInitialRouteActivationRecoversWithoutManualApply(t *testing.T) {
@@ -96,7 +96,7 @@ func TestFailedSettingsReadRetainsRulesAndExposesApplyError(t *testing.T) {
 	route := NewRoute(nil, nil, matchers.list, nil)
 	route.ms = matchers
 	previousConfig := route.config.Load()
-	settings := &routeSettingsStub{err: errors.New("settings read failed"), value: store.RouteSettings{DirectResolver: "new"}}
+	settings := &routeSettingsStub{err: errors.New("settings read failed"), value: contractroute.Config{DirectResolver: "new"}}
 	rules := &Rules{route: route, rules: staticRuleBook{{Rule: contractroute.RouteRule{Name: "saved", Mode: "block"}}}, settings: settings}
 	index := matchers.list.hostTrie
 	if err := rules.Apply(t.Context()); err == nil {
@@ -156,7 +156,7 @@ func TestRulesStartupBuildsHostIndexBeforeTestingRoutes(t *testing.T) {
 			Type:  "local",
 			Local: &contractroute.LocalSource{Lists: []string{"*.cdn.hf.co", "10.0.0.0/8"}},
 		},
-	}}, &listSettingsStub{value: RouteListSettings{HostIndexDisk: true}}, t.TempDir())
+	}}, &listSettingsStub{value: contractroute.ListConfig{HostIndexDisk: true}}, t.TempDir())
 	t.Cleanup(func() {
 		if err := lists.Close(); err != nil {
 			t.Logf("close lists failed: %v", err)

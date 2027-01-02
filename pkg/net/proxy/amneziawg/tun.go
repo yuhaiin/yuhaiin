@@ -6,21 +6,21 @@ import (
 	"os"
 	"sync"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	awgtun "github.com/amnezia-vpn/amneziawg-go/v3/tun"
 )
 
 // tunAdapter bridges the official v3 TUN API and yuhaiin's lightweight stack.
 // No host TUN, routing changes, or elevated privileges are needed.
 type tunAdapter struct {
-	net    *wireguard.LightweightNetTun
+	net    *lightweight.NetTun
 	events chan awgtun.Event
 	once   sync.Once
 }
 
 var _ awgtun.Device = (*tunAdapter)(nil)
 
-func newTunAdapter(net *wireguard.LightweightNetTun) *tunAdapter {
+func newTunAdapter(net *lightweight.NetTun) *tunAdapter {
 	a := &tunAdapter{net: net, events: make(chan awgtun.Event, 1)}
 	a.events <- awgtun.EventUp
 	return a

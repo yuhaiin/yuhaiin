@@ -9,7 +9,6 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/ikev2/ike"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/internal/testutil/leaktest"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 func TestConnectCancellationClosesIKETransport(t *testing.T) {
@@ -25,7 +24,6 @@ func TestConnectCancellationClosesIKETransport(t *testing.T) {
 		ServerPort: server.LocalAddr().(*net.UDPAddr).Port,
 		NATTPort:   server.LocalAddr().(*net.UDPAddr).Port,
 		PSK:        []byte("test-key"),
-		Logger:     vlog.Discard(),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)

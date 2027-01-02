@@ -20,26 +20,10 @@ type ProfilerController interface {
 	AnalyzeProfile(context.Context, contracttools.ProfileAnalysisRequest) (contracttools.ProfileAnalysis, error)
 }
 
-// LogReader is the optional bounded log reader of a ToolsController.
-type LogReader interface {
-	RecentLogs(context.Context, contracttools.LogQuery) (contracttools.RecentLogs, error)
-}
-
 var processStart = time.Now()
 
-func addDiagnosticRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointLogsRecent, api.recentLogs)
-	addRPCRoute(handlers, endpointRuntimeStats, api.runtimeStats)
-	addRPCRoute(handlers, endpointProfilerSessions, api.profilerSessions)
-	addRPCRoute(handlers, endpointProfilerStart, api.startProfile)
-	addRPCRoute(handlers, endpointProfilerDelete, api.deleteProfile)
-	addRPCRoute(handlers, endpointProfilerAnalyze, api.analyzeProfile)
-}
-
 func (a rpcAPI) recentLogs(ctx context.Context, request *contracttools.LogQuery) (*contracttools.RecentLogs, error) {
-	reader, ok := a.services.Tools.(LogReader)
-	if !ok {
+	if a.services.Tools == nil {
 		return nil, unavailable("log reader is unavailable")
 	}
 	if request.Limit == 0 {
@@ -57,7 +41,7 @@ func (a rpcAPI) recentLogs(ctx context.Context, request *contracttools.LogQuery)
 	if err := secret.AuthorizeRetrieval(ctx, "logs.recent"); err != nil {
 		return nil, err
 	}
-	return pointer(reader.RecentLogs(ctx, *request))
+	return pointer(a.services.Tools.RecentLogs(ctx, *request))
 }
 
 func (a rpcAPI) runtimeStats(context.Context, *emptyRequest) (*contracttools.RuntimeStats, error) {

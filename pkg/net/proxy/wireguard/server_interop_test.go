@@ -100,7 +100,7 @@ func TestWireGuardInboundUDPInterop(t *testing.T) {
 			}
 			defer transport.Close()
 			client.bind.conn = loopbackTransport{transport}
-			if err := client.init(); err != nil {
+			if err := client.Start(); err != nil {
 				t.Fatal(err)
 			}
 			socket, err := client.net.DialUDP(nil, nil)
@@ -119,7 +119,7 @@ func TestWireGuardInboundUDPInterop(t *testing.T) {
 			reply := make([]byte, 512)
 			n, from, err := socket.ReadFrom(reply)
 			if err != nil {
-				t.Logf("client stack: %+v", client.net.stack.Stats())
+				t.Logf("client stack: %+v", client.net.Stack().Stats())
 				t.Logf("server stack: %+v", server.(*inboundServer).tunnel.Stack().Stats())
 				for name, engine := range map[string]interface{ IpcGet() (string, error) }{
 					"client": client.device, "server": server.(*inboundServer).device,

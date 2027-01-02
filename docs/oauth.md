@@ -21,7 +21,7 @@ See also: [OAuth clients and the HTTP API](oauth-clients.md) and
             OAuth clients (MCP clients, external apps, automation)
                                   │
             ┌─────────────────────┴─────────────────────┐
-            │   Authorization Server (pkg/management/auth)  │
+            │   Authorization Server (pkg/management/oauthserver) │
             │   metadata · authorize · consent · token ·    │
             │   revoke · register                          │
             └─────────────────────┬─────────────────────┘
@@ -50,7 +50,8 @@ See also: [OAuth clients and the HTTP API](oauth-clients.md) and
 | --- | --- |
 | `pkg/management/permission` | The only permission registry. A permission ID is also the OAuth scope ID. `Delegable` marks which ones an OAuth client may receive. |
 | `pkg/management/oauth` | Storage-free protocol pieces: the resource registry, PKCE S256, redirect URI and issuer validation, resource indicators, scope parsing, RFC 8414/9728 documents, errors and `WWW-Authenticate` challenges. |
-| `pkg/management/auth` | The Authorization Server itself (`AuthorizationServer`), its endpoints, the token validator, consent and administration APIs, and the integration into `Server.Wrap`. |
+| `pkg/management/oauthserver` | The Authorization Server itself (`Server`): clients, authorization requests, grants, tokens and their validation. |
+| `pkg/management/auth` | The HTTP endpoints, the consent and administration APIs, and the integration into `Server.Wrap`. |
 | `pkg/management/mcpserver` | The MCP protocol adapter only. It registers itself as a resource and runs `httpapi.Operations`. It has no users, tokens or permissions of its own. |
 | `pkg/httpapi` | `Operations` runs each v2 RPC action in process, without HTTP, with the same request/response types, permission table and secret redaction as the HTTP routes. |
 
@@ -289,7 +290,7 @@ executables enable them.
 
 ## Not implemented
 
-- `client_credentials`: the grant table in `authorization_server_flow.go` is the
+- `client_credentials`: the grant table in `pkg/management/oauthserver/flow.go` is the
   extension point. It needs a dedicated service identity with its own
   administrator-assigned permissions, so that a machine client never borrows a
   person's account. API tokens remain the mechanism for CLI and simple

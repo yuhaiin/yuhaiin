@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
+	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/lanlink"
 	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 )
 

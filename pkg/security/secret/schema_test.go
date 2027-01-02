@@ -50,7 +50,7 @@ func TestMayHoldSecret(t *testing.T) {
 }
 
 func TestRedactSkipsSecretFreeTypes(t *testing.T) {
-	// walk ignores unexported fields, so a hidden interface does not force it.
+	// redaction ignores unexported fields, so a hidden interface does not force it.
 	in := &schemaFlow{Download: "1", Counters: map[string]schemaCounter{"a": {Upload: 1}}, History: []*schemaCounter{{Name: "x"}}, hidden: 1}
 	out, err := Redact(in)
 	if err != nil {
@@ -59,7 +59,7 @@ func TestRedactSkipsSecretFreeTypes(t *testing.T) {
 	if out != in {
 		t.Fatal("secret-free response was deep-copied")
 	}
-	walked, err := walk(reflect.ValueOf(in), reflect.Value{}, true, Capabilities{})
+	walked, err := redactor{}.value(reflect.ValueOf(in))
 	if err != nil {
 		t.Fatal(err)
 	}

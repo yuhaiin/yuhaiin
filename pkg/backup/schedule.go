@@ -65,7 +65,6 @@ func (b *Backup) schedule() {
 		}
 		var tick <-chan time.Time
 		var timer *time.Timer
-		full := false
 		recheck := false
 		if b.store != nil {
 			opt, err := b.store.Get(b.ctx)
@@ -87,23 +86,14 @@ func (b *Backup) schedule() {
 						}
 						delay = time.Duration(opt.Recovery.IntervalMinutes) * time.Minute
 						delay = max(time.Until(last.Add(delay)), time.Millisecond)
-						full = true
 					} else {
 						err = lastErr
 					}
 				} else {
 					// Service-manager state can change independently of settings.
-					// Re-evaluate it without launching a configuration backup.
+					// Re-evaluate it without launching a backup.
 					recheck = true
 					delay = time.Minute
-				}
-			}
-			if err == nil && opt.S3.Enabled && opt.Interval > 0 && opt.Interval <= 365*24*60 {
-				legacyDelay := time.Duration(opt.Interval) * time.Minute
-				if delay == 0 || legacyDelay < delay || (recheck && legacyDelay == delay) {
-					delay = legacyDelay
-					full = false
-					recheck = false
 				}
 			}
 			if expiry, expiryErr := b.store.NextRecoveryImportExpiry(b.ctx); expiryErr != nil {
@@ -156,20 +146,9 @@ func (b *Backup) schedule() {
 		}
 		b.scheduledCancel = cancel
 		b.scheduleMu.Unlock()
-		var operationErr error
-		if full {
-			_, operationErr = b.CreateRecoveryBackup(ctx, contractrecovery.BackupRequest{ConfirmMaintenance: true})
-		} else {
-			operationErr = b.Run(ctx)
-		}
+		_, operationErr := b.CreateRecoveryBackup(ctx, contractrecovery.BackupRequest{ConfirmMaintenance: true})
 		if operationErr != nil && ctx.Err() == nil && !errors.Is(operationErr, errBackupBusy) {
-			if full {
-				log.Warn("scheduled backup did not complete; consult backup history")
-			} else {
-				// The S3 configuration sync keeps no history; its error is the
-				// same text the manual backup.run RPC returns.
-				log.Warn("scheduled S3 configuration backup failed", "err", operationErr)
-			}
+			log.Warn("scheduled backup did not complete; consult backup history")
 		}
 		cancel()
 		b.scheduleMu.Lock()

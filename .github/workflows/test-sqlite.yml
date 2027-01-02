@@ -14,7 +14,7 @@ on:
       - 'scripts/build/**'
       - 'scripts/ci/compile-tests.sh'
       - 'pkg/backup/**'
-      - 'pkg/management/auth/**'
+      - 'pkg/management/**'
       - 'example/management-auth/**'
       - go.mod
       - go.sum
@@ -68,7 +68,7 @@ jobs:
         run: |
           flags=()
           if [[ "$CC" == musl-gcc ]]; then flags+=('-ldflags=-linkmode external -extldflags -static'); fi
-          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/backup/... ./pkg/management/auth             ./pkg/security/configchange ./pkg/update/maintenance
+          go test -count=1 -timeout=8m "${flags[@]}" -tags="${SQLITE_TAGS},stdlibjson,debug,fts5"             ./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip ./pkg/statistics             ./pkg/migrate ./pkg/node ./pkg/backup/... ./pkg/management/audit ./pkg/management/auth ./pkg/management/identity ./pkg/management/oidclogin ./pkg/management/traffic             ./pkg/update/maintenance
       # tests.yml runs the other packages under the race detector, but with the
       # linked driver. Race-test the embedded driver releases use, and the
       # packages that workflow does not list.
@@ -78,7 +78,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           go test -race -count=1 -timeout=8m -tags=sqlite_purego \
-            ./pkg/db/sqlite ./pkg/net/dns/fakeip ./pkg/migrate ./pkg/security/configchange
+            ./pkg/db/sqlite ./pkg/net/dns/fakeip ./pkg/migrate
       - name: Verify static test binary has no loader or SQLite dependency
         if: matrix.backend == 'cgo-static'
         run: |
@@ -114,7 +114,7 @@ jobs:
             export TMPDIR
           fi
           packages=(./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
-            ./pkg/statistics ./pkg/migrate ./pkg/security/configchange ./pkg/update/maintenance)
+            ./pkg/statistics ./pkg/migrate ./pkg/update/maintenance)
           if [[ "$RUNNER_OS" != Windows ]]; then
             packages+=(./pkg/node ./pkg/backup/...)
           else
@@ -146,7 +146,7 @@ jobs:
       - name: Cross-compile desktop regression executables without running them
         run: |
           common=(./pkg/db/sqlite ./pkg/store/... ./pkg/net/dns/fakeip
-            ./pkg/statistics ./pkg/migrate ./pkg/security/configchange
+            ./pkg/statistics ./pkg/migrate
             ./pkg/update/maintenance ./pkg/node)
           darwin=(./pkg/backup/...)
           windows=(./pkg/backup/internal/backupfs

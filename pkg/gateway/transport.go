@@ -3,13 +3,14 @@ package gateway
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
@@ -73,12 +74,9 @@ func (p *TransportPool) borrow(s Selection, origin string, u contract.Upstream) 
 	if e == nil {
 		config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.ServerName}
 		if u.TrustPEM != "" {
-			roots, err := x509.SystemCertPool()
+			roots, err := cert.LoadRootCAs(u.TrustPEM)
 			if err != nil {
-				roots = x509.NewCertPool()
-			}
-			if !roots.AppendCertsFromPEM([]byte(u.TrustPEM)) {
-				return nil, nil, errors.New("upstream trust contains no certificates")
+				return nil, nil, fmt.Errorf("upstream trust: %w", err)
 			}
 			config.RootCAs = roots
 		}

@@ -6,6 +6,9 @@ import (
 	"io"
 	"net"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/socks5/tools"
@@ -14,6 +17,12 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/net/relay"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
 )
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolSocks5, func(c contractinbound.Socks5Protocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		return NewServer(ServerConfig{Authenticate: s.Verify("socks5"), Username: c.Username, Password: c.Password, UDP: c.UDP}, lis, s.Handler)
+	})
+}
 
 func (s *Server) startUDPServer() error {
 	packet, err := s.lis.Packet(s.ctx)

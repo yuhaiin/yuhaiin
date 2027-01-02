@@ -3,8 +3,9 @@ package inbound
 import (
 	"fmt"
 	"net/netip"
-	"reflect"
 	"strings"
+
+	"github.com/Asutorufa/yuhaiin/pkg/utils/variant"
 )
 
 const (
@@ -51,7 +52,7 @@ const (
 // of configurations saved before explicit modes were introduced.
 type Authentication struct {
 	Mode  string   `json:"mode,omitzero"`
-	Users []string `json:"users"`
+	Users []string `json:"users" export:"omit"`
 }
 
 func (a *Authentication) EffectiveMode() string {
@@ -274,57 +275,25 @@ type QUICNetwork struct {
 
 func (QUICNetwork) NetworkType() string { return NetworkQUIC }
 
+var networks = variant.Of[Network]("network")
+
 func NewTypedNetwork[T NetworkVariant](value T) Network {
-	var network Network
-	variant := typedVariantPointer(value)
-	setTaggedVariant(&network, variant.Interface().(NetworkVariant).NetworkType(), variant)
-	return network
+	object := variant.Pointer(value)
+	return networks.Make(object.(NetworkVariant).NetworkType(), object)
 }
 
+// Variant returns the pointer to the network's concrete object.
 func (n Network) Variant() (NetworkVariant, error) {
-	switch n.Type {
-	case NetworkEmpty:
-		if n.Empty == nil {
-			return nil, fmt.Errorf("network %s missing %s field", n.Type, NetworkEmpty)
-		}
-		return n.Empty, nil
-	case NetworkTCPUDP:
-		if n.TCPUDP == nil {
-			return nil, fmt.Errorf("network %s missing %s field", n.Type, NetworkTCPUDP)
-		}
-		return n.TCPUDP, nil
-	case NetworkQUIC:
-		if n.QUIC == nil {
-			return nil, fmt.Errorf("network %s missing %s field", n.Type, NetworkQUIC)
-		}
-		return n.QUIC, nil
-	default:
-		return nil, fmt.Errorf("unknown network type %q", n.Type)
+	active, err := networks.Active(n)
+	if err != nil {
+		return nil, err
 	}
+	return active.(NetworkVariant), nil
 }
 
 func (n Network) Validate() error {
-	if _, err := n.Variant(); err != nil {
-		return err
-	}
-	if n.nonNilCount() != 1 {
-		return fmt.Errorf("network %s must have exactly one concrete field", n.Type)
-	}
-	return nil
-}
-
-func (n Network) nonNilCount() int {
-	count := 0
-	if n.Empty != nil {
-		count++
-	}
-	if n.TCPUDP != nil {
-		count++
-	}
-	if n.QUIC != nil {
-		count++
-	}
-	return count
+	_, err := n.Variant()
+	return err
 }
 
 type Protocol struct {
@@ -380,14 +349,14 @@ type MasqueProtocol struct {
 func (MasqueProtocol) ProtocolType() string { return ProtocolMasque }
 
 type HTTPProtocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 	Password string `json:"password" secret:"true"`
 }
 
 func (HTTPProtocol) ProtocolType() string { return ProtocolHTTP }
 
 type Socks5Protocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 	Password string `json:"password" secret:"true"`
 	UDP      bool   `json:"udp"`
 }
@@ -402,14 +371,14 @@ type YuubinsyaProtocol struct {
 func (YuubinsyaProtocol) ProtocolType() string { return ProtocolYuubinsya }
 
 type MixedProtocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 	Password string `json:"password" secret:"true"`
 }
 
 func (MixedProtocol) ProtocolType() string { return ProtocolMixed }
 
 type Socks4AProtocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 }
 
 func (Socks4AProtocol) ProtocolType() string { return ProtocolSocks4A }
@@ -471,7 +440,7 @@ type WireguardProtocol struct {
 
 type WireguardPeer struct {
 	PublicKey    string   `json:"publicKey"`
-	PreSharedKey string   `json:"preSharedKey,omitzero"`
+	PreSharedKey string   `json:"preSharedKey,omitzero" secret:"true"`
 	AllowedIPs   []string `json:"allowedIps"`
 }
 
@@ -500,7 +469,7 @@ type SSHProtocol struct {
 	NamespaceMode string `json:"namespaceMode,omitzero"`
 	CgroupRoot    string `json:"cgroupRoot,omitzero"`
 	HostKey       string `json:"hostKey" secret:"true"`
-	Username      string `json:"username"`
+	Username      string `json:"username" export:"omit"`
 	AuthorizedKey string `json:"authorizedKey"`
 	UID           uint32 `json:"uid"`
 	GID           uint32 `json:"gid"`
@@ -627,169 +596,25 @@ type NoneProtocol struct{}
 
 func (NoneProtocol) ProtocolType() string { return ProtocolNone }
 
+var protocols = variant.Of[Protocol]("protocol")
+
 func NewTypedProtocol[T ProtocolVariant](value T) Protocol {
-	var protocol Protocol
-	variant := typedVariantPointer(value)
-	setTaggedVariant(&protocol, variant.Interface().(ProtocolVariant).ProtocolType(), variant)
-	return protocol
+	object := variant.Pointer(value)
+	return protocols.Make(object.(ProtocolVariant).ProtocolType(), object)
 }
 
+// Variant returns the pointer to the protocol's concrete object.
 func (p Protocol) Variant() (ProtocolVariant, error) {
-	switch p.Type {
-	case ProtocolMasque:
-		if p.Masque == nil {
-			return nil, fmt.Errorf("protocol %s missing masque field", p.Type)
-		}
-		return p.Masque, nil
-	case ProtocolHysteria2:
-		if p.Hysteria2 == nil {
-			return nil, fmt.Errorf("protocol %s missing hysteria2 field", p.Type)
-		}
-		return p.Hysteria2, nil
-	case ProtocolHTTP:
-		if p.HTTP == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolHTTP)
-		}
-		return p.HTTP, nil
-	case ProtocolSocks5:
-		if p.Socks5 == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolSocks5)
-		}
-		return p.Socks5, nil
-	case ProtocolYuubinsya:
-		if p.Yuubinsya == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolYuubinsya)
-		}
-		return p.Yuubinsya, nil
-	case ProtocolMixed:
-		if p.Mixed == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolMixed)
-		}
-		return p.Mixed, nil
-	case ProtocolSocks4A:
-		if p.Socks4A == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolSocks4A)
-		}
-		return p.Socks4A, nil
-	case ProtocolTProxy:
-		if p.TProxy == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolTProxy)
-		}
-		return p.TProxy, nil
-	case ProtocolRedir:
-		if p.Redir == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolRedir)
-		}
-		return p.Redir, nil
-	case ProtocolSSH:
-		if p.SSH == nil {
-			return nil, fmt.Errorf("protocol %s missing ssh field", p.Type)
-		}
-		return p.SSH, nil
-	case ProtocolSSTP:
-		if p.SSTP == nil {
-			return nil, fmt.Errorf("protocol %s missing sstp field", p.Type)
-		}
-		return p.SSTP, nil
-	case ProtocolLANLink:
-		if p.LANLink == nil {
-			return nil, fmt.Errorf("protocol %s missing lan_link field", p.Type)
-		}
-		return p.LANLink, nil
-	case ProtocolWireguard:
-		if p.Wireguard == nil {
-			return nil, fmt.Errorf("protocol %s missing wireguard field", p.Type)
-		}
-		return p.Wireguard, nil
-	case ProtocolTun:
-		if p.Tun == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolTun)
-		}
-		return p.Tun, nil
-	case ProtocolKrunlet:
-		if p.Krunlet == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolKrunlet)
-		}
-		return p.Krunlet, nil
-	case ProtocolReverseTCP:
-		if p.ReverseTCP == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolReverseTCP)
-		}
-		return p.ReverseTCP, nil
-	case ProtocolNone:
-		if p.None == nil {
-			return nil, fmt.Errorf("protocol %s missing %s field", p.Type, ProtocolNone)
-		}
-		return p.None, nil
-	default:
-		return nil, fmt.Errorf("unknown protocol type %q", p.Type)
+	active, err := protocols.Active(p)
+	if err != nil {
+		return nil, err
 	}
+	return active.(ProtocolVariant), nil
 }
 
 func (p Protocol) Validate() error {
-	if _, err := p.Variant(); err != nil {
-		return err
-	}
-	if p.nonNilCount() != 1 {
-		return fmt.Errorf("protocol %s must have exactly one concrete field", p.Type)
-	}
-	return nil
-}
-
-func (p Protocol) nonNilCount() int {
-	count := 0
-	if p.Hysteria2 != nil {
-		count++
-	}
-	if p.Masque != nil {
-		count++
-	}
-	if p.HTTP != nil {
-		count++
-	}
-	if p.Socks5 != nil {
-		count++
-	}
-	if p.Yuubinsya != nil {
-		count++
-	}
-	if p.Mixed != nil {
-		count++
-	}
-	if p.Socks4A != nil {
-		count++
-	}
-	if p.TProxy != nil {
-		count++
-	}
-	if p.Redir != nil {
-		count++
-	}
-	if p.Tun != nil {
-		count++
-	}
-	if p.LANLink != nil {
-		count++
-	}
-	if p.Wireguard != nil {
-		count++
-	}
-	if p.SSTP != nil {
-		count++
-	}
-	if p.SSH != nil {
-		count++
-	}
-	if p.Krunlet != nil {
-		count++
-	}
-	if p.ReverseTCP != nil {
-		count++
-	}
-	if p.None != nil {
-		count++
-	}
-	return count
+	_, err := p.Variant()
+	return err
 }
 
 type Transport struct {
@@ -882,63 +707,11 @@ type ProxyTransport struct{}
 
 func (ProxyTransport) TransportType() string { return TransportProxy }
 
+var transports = variant.Of[Transport]("transport")
+
 func NewTypedTransport[T TransportVariant](value T) Transport {
-	var transport Transport
-	variant := typedVariantPointer(value)
-	setTaggedVariant(&transport, variant.Interface().(TransportVariant).TransportType(), variant)
-	return transport
-}
-
-func typedVariantPointer[T any](value T) reflect.Value {
-	variant := reflect.ValueOf(value)
-	if !variant.IsValid() {
-		panic("nil inbound variant")
-	}
-	if variant.Kind() == reflect.Pointer {
-		if variant.IsNil() {
-			variant = reflect.New(variant.Type().Elem())
-		}
-		return variant
-	}
-	pointer := reflect.New(variant.Type())
-	pointer.Elem().Set(variant)
-	return pointer
-}
-
-func setTaggedVariant(target any, typ string, variant reflect.Value) {
-	out := reflect.ValueOf(target)
-	if out.Kind() != reflect.Pointer || out.IsNil() {
-		panic("inbound tagged object target must be a non-nil pointer")
-	}
-	out = out.Elem()
-	typeField := out.FieldByName("Type")
-	if !typeField.IsValid() || !typeField.CanSet() || typeField.Kind() != reflect.String {
-		panic(fmt.Sprintf("inbound tagged object %s has no settable Type field", out.Type()))
-	}
-	typeField.SetString(typ)
-
-	outType := out.Type()
-	for i := 0; i < out.NumField(); i++ {
-		fieldInfo := outType.Field(i)
-		if jsonTagName(fieldInfo.Tag.Get("json")) != typ {
-			continue
-		}
-		field := out.Field(i)
-		if !field.CanSet() || !variant.Type().AssignableTo(field.Type()) {
-			panic(fmt.Sprintf("inbound tagged object field %s cannot accept %s", fieldInfo.Name, variant.Type()))
-		}
-		field.Set(variant)
-		return
-	}
-	panic(fmt.Sprintf("inbound tagged object %s has no variant field for %q", out.Type(), typ))
-}
-
-func jsonTagName(tag string) string {
-	name, _, _ := strings.Cut(tag, ",")
-	if name == "-" {
-		return ""
-	}
-	return name
+	object := variant.Pointer(value)
+	return transports.Make(object.(TransportVariant).TransportType(), object)
 }
 
 type ServerTLSConfig struct {
@@ -954,106 +727,18 @@ type Certificate struct {
 	KeyFile    string `json:"keyFile" privilege:"secrets:manage"`
 }
 
+// Variant returns the pointer to the transport's concrete object.
 func (t Transport) Variant() (TransportVariant, error) {
-	switch t.Type {
-	case TransportNormal:
-		if t.Normal == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportNormal)
-		}
-		return t.Normal, nil
-	case TransportTLS:
-		if t.TLS == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportTLS)
-		}
-		return t.TLS, nil
-	case TransportMux:
-		if t.Mux == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportMux)
-		}
-		return t.Mux, nil
-	case TransportHTTP2:
-		if t.HTTP2 == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportHTTP2)
-		}
-		return t.HTTP2, nil
-	case TransportWebSocket:
-		if t.WebSocket == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportWebSocket)
-		}
-		return t.WebSocket, nil
-	case TransportReality:
-		if t.Reality == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportReality)
-		}
-		return t.Reality, nil
-	case TransportTLSAuto:
-		if t.TLSAuto == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportTLSAuto)
-		}
-		return t.TLSAuto, nil
-	case TransportHTTPMock:
-		if t.HTTPMock == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportHTTPMock)
-		}
-		return t.HTTPMock, nil
-	case TransportAEAD:
-		if t.AEAD == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportAEAD)
-		}
-		return t.AEAD, nil
-	case TransportProxy:
-		if t.Proxy == nil {
-			return nil, fmt.Errorf("transport %s missing %s field", t.Type, TransportProxy)
-		}
-		return t.Proxy, nil
-	default:
-		return nil, fmt.Errorf("unknown transport type %q", t.Type)
+	active, err := transports.Active(t)
+	if err != nil {
+		return nil, err
 	}
+	return active.(TransportVariant), nil
 }
 
 func (t Transport) Validate() error {
-	if _, err := t.Variant(); err != nil {
-		return err
-	}
-	if t.nonNilCount() != 1 {
-		return fmt.Errorf("transport %s must have exactly one concrete field", t.Type)
-	}
-	return nil
-}
-
-func (t Transport) nonNilCount() int {
-	count := 0
-	if t.Normal != nil {
-		count++
-	}
-	if t.TLS != nil {
-		count++
-	}
-	if t.Mux != nil {
-		count++
-	}
-	if t.HTTP2 != nil {
-		count++
-	}
-	if t.WebSocket != nil {
-		count++
-	}
-	if t.Reality != nil {
-		count++
-	}
-	if t.TLSAuto != nil {
-		count++
-	}
-	if t.HTTPMock != nil {
-		count++
-	}
-	if t.AEAD != nil {
-		count++
-	}
-	if t.Proxy != nil {
-		count++
-	}
-	return count
+	_, err := t.Variant()
+	return err
 }
 
 func (i Inbound) Validate() error {

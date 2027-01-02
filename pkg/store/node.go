@@ -43,6 +43,8 @@ type NodeQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+const selectNode = `SELECT data_json FROM nodes_v2 WHERE id=?`
+
 func (s *NodeStore) Save(ctx context.Context, node contractnode.Node, updatedAt int64) error {
 	if s == nil || s.db == nil {
 		return errors.New("node store database is nil")
@@ -55,7 +57,7 @@ func (s *NodeStore) Save(ctx context.Context, node contractnode.Node, updatedAt 
 	if err := SaveNode(ctx, tx, node, updatedAt); err != nil {
 		return err
 	}
-	if err := validateNodeDependencies(ctx, tx); err != nil {
+	if err := validateNodeDependencies(ctx, tx, node); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -134,7 +136,7 @@ func (s *NodeStore) ReplaceRemote(ctx context.Context, group string, nodes []con
 			return err
 		}
 	}
-	if err := validateNodeDependencies(ctx, tx); err != nil {
+	if err := validateNodeDependencies(ctx, tx, nodes...); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -147,11 +149,31 @@ func SaveNode(ctx context.Context, execer NodeExecer, node contractnode.Node, up
 	if handled, err := protectedTransaction(ctx, execer, func(tx any) error { return SaveNode(ctx, tx.(NodeExecer), node, updatedAt) }); handled {
 		return err
 	}
-	merged, err := mergeProtected(ctx, execer, node, `SELECT data_json FROM nodes_v2 WHERE id=?`, node.ID)
+	merged, err := mergeProtected(ctx, execer, node, selectNode, node.ID)
 	if err != nil {
 		return err
 	}
-	node = merged
+	return writeNode(ctx, execer, merged, updatedAt)
+}
+
+// Update replaces the node named id with the result of edit, which gets the
+// stored value or a zero one. It returns what was stored.
+func (s *NodeStore) Update(ctx context.Context, id string, updatedAt int64, edit func(previous contractnode.Node) (contractnode.Node, error)) (contractnode.Node, error) {
+	if s == nil || s.db == nil {
+		return contractnode.Node{}, errors.New("node store database is nil")
+	}
+	return updateProtected(ctx, s.db, selectNode, id, edit, func(tx *sql.Tx, next contractnode.Node) (contractnode.Node, error) {
+		if err := writeNode(ctx, tx, next, updatedAt); err != nil {
+			return next, err
+		}
+		if err := validateNodeDependencies(ctx, tx, next); err != nil {
+			return next, err
+		}
+		return getNode(ctx, tx, next.ID)
+	})
+}
+
+func writeNode(ctx context.Context, execer NodeExecer, node contractnode.Node, updatedAt int64) (err error) {
 	if len(node.Chain) != 0 && node.Chain[0].LANLink != nil && node.Chain[0].LANLink.PrivateKey == "" {
 		config := *node.Chain[0].LANLink
 		config.PrivateKey, err = transport.NewLANLinkPrivateKey()

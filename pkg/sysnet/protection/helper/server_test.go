@@ -110,9 +110,9 @@ func testPolicy() protection.Policy {
 
 func (h *harness) loaded() string { return h.fake.Loaded(pf.ProtectionAnchor) }
 
-func mustState(t *testing.T, path string) State {
+func mustState(t *testing.T, path string) protection.State {
 	t.Helper()
-	s, _, err := LoadState(path)
+	s, _, err := protection.LoadState(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestDisableSavesStateBeforeRemovingRules(t *testing.T) {
 	var orderErr error
 	h.fake.OnCall = func(call string) {
 		if strings.Contains(call, "-a "+pf.ProtectionAnchor+" -F rules") {
-			if s, _, _ := LoadState(h.cfg.StateFile); s.Enabled {
+			if s, _, _ := protection.LoadState(h.cfg.StateFile); s.Enabled {
 				orderErr = errors.New("rules removed before the disabled state was saved")
 			}
 		}
@@ -470,7 +470,7 @@ func TestRecoveryWithoutService(t *testing.T) {
 	var orderErr error
 	h.fake.OnCall = func(call string) {
 		if strings.Contains(call, "-F rules") {
-			if s, _, _ := LoadState(h.cfg.StateFile); s.Enabled {
+			if s, _, _ := protection.LoadState(h.cfg.StateFile); s.Enabled {
 				orderErr = errors.New("rules removed before the disabled state was saved")
 			}
 		}

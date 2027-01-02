@@ -31,39 +31,14 @@ func policyWithMonitoringDefaults(config contract.Selector, defaults contract.Mo
 		return config
 	}
 	p := *config.Policy
-	probe := defaults.Probe
-	if p.Probe != nil {
-		probe = p.Probe.Effective()
-	}
+	probe, speed, upload := defaults.SelectorSchedules(p)
 	if p.LatencyTarget == "" {
 		p.LatencyTarget = probe.LatencyTarget
 	}
 	if p.UDPLatencyTarget == "" {
 		p.UDPLatencyTarget = probe.DNSAddress + "/" + probe.DNSDomain
 	}
-	if p.SpeedTarget == "" {
-		speed := defaults.Speed
-		if p.PeriodicSpeed != nil {
-			speed = p.PeriodicSpeed.Effective()
-		}
-		p.SpeedTarget = speed.Test.URL
-		if p.SpeedTest != nil && p.SpeedTest.URL != "" {
-			p.SpeedTarget = p.SpeedTest.URL
-		}
-	}
-	if p.UploadTarget == "" {
-		speed := contract.SpeedSchedule{}.WithDirection("upload")
-		if defaults.UploadSpeed != nil {
-			speed = defaults.UploadSpeed.WithDirection("upload")
-		}
-		if p.PeriodicUpload != nil {
-			speed = p.PeriodicUpload.WithDirection("upload")
-		}
-		p.UploadTarget = speed.Test.URL
-		if p.UploadTest != nil && p.UploadTest.URL != "" {
-			p.UploadTarget = p.UploadTest.URL
-		}
-	}
+	p.SpeedTarget, p.UploadTarget = speed.Test.URL, upload.Test.URL
 	if p.FailureThreshold == 0 {
 		p.FailureThreshold = probe.FailureThreshold
 	}
@@ -90,25 +65,6 @@ func probePeriodMS(probe contract.ProbeSchedule) int64 {
 	return int64(float64(probe.IntervalMS)*(1+probe.Jitter)) + 2*probe.TimeoutMS
 }
 
-func selectorSchedules(p contract.SelectorPolicy, defaults contract.MonitoringConfig) (contract.ProbeSchedule, contract.SpeedSchedule, contract.SpeedSchedule) {
-	probe := defaults.Probe
-	if p.Probe != nil {
-		probe = p.Probe.Effective()
-	}
-	speed := defaults.Speed
-	if p.PeriodicSpeed != nil {
-		speed = p.PeriodicSpeed.Effective()
-	}
-	upload := contract.SpeedSchedule{}.WithDirection("upload")
-	if defaults.UploadSpeed != nil {
-		upload = defaults.UploadSpeed.WithDirection("upload")
-	}
-	if p.PeriodicUpload != nil {
-		upload = p.PeriodicUpload.WithDirection("upload")
-	}
-	return probe, speed, upload
-}
-
 // validateSelectorEvidence refuses a policy that contradicts itself. Manual
 // measurements remain a supported source, so an absent schedule is only a warning.
 func validateSelectorEvidence(config contract.Selector, defaults contract.MonitoringConfig) error {
@@ -120,7 +76,7 @@ func validateSelectorEvidence(config contract.Selector, defaults contract.Monito
 	if p.Mode == "manual" || p.Locked {
 		return nil
 	}
-	probe, _, _ := selectorSchedules(p, defaults)
+	probe, _, _ := defaults.SelectorSchedules(p)
 	if selectorNeedsRTT(p) && probe.Enabled {
 		if required := int64(p.MinSamples-1) * probePeriodMS(probe); p.MaxAgeMS < required {
 			return fmt.Errorf("selector %q: maxAgeMs must be at least %d to retain %d samples at the probe interval", config.Name, required, p.MinSamples)
@@ -147,7 +103,7 @@ func selectorEvidenceGap(config contract.Selector, defaults contract.MonitoringC
 	if p.Mode == "manual" || p.Locked || p.Fallback == "selected" {
 		return ""
 	}
-	probe, speed, upload := selectorSchedules(p, defaults)
+	probe, speed, upload := defaults.SelectorSchedules(p)
 	switch {
 	case selectorNeedsRTT(p) && (!probe.Enabled || !slices.ContainsFunc(probe.Kinds, func(kind string) bool { return kind == "https" || kind == "dns" || kind == "udp" })):
 		return "enabled https or dns probes"
@@ -170,7 +126,7 @@ func (s *selectorRuntime) scheduleLocked() {
 		if p.Mode == "manual" || p.Locked {
 			continue
 		}
-		probe, speed, upload := selectorSchedules(p, s.defaults)
+		probe, speed, upload := s.defaults.SelectorSchedules(p)
 		for _, candidate := range p.Candidates {
 			n, ok := s.nodes[candidate.NodeID]
 			if !ok || !n.Enabled || !candidate.Enabled {
@@ -219,27 +175,12 @@ func (s *selectorRuntime) scheduleLocked() {
 					jobs = append(jobs, probeJob{group: fmt.Sprintf("probe:%d", probe.Concurrency), key: key, cooldown: time.Duration(probe.CooldownMS) * time.Millisecond, failureThreshold: probe.FailureThreshold, signature: nodeSignature + fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(probe)))), interval: time.Duration(probe.IntervalMS) * time.Millisecond, timeout: 2 * time.Duration(probe.TimeoutMS) * time.Millisecond, jitter: probe.Jitter, concurrency: probe.Concurrency, run: func(ctx context.Context) error { return s.runProbe(ctx, n, probe, req) }})
 				}
 			}
-			for _, direction := range []struct {
-				schedule     contract.SpeedSchedule
-				override     *contract.SpeedTestRequest
-				target, name string
-			}{{speed, p.SpeedTest, p.SpeedTarget, "download"}, {upload, p.UploadTest, p.UploadTarget, "upload"}} {
-				schedule := direction.schedule.WithDirection(direction.name)
+			for i, schedule := range [...]contract.SpeedSchedule{speed, upload} {
 				if !schedule.Enabled || !monitoringAllowed(s.platform, s.network, schedule.AllowMobile, schedule.AllowMetered) {
 					continue
 				}
-				request := schedule.Test
-				if direction.override != nil {
-					request = *direction.override
-				}
-				if request.Direction == "" {
-					request.Direction = direction.name
-				}
-				if direction.target != "" {
-					request.URL = direction.target
-				}
-				request = request.Effective()
-				if request.Direction != direction.name || request.Validate() != nil {
+				request := schedule.Test.Effective()
+				if request.Direction != [...]string{"download", "upload"}[i] || request.Validate() != nil {
 					continue
 				}
 				// As with health probes, only equivalent execution settings can

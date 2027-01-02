@@ -4,6 +4,10 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
+	"io"
+
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit"
@@ -24,19 +28,15 @@ func NewOutbound(c node.Fortinet, up netapi.Proxy) (netapi.Proxy, error) {
 	}
 	var roots *x509.CertPool
 	if c.CACertPEM != "" {
-		roots, err = x509.SystemCertPool()
-		if err != nil || roots == nil {
-			roots = x509.NewCertPool()
-		}
-		if !roots.AppendCertsFromPEM([]byte(c.CACertPEM)) {
-			return nil, errors.New("fortinet: invalid CA PEM")
+		if roots, err = cert.LoadRootCAs(c.CACertPEM); err != nil {
+			return nil, fmt.Errorf("fortinet: %w", err)
 		}
 	}
-	return vpnkit.NewOutbound("fortinet", int(c.MTU), func(ctx context.Context, tun string) (client.Session, client.Result, error) {
+	return vpnkit.NewOutbound("fortinet", int(c.MTU), func(ctx context.Context, device io.ReadWriteCloser) (client.Session, client.Result, error) {
 		s, res, e := Dial(ctx, Config{Server: host, Port: port, Username: c.Username, Password: c.Password,
 			Realm: c.Realm, Token: c.Token, TOTPSecret: c.TOTPSecret, RootCAs: roots,
 			Insecure: c.InsecureSkipVerify, NoDTLS: c.DisableDTLS || vpnkit.IsChained(up),
-			TUNName: tun, DialContext: vpnkit.EndpointDialer(up)})
+			Device: device, DialContext: vpnkit.EndpointDialer(up)})
 		return s, res, e
 	}, c.TCPSettings)
 }

@@ -39,7 +39,7 @@ func deployment(t *testing.T, native bool) (string, *age.HybridIdentity) {
 	if err := backupstore.New(db.DB()).RecordRecoveryRuntime(t.Context(), contractrecovery.Runtime{ManagementAuth: true, ManagementTLS: "self_signed", WorkingDirectory: directory}); err != nil {
 		t.Fatal(err)
 	}
-	if err := backupstore.New(db.DB()).Save(t.Context(), contract.Option{InstanceName: "fixture-source", Interval: 3600, S3: contract.S3{Enabled: true, AccessKey: "fixture-access", SecretKey: "fixture-secret", Bucket: "fixture", EndpointURL: "https://example.invalid"}}); err != nil {
+	if err := backupstore.New(db.DB()).Save(t.Context(), contract.Option{S3: contract.S3{Enabled: true, AccessKey: "fixture-access", SecretKey: "fixture-secret", Bucket: "fixture", EndpointURL: "https://example.invalid"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := managementtls.LoadOrCreate(directory, []string{"localhost"}); err != nil {
@@ -64,7 +64,7 @@ func deployment(t *testing.T, native bool) (string, *age.HybridIdentity) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.NewGatewayStore(db.DB()).Save(t.Context(), gateway.Config{Gateways: []gateway.Gateway{{ID: "site", Name: "Site", CertificateFile: "site.crt", KeyFile: "site.key", Default: gateway.Action{Type: "reject", Status: 503}}}}); err != nil {
+	if _, err := store.NewGatewayStore(db.DB()).Save(t.Context(), gateway.Config{Gateways: []gateway.Gateway{{ID: "site", Name: "Site", Listener: &gateway.Listener{Listen: "127.0.0.1:0", CertificateFile: "site.crt", KeyFile: "site.key"}, Fallback: gateway.Action{Type: "reject", Status: 503}}}}); err != nil {
 		t.Fatal(err)
 	}
 	paths := []string{"logs/huge.log", "cache/large.tmp"}

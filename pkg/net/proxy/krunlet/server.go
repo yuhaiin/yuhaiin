@@ -15,6 +15,9 @@ import (
 	"sync"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
@@ -35,6 +38,20 @@ type Server struct {
 	peers    map[net.Conn]struct{}
 	closed   bool
 	wg       sync.WaitGroup
+}
+
+func init() {
+	register.RegisterStandaloneServer(contractinbound.ProtocolKrunlet, func(c contractinbound.KrunletProtocol, s register.Server) (netapi.Accepter, error) {
+		if s.Inbound.Network.Type != contractinbound.NetworkEmpty {
+			return nil, errors.New("krunlet inbound requires empty network")
+		}
+		for _, transport := range s.Inbound.Transports {
+			if transport.Type != contractinbound.TransportNormal {
+				return nil, errors.New("krunlet inbound does not support additional transports")
+			}
+		}
+		return NewServer(c.Socket, s.Handler)
+	})
 }
 
 func NewServer(path string, handler netapi.Handler) (*Server, error) {

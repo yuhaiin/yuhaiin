@@ -10,12 +10,15 @@ import (
 	"sync"
 	"sync/atomic"
 
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
+
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2/internal/obfs"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
 )
 
 // Packet IDs must be unique across listeners and reconnects, not just within a
@@ -30,6 +33,28 @@ type Server struct {
 	closeOnce sync.Once
 	closeErr  error
 	redirect  io.Closer
+}
+
+func init() {
+	register.RegisterStandaloneServer(contract.ProtocolHysteria2, func(c contract.Hysteria2Protocol, s register.Server) (netapi.Accepter, error) {
+		if network := s.Inbound.Network; network.Type != contract.NetworkTCPUDP || network.TCPUDP.UDP != contract.UDPUdpOnly {
+			return nil, errors.New("hysteria2 requires tcp_udp network with udp_only")
+		}
+		tlsConfig, err := ytls.QUICServerConfig("hysteria2", s.Inbound.Transports, true)
+		if err != nil {
+			return nil, err
+		}
+		lis, err := register.Listen(s.Inbound)
+		if err != nil {
+			return nil, err
+		}
+		server, err := NewServer(c, tlsConfig, lis, s.Handler, s.Verify("hysteria2"))
+		if err != nil {
+			_ = lis.Close()
+			return nil, err
+		}
+		return server, nil
+	})
 }
 
 func NewServer(config contract.Hysteria2Protocol, tlsConfig *tls.Config, lis netapi.Listener, handler netapi.Handler, verifiers ...proxyauth.Verifier) (*Server, error) {

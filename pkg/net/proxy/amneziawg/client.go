@@ -12,6 +12,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	awgdevice "github.com/amnezia-vpn/amneziawg-go/v3/device"
@@ -19,7 +20,7 @@ import (
 
 type Client struct {
 	netapi.EmptyDispatch
-	network *wireguard.LightweightNetTun
+	network *lightweight.NetTun
 	engine  *awgdevice.Device
 	tcp     *dialer.HappyEyeballsv2Dialer[net.Conn]
 	once    sync.Once
@@ -42,7 +43,7 @@ func NewClient(cfg contractnode.AmneziaWG, upstream netapi.Proxy) (*Client, erro
 			return nil, err
 		}
 	}
-	ips, err := wireguard.ParseEndpoints(cfg.Endpoint)
+	ips, err := lightweight.ParseLocalAddresses(cfg.Endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("amneziawg: client addresses: %w", err)
 	}
@@ -50,7 +51,7 @@ func NewClient(cfg contractnode.AmneziaWG, upstream netapi.Proxy) (*Client, erro
 	if mtu == 0 {
 		mtu = 1400
 	}
-	network, err := wireguard.CreateLightweightNetTUNWithOptions(ips, mtu, cfg.TCPSettings)
+	network, err := lightweight.NewNetTunWithTCP(ips, mtu, cfg.TCPSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +93,7 @@ func (c *Client) PacketConn(ctx context.Context, _ netapi.Address) (net.PacketCo
 	if err != nil {
 		return nil, err
 	}
-	return wireguard.NewWrapGoNetUdpConn(context.WithoutCancel(ctx), conn), nil
+	return lightweight.NewPacketConn(context.WithoutCancel(ctx), conn), nil
 }
 
 func (c *Client) Ping(context.Context, netapi.Address) (uint64, error) {

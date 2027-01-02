@@ -2,11 +2,10 @@ package recovery
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,27 +17,23 @@ import (
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	backupstore "github.com/Asutorufa/yuhaiin/pkg/store/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicfile"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
-const pointCleanupJournal = ".recovery-point-cleanup.json"
+const (
+	pointPrefix   = ".recovery-point-"
+	pruningPrefix = ".recovery-pruning-"
+)
 const maxPointCleanup = 32
 
 type pointRecord struct {
 	id      string
 	created time.Time
-	digest  string
 	state   string
 }
-type pointCleanupIntent struct {
-	Version int    `json:"version"`
-	ID      string `json:"id"`
-	SHA256  string `json:"sha256"`
-}
 
-func pointName(id string) string        { return ".recovery-point-" + id }
-func pointGarbageName(id string) string { return ".recovery-pruning-" + id }
+func pointName(id string) string        { return pointPrefix + id }
+func pointGarbageName(id string) string { return pruningPrefix + id }
 func validPointID(value string) bool {
 	u, err := uuid.Parse(value)
 	return err == nil && u != uuid.Nil() && u.String() == value
@@ -103,16 +98,8 @@ func PrunePointsWithLifecycle(ctx context.Context, directory string, owner *os.F
 	if err := pinConfiguredPoints(ctx, directory, pins); err != nil {
 		return result, errors.New("cannot inspect configured local-copy references; cleanup refused")
 	}
-	if intent, err := readPointCleanup(root); err != nil {
+	if err := sweepPrunedPoints(ctx, directory, root, pins); err != nil {
 		return result, err
-	} else if intent != nil {
-		if pins[intent.ID] {
-			return result, errors.New("pending cleanup now references a protected recovery point")
-		}
-		if err := finishPointCleanup(ctx, directory, root, *intent); err != nil {
-			return result, err
-		}
-		result.Deleted = append(result.Deleted, intent.ID)
 	}
 	points, unknown, err := readPointRecords(ctx, root)
 	if err != nil {
@@ -148,21 +135,19 @@ func PrunePointsWithLifecycle(ctx context.Context, directory string, owner *os.F
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		// Persist ownership before rename/unlink. An interrupted deletion resumes
-		// even when its metadata file was among the already removed children.
 		if err := requireUnusedPoint(directory, point.id); err != nil {
 			result.Protected++
 			continue
 		}
-		intent := pointCleanupIntent{Version: 1, ID: point.id, SHA256: point.digest}
-		data, err := json.Marshal(intent)
-		if err != nil {
+		// The rename comes first: an interrupted deletion never leaves a partial
+		// directory that looks like a usable copy, and the next run sweeps it.
+		if err := root.Rename(pointName(point.id), pointGarbageName(point.id)); err != nil {
 			return result, err
 		}
-		if err := writePointIntent(directory, data); err != nil {
+		if err := backupfs.SyncDirectory(directory); err != nil {
 			return result, err
 		}
-		if err := finishPointCleanup(ctx, directory, root, intent); err != nil {
+		if err := root.RemoveAll(pointGarbageName(point.id)); err != nil {
 			return result, err
 		}
 		result.Deleted = append(result.Deleted, point.id)
@@ -188,7 +173,7 @@ func readPointRecords(ctx context.Context, root *os.Root) ([]pointRecord, int, e
 			if scanned > 16384 {
 				return nil, 0, errors.New("local rollback-copy directory scan exceeds its bound")
 			}
-			id, point := strings.CutPrefix(entry.Name(), ".recovery-point-")
+			id, point := strings.CutPrefix(entry.Name(), pointPrefix)
 			if !point {
 				continue
 			}
@@ -249,150 +234,32 @@ func readPointRecord(root *os.Root, id string) (pointRecord, error) {
 	if err := tx.validate(); err != nil {
 		return pointRecord{}, err
 	}
-	digest := sha256.Sum256(data)
-	return pointRecord{id: id, created: tx.CreatedAt, digest: hex.EncodeToString(digest[:]), state: state}, nil
+	return pointRecord{id: id, created: tx.CreatedAt, state: state}, nil
 }
 
-func readPointCleanup(root *os.Root) (*pointCleanupIntent, error) {
-	info, err := root.Lstat(pointCleanupJournal)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return nil, errors.New("invalid local point cleanup journal")
-	}
-	file, err := root.Open(pointCleanupJournal)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, 4097))
-	if err != nil || len(data) > 4096 {
-		return nil, errors.New("local point cleanup journal exceeds its bound")
-	}
-	var intent pointCleanupIntent
-	if err := json.Unmarshal(data, &intent); err != nil {
-		return nil, err
-	}
-	digest, err := hex.DecodeString(intent.SHA256)
-	if err != nil || len(digest) != 32 || hex.EncodeToString(digest) != intent.SHA256 || !validPointID(intent.ID) || intent.Version != 1 {
-		return nil, errors.New("invalid local point cleanup ownership")
-	}
-	return &intent, nil
-}
-
-func finishPointCleanup(ctx context.Context, directory string, root *os.Root, intent pointCleanupIntent) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := requireUnusedPoint(directory, intent.ID); err != nil {
-		return err
-	}
-	source, garbage := pointName(intent.ID), pointGarbageName(intent.ID)
-	info, err := root.Lstat(garbage)
-	if errors.Is(err, os.ErrNotExist) {
-		original, err := root.Lstat(source)
-		if errors.Is(err, os.ErrNotExist) {
-			return removePointIntent(directory, root)
-		}
-		if err != nil || !original.IsDir() || original.Mode()&os.ModeSymlink != 0 {
-			return errors.New("rollback-copy source changed before cleanup")
-		}
-		point, err := readPointRecord(root, intent.ID)
-		if err != nil || point.digest != intent.SHA256 {
-			return errors.New("rollback-copy metadata changed before cleanup")
-		}
-		if err := root.Rename(source, garbage); err != nil {
-			return err
-		}
-		if err := backupfs.SyncDirectory(directory); err != nil {
-			return err
-		}
-		info, err = root.Lstat(garbage)
-		if err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	} else if _, err := root.Lstat(source); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cleanup source and garbage locations conflict")
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("cleanup directory was replaced")
-	}
-	point, err := root.OpenRoot(garbage)
+// sweepPrunedPoints finishes deletions that an earlier run did not complete.
+func sweepPrunedPoints(ctx context.Context, directory string, root *os.Root, pins map[string]bool) error {
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return err
 	}
-	defer point.Close()
-	actual, err := point.Stat(".")
-	if err != nil || !os.SameFile(info, actual) {
-		return errors.New("cleanup directory ownership changed")
-	}
-	if err := removePointChildren(ctx, point, ".", 0); err != nil {
-		return err
-	}
-	current, err := root.Lstat(garbage)
-	if err != nil || !os.SameFile(info, current) {
-		return errors.New("cleanup directory changed before removal")
-	}
-	if err := root.Remove(garbage); err != nil {
-		return err
-	}
-	if err := backupfs.SyncDirectory(directory); err != nil {
-		return err
-	}
-	return removePointIntent(directory, root)
-}
-
-func removePointChildren(ctx context.Context, root *os.Root, name string, depth int) error {
-	if depth > 128 {
-		return errors.New("local point cleanup nesting exceeds its bound")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	directory, err := root.Open(name)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	for {
-		entries, readErr := directory.ReadDir(128)
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			child := filepath.Join(name, entry.Name())
-			if entry.IsDir() {
-				if err := removePointChildren(ctx, root, child, depth+1); err != nil {
-					return err
-				}
-			}
-			if err := root.Remove(child); err != nil {
-				return err
-			}
+	for _, entry := range entries {
+		id, pruning := strings.CutPrefix(entry.Name(), pruningPrefix)
+		if !pruning || !validPointID(id) || !entry.IsDir() || pins[id] || requireUnusedPoint(directory, id) != nil {
+			continue
 		}
-		if errors.Is(readErr, io.EOF) {
-			return nil
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if readErr != nil {
-			return readErr
+		if err := root.RemoveAll(entry.Name()); err != nil {
+			return err
 		}
 	}
-}
-
-func writePointIntent(directory string, data []byte) error {
-	if err := atomicfile.WriteFile(filepath.Join(directory, pointCleanupJournal), data, 0o600); err != nil {
+	// Earlier versions also kept a journal of the deletion in progress.
+	if err := root.Remove(".recovery-point-cleanup.json"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return backupfs.SyncDirectory(directory)
-}
-func removePointIntent(directory string, root *os.Root) error {
-	if err := root.Remove(pointCleanupJournal); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return backupfs.SyncDirectory(directory)
+	return nil
 }
 
 func requireUnusedPoint(directory, id string) error {

@@ -7,6 +7,8 @@ on:
       # Shared packages outside the stack are covered by the weekly run.
       - 'pkg/net/proxy/tun/**'
       - 'pkg/net/trafficcontrol/**'
+      - 'pkg/net/admission/**'
+      - 'pkg/net/fq/**'
       - 'pkg/net/relay/**'
       - 'pkg/net/nat/**'
       - 'scripts/bench/checksum_portable.py'
@@ -95,7 +97,7 @@ jobs:
             case "$GOOS" in
               darwin|windows|android)
                 go test -exec=true -run '^$' \
-                  ./pkg/net/trafficcontrol/... ./pkg/net/relay/... ./pkg/net/nat/... \
+                  ./pkg/net/trafficcontrol/... ./pkg/net/admission ./pkg/net/fq ./pkg/net/relay/... ./pkg/net/nat/... \
                   ./pkg/net/proxy/tun/... ./pkg/inbound/... ./pkg/net/proxy/hysteria2/...
                 ;;
             esac

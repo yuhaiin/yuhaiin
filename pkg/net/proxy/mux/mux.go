@@ -64,14 +64,10 @@ type MuxClient struct {
 	selector *rangeSelector
 }
 
-type Config struct {
-	Concurrency int32 `json:"concurrency"`
-}
+type Config = contractnode.Concurrency
 
 func init() {
-	register.RegisterProtocol("mux", func(config contractnode.Concurrency, dialer netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{Concurrency: config.Concurrency}, dialer)
-	})
+	register.RegisterProtocol("mux", NewClient)
 }
 
 func NewClient(config Config, dialer netapi.Proxy) (netapi.Proxy, error) {

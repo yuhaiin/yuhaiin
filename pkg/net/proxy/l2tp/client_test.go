@@ -3,9 +3,10 @@ package l2tp
 import (
 	"context"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"net"
 	"testing"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
 type refusingUpstream struct {

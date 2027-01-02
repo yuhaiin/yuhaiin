@@ -111,7 +111,11 @@ func writeType(out *bytes.Buffer, spec *ast.TypeSpec, indent string) error {
 			if optional || isPointer(field.Type) {
 				name += "?"
 			}
-			fmt.Fprintf(out, "%s  %s: %s;\n", indent, name, tsType(field.Type))
+			typ := tsType(field.Type)
+			if quoted(field) {
+				typ = "string"
+			}
+			fmt.Fprintf(out, "%s  %s: %s;\n", indent, name, typ)
 		}
 		fmt.Fprintf(out, "%s}\n", indent)
 	case *ast.InterfaceType:
@@ -193,6 +197,15 @@ func jsonName(field *ast.Field) (string, bool) {
 	}
 	parts := strings.Split(value, ",")
 	return parts[0], strings.Contains(value, "omitempty") || strings.Contains(value, "omitzero")
+}
+
+// quoted reports whether a number is encoded as a JSON string.
+func quoted(field *ast.Field) bool {
+	if field.Tag == nil {
+		return false
+	}
+	tag, err := strconv.Unquote(field.Tag.Value)
+	return err == nil && slices.Contains(strings.Split(reflectTag(tag, "json"), ",")[1:], "string")
 }
 
 func reflectTag(tag, key string) string {

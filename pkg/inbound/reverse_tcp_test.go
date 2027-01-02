@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"io"
 	"net"
-	"net/netip"
 	"testing"
 	"time"
 
-	contract "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 )
 
@@ -19,7 +17,7 @@ func TestReverseTCPHandsRawStreamToInboundHandler(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	handler := netapi.NewChannelHandler(t.Context())
-	server, err := contractProtocol(contract.NewTypedProtocol(contract.ReverseTCPProtocol{Target: "target.example:443"}), netapi.NewListener(listener, nil), handler, [2]netip.Prefix{}, nil, nil)
+	server, err := newReverseTCPServer("target.example:443", netapi.NewListener(listener, nil), handler)
 	if err != nil {
 		t.Fatal(err)
 	}

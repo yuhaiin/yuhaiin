@@ -175,11 +175,11 @@ func TestPeriodicThroughputQualifiesWithOneSample(t *testing.T) {
 	if freshThroughput(m, p.SpeedTarget, "download", p, now) {
 		t.Fatal("without a schedule the policy thresholds must apply")
 	}
-	if !freshThroughput(m, p.SpeedTarget, "download", periodicThroughputRule(schedule, nil).apply(p), now) {
+	if !freshThroughput(m, p.SpeedTarget, "download", periodicThroughputRule(schedule).apply(p), now) {
 		t.Fatal("result of a periodic test expired before the next run")
 	}
 	m.At = now.Add(-3 * time.Hour).UnixMilli()
-	if freshThroughput(m, p.SpeedTarget, "download", periodicThroughputRule(schedule, nil).apply(p), now) {
+	if freshThroughput(m, p.SpeedTarget, "download", periodicThroughputRule(schedule).apply(p), now) {
 		t.Fatal("stale periodic result qualified")
 	}
 }

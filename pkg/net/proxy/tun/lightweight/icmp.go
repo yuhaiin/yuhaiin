@@ -3,9 +3,10 @@ package lightweight
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 	"net/netip"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 )
 
 func (s *Stack) allowICMP() bool {

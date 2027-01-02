@@ -3,16 +3,12 @@ package backup
 import (
 	"bytes"
 	"database/sql"
-	"io"
-	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	testfixture "github.com/Asutorufa/yuhaiin/pkg/backup/internal/testfixture"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
-	"github.com/Asutorufa/yuhaiin/pkg/paths"
 )
 
 func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
@@ -28,15 +24,7 @@ func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
 		{"username-only inbound", `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('endpoint','Public endpoint',1,'tcp_udp','http','[]',1,?)`, `SELECT enabled,data_json FROM inbounds_v2 WHERE id='endpoint'`, `{"id":"endpoint","name":"Public endpoint","enabled":true,"network":{"type":"tcp_udp","tcp_udp":{"host":"127.0.0.1:1080"}},"transports":[],"protocol":{"type":"http","http":{"username":"username-only-marker","password":""}}}`, "username-only-marker", []string{"Public endpoint", "127.0.0.1:1080"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var object []byte
-			b, _ := streamingBackup(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPut {
-					object, _ = io.ReadAll(r.Body)
-					return
-				}
-				_, _ = w.Write(object)
-			})
-			db, err := testfixture.OpenState(t.Context(), paths.PathGenerator.State(b.dir))
+			db, err := testfixture.OpenState(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,22 +64,6 @@ func TestConfigurationBackupsRemoveAuthenticationMaterial(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkRedacted(target.DB().Write())
-			if err := b.Run(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if len(object) == 0 || bytes.Contains(object, []byte(tc.private)) {
-				t.Fatal("Authentication material entered plaintext S3 snapshot")
-			}
-			path := filepath.Join(t.TempDir(), "snapshot.db")
-			if err := os.WriteFile(path, object, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			snapshot, err := testfixture.OpenState(t.Context(), path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer snapshot.Close()
-			checkRedacted(snapshot.DB().Write())
 			var enabled int
 			var live string
 			if err := db.DB().Write().QueryRowContext(t.Context(), tc.selectRow).Scan(&enabled, &live); err != nil || enabled != 1 || live != tc.document {

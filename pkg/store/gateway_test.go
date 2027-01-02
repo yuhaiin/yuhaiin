@@ -23,7 +23,7 @@ func TestGatewaySQLiteRevisionAndTargetReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewGatewayStore(editor.db)
-	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "Site", Default: contract.Action{Type: "forward", Outbound: contractroute.Target{Type: "selector", ID: selected.ID}}}}}
+	config := contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "Site", Fallback: contract.Action{Type: "forward", Outbound: contractroute.Target{Type: "selector", ID: selected.ID}}}}}
 	saved, err := s.Save(ctx, config)
 	if err != nil {
 		t.Fatal(err)
@@ -46,10 +46,10 @@ func TestGatewaySQLiteRevisionAndTargetReferences(t *testing.T) {
 		t.Fatal("deleted referenced selector")
 	}
 	loaded, err := NewGatewayStore(editor.db).Load(ctx)
-	if err != nil || loaded.Gateways[0].Default.Outbound.ID != "selector" {
+	if err != nil || loaded.Gateways[0].Fallback.Outbound.ID != "selector" {
 		t.Fatalf("reloaded=%+v err=%v", loaded, err)
 	}
-	loaded.Gateways[0].Default.Outbound = contractroute.Target{Type: "node", ID: "node"}
+	loaded.Gateways[0].Fallback.Outbound = contractroute.Target{Type: "node", ID: "node"}
 	saved, err = s.Save(ctx, loaded)
 	if err != nil {
 		t.Fatal(err)
@@ -63,12 +63,12 @@ func TestGatewaySQLiteRevisionAndTargetReferences(t *testing.T) {
 	// Foreign-key failure rolls back both the reference deletion and config row.
 	broken := saved
 	broken.Gateways = append([]contract.Gateway(nil), saved.Gateways...)
-	broken.Gateways[0].Default.Outbound.ID = "missing"
+	broken.Gateways[0].Fallback.Outbound.ID = "missing"
 	if _, err := s.Save(ctx, broken); err == nil {
 		t.Fatal("missing node reference accepted")
 	}
 	loaded, err = s.Load(ctx)
-	if err != nil || loaded.Revision != saved.Revision || loaded.Gateways[0].Default.Outbound.ID != "node" {
+	if err != nil || loaded.Revision != saved.Revision || loaded.Gateways[0].Fallback.Outbound.ID != "node" {
 		t.Fatalf("partial configuration save: %+v %v", loaded, err)
 	}
 }

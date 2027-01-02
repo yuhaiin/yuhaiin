@@ -2,14 +2,15 @@ package store
 
 import (
 	"errors"
-	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
-	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
-	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
+	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 )
 
 func TestProtectedRouteSourcesPreserveSecretsInsideWriteTransaction(t *testing.T) {
@@ -66,8 +67,8 @@ func TestProtectedRouteSourcesPreserveSecretsInsideWriteTransaction(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := contractroute.ListConfig{Revision: current.Revision, RefreshInterval: "0", LastRefreshTime: "0", HostIndexDisk: current.HostIndexDisk, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: "https://example.test/db?license=private-key"}}
-	current, err = settings.SaveListConfig(t.Context(), config, 0)
+	config := contractroute.ListConfig{Revision: current.Revision, HostIndexDisk: current.HostIndexDisk, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: "https://example.test/db?license=private-key"}}
+	current, err = settings.SaveListConfig(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestProtectedRouteSourcesPreserveSecretsInsideWriteTransaction(t *testing.T
 		t.Fatal(err)
 	}
 	redactedConfig.HostIndexDisk = !redactedConfig.HostIndexDisk
-	if _, err := settings.SaveListConfig(ctx, redactedConfig, 0); err != nil {
+	if _, err := settings.SaveListConfig(ctx, redactedConfig); err != nil {
 		t.Fatal("GeoIP metadata save failed", err)
 	}
 }

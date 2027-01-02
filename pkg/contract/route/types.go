@@ -1,24 +1,51 @@
 package route
 
-import "time"
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"strconv"
+	"time"
+)
 
 type Config struct {
-	Revision             uint64 `json:"revision"`
-	DefaultMode          string `json:"defaultMode"`
-	DefaultTarget        Target `json:"defaultTarget"`
-	DirectResolver       string `json:"directResolver"`
-	ProxyResolver        string `json:"proxyResolver"`
-	ResolveLocally       bool   `json:"resolveLocally"`
+	Revision       uint64 `json:"revision"`
+	DefaultMode    string `json:"defaultMode"`
+	DefaultTarget  Target `json:"defaultTarget"`
+	DirectResolver string `json:"directResolver"`
+	ProxyResolver  string `json:"proxyResolver"`
+	ResolveLocally bool   `json:"resolveLocally"`
+	// "default", "resolve" or "skip_resolve".
 	UdpProxyFqdnStrategy string `json:"udpProxyFqdnStrategy"`
 }
 
 type ListConfig struct {
 	Revision        uint64         `json:"revision"`
-	RefreshInterval string         `json:"refreshInterval"`
-	LastRefreshTime string         `json:"lastRefreshTime"`
+	RefreshInterval uint64         `json:"refreshInterval,string"`
+	LastRefreshTime uint64         `json:"lastRefreshTime,string"`
 	Error           string         `json:"error"`
 	HostIndexDisk   bool           `json:"hostIndexDisk"`
 	MaxMindDBGeoIP  MaxMindDBGeoIP `json:"maxMindDbGeoIp"`
+}
+
+// UnmarshalJSONFrom requires a refresh interval, because zero turns refreshing
+// off. Saving ignores the last refresh time, so clients may send it empty.
+func (c *ListConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type fields ListConfig
+	value := struct {
+		*fields
+		RefreshInterval *uint64 `json:"refreshInterval,string"`
+		LastRefreshTime string  `json:"lastRefreshTime"`
+	}{fields: (*fields)(c)}
+	if err := json.UnmarshalDecode(dec, &value); err != nil {
+		return err
+	}
+	if value.RefreshInterval == nil {
+		return errors.New("refreshInterval is required")
+	}
+	c.RefreshInterval = *value.RefreshInterval
+	c.LastRefreshTime, _ = strconv.ParseUint(value.LastRefreshTime, 10, 64)
+	return nil
 }
 
 type ListActivationStatus struct {

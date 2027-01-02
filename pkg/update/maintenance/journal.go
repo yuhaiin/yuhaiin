@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,13 +16,11 @@ import (
 	"uuid"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/update"
+	"github.com/Asutorufa/yuhaiin/pkg/maintenancelock"
 	"github.com/Asutorufa/yuhaiin/pkg/update/compatibility"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/atomicfile"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
-
-const journalName = ".update-operation.json"
-const maxJournalBytes = 2 << 20
 
 type Record struct {
 	contract.OperationStatus
@@ -42,9 +39,8 @@ type Record struct {
 	ReadyAt          time.Time              `json:"readyAt,omitzero"`
 }
 
-func Terminal(phase string) bool {
-	return slices.Contains([]string{"completed", "failed", "manual_recovery", "recovered"}, phase)
-}
+func Terminal(phase string) bool { return maintenancelock.Terminal(phase) }
+
 func validID(id string) bool {
 	v, err := uuid.Parse(id)
 	return err == nil && v != (uuid.UUID{}) && v.String() == id
@@ -82,25 +78,9 @@ func (r Record) validate() error {
 }
 
 func Read(directory string) (*Record, error) {
-	path := filepath.Join(directory, journalName)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	data, err := maintenancelock.ReadJournal(directory)
+	if err != nil || data == nil {
 		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxJournalBytes || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
-		return nil, errors.New("invalid private update journal")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxJournalBytes+1))
-	if err != nil || len(data) > maxJournalBytes {
-		return nil, errors.New("update journal exceeds its limit")
 	}
 	var record Record
 	if err := json.Unmarshal(data, &record); err != nil {
@@ -117,10 +97,10 @@ func save(directory string, r Record) error {
 		return err
 	}
 	data, err := json.Marshal(r)
-	if err != nil || len(data) > maxJournalBytes {
+	if err != nil || len(data) > maintenancelock.MaxJournalBytes {
 		return errors.New("update journal exceeds its limit")
 	}
-	path := filepath.Join(directory, journalName)
+	path := filepath.Join(directory, maintenancelock.Journal)
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return errors.New("update journal must be a regular file")
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -174,6 +154,8 @@ func Begin(ctx context.Context, directory string, r Record) error {
 		if r.ID == "" {
 			r.ID = uuid.New().String()
 		}
+		// Earlier versions recorded a manually installed executable here.
+		_ = os.Remove(filepath.Join(directory, ".update-adoption.json"))
 		r.Version, r.Phase, r.StartedAt = 1, "prepared", time.Now().UTC()
 		r.SourceSHA256, r.TargetSHA256 = r.Source.SHA256, r.Target.SHA256
 		return save(directory, r)
@@ -214,27 +196,4 @@ func SetPhase(ctx context.Context, directory, id, phase, code string) error {
 		}
 		return nil
 	})
-}
-func ActiveBackup(directory string) (string, error) {
-	r, err := Read(directory)
-	if err != nil || r == nil {
-		return "", err
-	}
-	if !Terminal(r.Phase) || r.Phase == "manual_recovery" {
-		return r.BackupJobID, nil
-	}
-	return "", nil
-}
-
-// GuardAdmission protects a pending handoff even before its helper claims the
-// maintenance lease. Callers hold that lease across their own admission.
-func GuardAdmission(directory string) error {
-	r, err := Read(directory)
-	if err != nil {
-		return err
-	}
-	if r != nil && (!Terminal(r.Phase) || r.Phase == "manual_recovery") {
-		return errors.New("an update operation requires completion, cancellation or offline recovery")
-	}
-	return nil
 }

@@ -11,6 +11,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
@@ -31,7 +34,11 @@ type Server struct {
 	id       atomic.Uint64
 }
 
-type ServerConfig struct{}
+type ServerConfig = contractinbound.HTTP2Transport
+
+func init() {
+	register.RegisterTransport(contractinbound.TransportHTTP2, NewServer)
+}
 
 func NewServer(_ ServerConfig, ii netapi.Listener) (netapi.Listener, error) {
 	return netapi.NewListener(newServer(ii), ii), nil

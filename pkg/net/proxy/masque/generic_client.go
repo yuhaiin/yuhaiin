@@ -2,31 +2,29 @@ package masque
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"strings"
 
+	"github.com/Asutorufa/yuhaiin/pkg/cert"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/apernet/quic-go/http3"
 )
 
 func init() {
-	register.RegisterProtocol("masque", func(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(config, p)
-	})
+	register.RegisterProtocol("masque", NewClient)
 }
 
 // NewClient constructs a standard RFC 9484 CONNECT-IP client. WARP's
 // nonstandard protocol and draft datagrams are deliberately not used here.
 func NewClient(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error) {
-	if err := wireguard.ValidateTCPSettings(config.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(config.TCPSettings); err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(config.URL)
@@ -47,7 +45,7 @@ func NewClient(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error)
 	if len(config.LocalAddresses) == 0 {
 		return nil, errors.New("masque: local_addresses is required")
 	}
-	addresses, err := wireguard.ParseEndpoints(config.LocalAddresses)
+	addresses, err := lightweight.ParseLocalAddresses(config.LocalAddresses)
 	if err != nil {
 		return nil, fmt.Errorf("masque: local_addresses: %w", err)
 	}
@@ -69,12 +67,9 @@ func NewClient(config contractnode.Masque, p netapi.Proxy) (netapi.Proxy, error)
 		NextProtos:         []string{http3.NextProtoH3},
 	}
 	if config.CACertPEM != "" {
-		roots, err := x509.SystemCertPool()
+		roots, err := cert.LoadRootCAs(config.CACertPEM)
 		if err != nil {
-			roots = x509.NewCertPool()
-		}
-		if !roots.AppendCertsFromPEM([]byte(config.CACertPEM)) {
-			return nil, errors.New("masque: invalid CA certificate")
+			return nil, fmt.Errorf("masque: %w", err)
 		}
 		tlsConfig.RootCAs = roots
 	}

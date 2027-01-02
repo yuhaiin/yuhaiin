@@ -7,6 +7,7 @@ on:
       - 'pkg/net/netapi/**'
       - 'pkg/net/proxy/internal/testutil/**'
       - 'pkg/net/proxy/hysteria2/**'
+      - 'pkg/net/congestion/**'
       - '.github/workflows/native-hysteria2.yml'
       - 'scripts/bench/hysteria2/**'
       - '!**.md'

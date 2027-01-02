@@ -12,29 +12,32 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/internal/version"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
-	"github.com/Asutorufa/yuhaiin/pkg/management/mcpserver"
+	"github.com/Asutorufa/yuhaiin/pkg/management/audit"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/management/oauth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oauthserver"
 	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
-	"github.com/Asutorufa/yuhaiin/pkg/security/configchange"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 )
 
 // Middleware installs local users, setup, password sessions and token RBAC.
 // Only server executables opt in; native Android does not import this package.
 // Runtime shares one private identity store between management and traffic.
 type Runtime struct {
-	Audit     *AuditForwarder
-	Resources *ResourcePolicies
-	Access    *AccessPolicies
-	store     *Store
-	passwords *PasswordService
-	Proxy     *ProxyCredentials
-	Upstream  *UpstreamCredentials
+	Audit     *audit.Forwarder
+	Resources *traffic.ResourcePolicies
+	Access    *traffic.AccessPolicies
+	store     *identity.Store
+	passwords *identity.PasswordService
+	Proxy     *traffic.ProxyCredentials
+	Upstream  *traffic.UpstreamCredentials
 	// Authorization is the OAuth 2.1 Authorization Server, set by Middleware.
-	Authorization *AuthorizationServer
-	db            io.Closer
+	Authorization   *oauthserver.Server
+	resourceServers []func(*httpapi.Operations) (ResourceServer, error)
+	db              io.Closer
 }
 
 type RuntimeOptions struct {
@@ -42,6 +45,17 @@ type RuntimeOptions struct {
 	// Nil generates a random code; a non-nil empty or malformed value is invalid.
 	// This secret is never printed or persisted in plaintext.
 	InitializationCode *string
+	// ResourceServers are served next to the management API, from the same
+	// operations and behind the same gate.
+	ResourceServers []func(*httpapi.Operations) (ResourceServer, error)
+}
+
+// ResourceServer is an OAuth protected resource with its own endpoint.
+type ResourceServer struct {
+	Resource   oauth.Resource
+	Handler    http.Handler
+	Methods    []string
+	Permission permission.Permission
 }
 
 func Middleware(ctx context.Context, mux *http.ServeMux, options httpapi.MiddlewareOptions) (http.Handler, io.Closer, error) {
@@ -75,12 +89,15 @@ func OpenRuntimeWithOptions(ctx context.Context, directory string, options Runti
 			_ = db.Close()
 		}
 	}()
-	store := NewStore(db.DB())
-	passwords, err := NewPasswordService(ctx, store)
+	store := identity.NewStore(db.DB())
+	passwords, err := identity.NewPasswordService(ctx, store)
 	if err != nil {
 		return nil, err
 	}
-	code, err := store.startInitialization(ctx, options.InitializationCode)
+	if err := secret.SetReferenceKey(passwords.ReferenceKey()); err != nil {
+		return nil, err
+	}
+	code, err := store.StartInitialization(ctx, options.InitializationCode)
 	if err != nil {
 		return nil, err
 	}
@@ -90,37 +107,37 @@ func OpenRuntimeWithOptions(ctx context.Context, directory string, options Runti
 			return nil, fmt.Errorf("write management initialization code: %w", err)
 		}
 	}
-	proxy, err := NewProxyCredentials(ctx, store)
+	proxy, err := traffic.NewProxyCredentials(ctx, store)
 	if err != nil {
 		return nil, err
 	}
-	access, err := NewAccessPolicies(ctx, store)
+	access, err := traffic.NewAccessPolicies(ctx, store)
 	if err != nil {
 		_ = proxy.Close()
 		return nil, err
 	}
-	resources, err := NewResourcePolicies(ctx, store, proxy, access.Controller)
+	resources, err := traffic.NewResourcePolicies(ctx, store, proxy, access.Controller)
 	if err != nil {
 		_ = access.Controller.Close()
 		_ = proxy.Close()
 		return nil, err
 	}
-	audit, err := newAuditForwarder(ctx, store, nil)
+	audit, err := audit.NewForwarder(ctx, store.Audit, nil)
 	if err != nil {
 		_ = resources.Close()
 		_ = access.Controller.Close()
 		_ = proxy.Close()
 		return nil, err
 	}
-	upstream := &UpstreamCredentials{store: store}
-	if _, err := upstream.snapshot(ctx); err != nil {
+	upstream, err := traffic.NewUpstreamCredentials(ctx, store)
+	if err != nil {
 		_ = audit.Close()
 		_ = resources.Close()
 		_ = access.Controller.Close()
 		_ = proxy.Close()
 		return nil, err
 	}
-	return &Runtime{Audit: audit, Resources: resources, Access: access, store: store, passwords: passwords, Proxy: proxy, Upstream: upstream, db: db}, nil
+	return &Runtime{Audit: audit, Resources: resources, Access: access, store: store, passwords: passwords, Proxy: proxy, Upstream: upstream, resourceServers: options.ResourceServers, db: db}, nil
 }
 
 // ManagementAPIResource is the existing HTTP management API as an OAuth
@@ -129,7 +146,7 @@ func OpenRuntimeWithOptions(ctx context.Context, directory string, options Runti
 // secret-reveal capability. Each route keeps the permission it already
 // declares in ManagementPermissions.
 func ManagementAPIResource() oauth.Resource {
-	scopes := slices.DeleteFunc(permission.DelegableValues(), func(p Permission) bool { return p == MCPConnect || p == SecretsRead })
+	scopes := slices.DeleteFunc(permission.DelegableValues(), func(p permission.Permission) bool { return p == permission.MCPConnect || p == permission.SecretsRead })
 	return oauth.Resource{ID: "api", Name: "Yuhaiin management API", Path: "/api", Prefixes: []string{"/api/", "/debug/", "/metrics"}, Scopes: scopes, LegacyCredentials: true}
 }
 
@@ -137,7 +154,7 @@ func ManagementAPIResource() oauth.Resource {
 // process. Only server executables reach this code: native Android does not
 // install the identity middleware and therefore has no Authorization Server,
 // MCP endpoint or OAuth tables.
-func (r *Runtime) protectedResources(mux *http.ServeMux, permissions map[string]Permission, options httpapi.MiddlewareOptions) (*oauth.Registry, error) {
+func (r *Runtime) protectedResources(mux *http.ServeMux, permissions map[string]permission.Permission, options httpapi.MiddlewareOptions) (*oauth.Registry, error) {
 	registry := &oauth.Registry{}
 	if err := registry.Register(ManagementAPIResource()); err != nil {
 		return nil, err
@@ -145,22 +162,24 @@ func (r *Runtime) protectedResources(mux *http.ServeMux, permissions map[string]
 	if options.Operations == nil {
 		return registry, nil
 	}
-	mcp, err := mcpserver.New(options.Operations, version.Version)
-	if err != nil {
-		return nil, err
-	}
-	if err := registry.Register(mcp.Resource()); err != nil {
-		return nil, err
-	}
-	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
-		pattern := method + " " + mcpserver.Path
-		permissions[pattern] = MCPConnect
-		mux.Handle(pattern, mcp)
+	for _, open := range r.resourceServers {
+		server, err := open(options.Operations)
+		if err != nil {
+			return nil, err
+		}
+		if err := registry.Register(server.Resource); err != nil {
+			return nil, err
+		}
+		for _, method := range server.Methods {
+			pattern := method + " " + server.Resource.Path
+			permissions[pattern] = server.Permission
+			mux.Handle(pattern, server.Handler)
+		}
 	}
 	return registry, nil
 }
 
-func writeInitializationNotice(output io.Writer, code InitializationCode, configured bool) error {
+func writeInitializationNotice(output io.Writer, code identity.InitializationCode, configured bool) error {
 	message := "Initialization code: " + code.Secret + "\n"
 	restart := "Restarting before setup completes replaces this code."
 	if configured {
@@ -172,7 +191,7 @@ func writeInitializationNotice(output io.Writer, code InitializationCode, config
 }
 
 func (r *Runtime) Close() error {
-	r.Upstream.close()
+	r.Upstream.Close()
 	var resourceErr, auditErr error
 	if r.Audit != nil {
 		auditErr = r.Audit.Close()
@@ -184,33 +203,27 @@ func (r *Runtime) Close() error {
 }
 
 func (r *Runtime) Middleware(ctx context.Context, mux *http.ServeMux, options httpapi.MiddlewareOptions) (http.Handler, io.Closer, error) {
-	permissions := make(map[string]Permission)
+	permissions := make(map[string]permission.Permission)
 	maps.Copy(permissions, httpapi.ManagementPermissions())
-	maps.Copy(permissions, map[string]Permission{
-		"GET /metrics":                          MetricsRead,
-		"GET /debug/pprof/":                     Diagnostics,
-		"GET /debug/pprof/cmdline":              Diagnostics,
-		"GET /debug/pprof/profile":              Diagnostics,
-		"GET /debug/pprof/symbol":               Diagnostics,
-		"GET /debug/pprof/trace":                Diagnostics,
-		"GET /debug/profiler/":                  Diagnostics,
-		"GET /api/v2/profiler/sessions":         Diagnostics,
-		"POST /api/v2/profiler/sessions":        Diagnostics,
-		"DELETE /api/v2/profiler/sessions/{id}": Diagnostics,
+	maps.Copy(permissions, map[string]permission.Permission{
+		"GET /metrics":                          permission.MetricsRead,
+		"GET /debug/pprof/":                     permission.Diagnostics,
+		"GET /debug/pprof/cmdline":              permission.Diagnostics,
+		"GET /debug/pprof/profile":              permission.Diagnostics,
+		"GET /debug/pprof/symbol":               permission.Diagnostics,
+		"GET /debug/pprof/trace":                permission.Diagnostics,
+		"GET /debug/profiler/":                  permission.Diagnostics,
+		"GET /api/v2/profiler/sessions":         permission.Diagnostics,
+		"POST /api/v2/profiler/sessions":        permission.Diagnostics,
+		"DELETE /api/v2/profiler/sessions/{id}": permission.Diagnostics,
 	})
 	resources, err := r.protectedResources(mux, permissions, options)
 	if err != nil {
 		return nil, nil, err
 	}
-	r.Authorization = newAuthorizationServer(r.store, resources)
+	r.Authorization = oauthserver.New(r.store, resources)
 	server := &Server{Resources: r.Resources, Access: r.Access, Store: r.store, Passwords: r.passwords, Proxy: r.Proxy, Upstream: r.Upstream, Usage: options.UserUsage, Permissions: permissions, AcceptOrigin: options.AcceptOrigin,
 		Authorization: r.Authorization}
-	server.Changes = &ConfigurationChanges{server: server, identity: configchange.New(r.store.db), configuration: options.ConfigurationChanges}
-	if options.ConfigurationChanges != nil {
-		if err := options.ConfigurationChanges.Enable(ctx); err != nil {
-			return nil, nil, err
-		}
-	}
 	server.Register(mux)
 	// The recovery UI is Core-owned static HTML/JS. Permit reading it without
 	// credentials so a broken OTA cannot lock administrators out. Its reset

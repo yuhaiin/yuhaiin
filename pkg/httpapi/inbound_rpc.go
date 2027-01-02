@@ -8,6 +8,7 @@ import (
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/inbound"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
@@ -21,30 +22,8 @@ type idRequest struct {
 	ID string `json:"id"`
 }
 
-func addInboundRPCRoutes(handlers *handlerSet, services Services) {
-	api := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointInboundConfigGet, api.inboundConfig)
-	addRPCRoute(handlers, endpointTrafficControlGet, api.trafficControl)
-	addRPCRoute(handlers, endpointTrafficControlStatus, api.trafficControlStatus)
-	addRPCRoute(handlers, endpointTrafficControlPut, api.saveTrafficControl)
-	addRPCRoute(handlers, endpointInboundConfigPut, api.saveInboundConfig)
-	addRPCRoute(handlers, endpointInboundsGet, api.inbounds)
-	addRPCRoute(handlers, endpointInboundCapabilities, api.inboundCapabilities)
-	addRPCRoute(handlers, endpointInboundStatuses, api.inboundStatuses)
-	addRPCRoute(handlers, endpointLANLinkInvite, api.createLANLinkInvitation)
-	addRPCRoute(handlers, endpointLANLinkRevoke, api.revokeLANLinkClient)
-	addRPCRoute(handlers, endpointLANLinkClients, api.lanLinkClients)
-	addRPCRoute(handlers, endpointLANLinkAction, api.updateLANLinkClient)
-	addRPCRoute(handlers, endpointLANLinkNetworks, api.lanLinkNetworks)
-	addRPCRoute(handlers, endpointInboundEvents, api.inboundEvents)
-	addRPCRoute(handlers, endpointInboundRetry, api.retryInbound)
-	addRPCRoute(handlers, endpointInboundsPost, api.createInbound)
-	addRPCRoute(handlers, endpointInboundGet, api.inbound)
-	addRPCRoute(handlers, endpointInboundPut, api.saveInbound)
-	addRPCRoute(handlers, endpointInboundDelete, api.deleteInbound)
-}
-
-type lanLinkController interface {
+// LANLinkController manages the clients of LAN Link inbounds.
+type LANLinkController interface {
 	CreateLANLinkInvitation(context.Context, contractinbound.LANLinkInvitationRequest) (contractinbound.LANLinkInvitationResponse, error)
 	RevokeLANLinkClient(context.Context, contractinbound.LANLinkClientRequest) error
 	LANLinkClients(context.Context, string) (contractinbound.LANLinkClients, error)
@@ -53,11 +32,10 @@ type lanLinkController interface {
 }
 
 func (a rpcAPI) lanLinkClients(ctx context.Context, request *idRequest) (*contractinbound.LANLinkClients, error) {
-	controller, ok := a.services.Inbounds.(lanLinkController)
-	if !ok {
+	if a.services.LANLink == nil {
 		return nil, unavailable("LAN Link is unavailable")
 	}
-	value, err := controller.LANLinkClients(ctx, request.ID)
+	value, err := a.services.LANLink.LANLinkClients(ctx, request.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
@@ -68,11 +46,10 @@ func (a rpcAPI) lanLinkClients(ctx context.Context, request *idRequest) (*contra
 }
 
 func (a rpcAPI) updateLANLinkClient(ctx context.Context, request *contractinbound.LANLinkClientAction) (*emptyResponse, error) {
-	controller, ok := a.services.Inbounds.(lanLinkController)
-	if !ok {
+	if a.services.LANLink == nil {
 		return nil, unavailable("LAN Link is unavailable")
 	}
-	if err := controller.UpdateLANLinkClient(ctx, *request); err != nil {
+	if err := a.services.LANLink.UpdateLANLinkClient(ctx, *request); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, notFound(err)
 		}
@@ -82,20 +59,22 @@ func (a rpcAPI) updateLANLinkClient(ctx context.Context, request *contractinboun
 }
 
 func (a rpcAPI) lanLinkNetworks(ctx context.Context, _ *emptyRequest) (*contractinbound.LANLinkNetworks, error) {
-	controller, ok := a.services.Inbounds.(lanLinkController)
-	if !ok {
+	if a.services.LANLink == nil {
 		return nil, unavailable("LAN Link is unavailable")
 	}
-	value := controller.LANLinkNetworks(ctx)
+	value := a.services.LANLink.LANLinkNetworks(ctx)
 	return &value, nil
 }
 
 func (a rpcAPI) createLANLinkInvitation(ctx context.Context, request *contractinbound.LANLinkInvitationRequest) (*contractinbound.LANLinkInvitationResponse, error) {
-	controller, ok := a.services.Inbounds.(lanLinkController)
-	if !ok {
+	if a.services.LANLink == nil {
 		return nil, unavailable("LAN Link is unavailable")
 	}
-	value, err := controller.CreateLANLinkInvitation(ctx, *request)
+	// The invitation holds the credential of a client that it creates.
+	if c, managed := secret.FromContext(ctx); managed && (!c.Reveal || !c.Manage) {
+		return nil, badRequest(secret.ErrManage)
+	}
+	value, err := a.services.LANLink.CreateLANLinkInvitation(ctx, *request)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
@@ -106,11 +85,10 @@ func (a rpcAPI) createLANLinkInvitation(ctx context.Context, request *contractin
 }
 
 func (a rpcAPI) revokeLANLinkClient(ctx context.Context, request *contractinbound.LANLinkClientRequest) (*emptyResponse, error) {
-	controller, ok := a.services.Inbounds.(lanLinkController)
-	if !ok {
+	if a.services.LANLink == nil {
 		return nil, unavailable("LAN Link is unavailable")
 	}
-	if err := controller.RevokeLANLinkClient(ctx, *request); err != nil {
+	if err := a.services.LANLink.RevokeLANLinkClient(ctx, *request); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, notFound(err)
 		}
@@ -119,41 +97,36 @@ func (a rpcAPI) revokeLANLinkClient(ctx context.Context, request *contractinboun
 	return &emptyResponse{}, nil
 }
 
-type trafficControlStatusReader interface {
+// TrafficControlController owns the shared traffic control configuration.
+type TrafficControlController interface {
 	TrafficControlStatus() trafficcontrol.Status
-}
-
-func (a rpcAPI) trafficControlStatus(_ context.Context, _ *emptyRequest) (*trafficcontrol.Status, error) {
-	reader, ok := a.services.Inbounds.(trafficControlStatusReader)
-	if !ok {
-		return nil, unavailable("traffic control diagnostics are unavailable")
-	}
-	status := reader.TrafficControlStatus()
-	return &status, nil
-}
-
-type trafficControlStore interface {
 	TrafficControl(context.Context) (trafficcontrol.Config, error)
 	SaveTrafficControl(context.Context, trafficcontrol.Config) error
 }
 
+func (a rpcAPI) trafficControlStatus(_ context.Context, _ *emptyRequest) (*trafficcontrol.Status, error) {
+	if a.services.TrafficControl == nil {
+		return nil, unavailable("traffic control diagnostics are unavailable")
+	}
+	status := a.services.TrafficControl.TrafficControlStatus()
+	return &status, nil
+}
+
 func (a rpcAPI) trafficControl(ctx context.Context, _ *emptyRequest) (*trafficcontrol.Config, error) {
-	backend, ok := a.services.Inbounds.(trafficControlStore)
-	if !ok {
+	if a.services.TrafficControl == nil {
 		return nil, unavailable("traffic control is unavailable")
 	}
-	cfg, err := backend.TrafficControl(ctx)
+	cfg, err := a.services.TrafficControl.TrafficControl(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return &cfg, nil
 }
 func (a rpcAPI) saveTrafficControl(ctx context.Context, cfg *trafficcontrol.Config) (*trafficcontrol.Config, error) {
-	backend, ok := a.services.Inbounds.(trafficControlStore)
-	if !ok {
+	if a.services.TrafficControl == nil {
 		return nil, unavailable("traffic control is unavailable")
 	}
-	if err := backend.SaveTrafficControl(ctx, *cfg); err != nil {
+	if err := a.services.TrafficControl.SaveTrafficControl(ctx, *cfg); err != nil {
 		return nil, badRequest(err)
 	}
 	return cfg, nil
@@ -260,19 +233,18 @@ func pageResponse[T any](items []T, request *listRequest) *listResponse[T] {
 	return &listResponse[T]{Items: paginate(items, page, pageSize), Page: pageInfo{Page: page, PageSize: pageSize, Total: total}}
 }
 
-// Runtime reads come from the listener owner, rather than inferring health from saved configuration.
-type inboundRuntimeController interface {
+// InboundRuntimeController reads come from the listener owner, rather than inferring health from saved configuration.
+type InboundRuntimeController interface {
 	Statuses(context.Context) ([]contractinbound.RuntimeStatus, error)
 	Events(context.Context, string) ([]contractinbound.RuntimeEvent, error)
 	Retry(context.Context, string) error
 }
 
 func (a rpcAPI) inboundStatuses(ctx context.Context, _ *emptyRequest) (*listResponse[contractinbound.RuntimeStatus], error) {
-	runtime, ok := a.services.Inbounds.(inboundRuntimeController)
-	if !ok {
+	if a.services.InboundRuntime == nil {
 		return nil, unavailable("inbound runtime is unavailable")
 	}
-	items, err := runtime.Statuses(ctx)
+	items, err := a.services.InboundRuntime.Statuses(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -280,11 +252,10 @@ func (a rpcAPI) inboundStatuses(ctx context.Context, _ *emptyRequest) (*listResp
 }
 
 func (a rpcAPI) inboundEvents(ctx context.Context, req *idRequest) (*listResponse[contractinbound.RuntimeEvent], error) {
-	runtime, ok := a.services.Inbounds.(inboundRuntimeController)
-	if !ok {
+	if a.services.InboundRuntime == nil {
 		return nil, unavailable("inbound runtime is unavailable")
 	}
-	items, err := runtime.Events(ctx, req.ID)
+	items, err := a.services.InboundRuntime.Events(ctx, req.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
@@ -295,11 +266,10 @@ func (a rpcAPI) inboundEvents(ctx context.Context, req *idRequest) (*listRespons
 }
 
 func (a rpcAPI) retryInbound(ctx context.Context, req *idRequest) (*emptyResponse, error) {
-	runtime, ok := a.services.Inbounds.(inboundRuntimeController)
-	if !ok {
+	if a.services.InboundRuntime == nil {
 		return nil, unavailable("inbound runtime is unavailable")
 	}
-	if err := runtime.Retry(ctx, req.ID); err != nil {
+	if err := a.services.InboundRuntime.Retry(ctx, req.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, notFound(err)
 		}

@@ -3,11 +3,7 @@ name: Embedded Profiler
 on:
   pull_request:
     paths:
-      - 'pkg/app/profiler.go'
-      - 'pkg/app/pprof_viewer.go'
-      - 'pkg/app/pprof_viewer_home_test.go'
-      - 'pkg/app/profiler_test.go'
-      - 'pkg/app/options.go'
+      - 'pkg/profiler/**'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/profiler.yml'
@@ -40,7 +36,7 @@ jobs:
         run: |
           for target in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             bash scripts/ci/compile-tests.sh "${target%/*}" "${target#*/}" \
-              "$RUNNER_TEMP/profiler-tests/${target/\//-}" ./pkg/app
+              "$RUNNER_TEMP/profiler-tests/${target/\//-}" ./pkg/profiler
           done
 
   profiler-tests:
@@ -57,4 +53,4 @@ jobs:
         with:
           cache-scope: profiler-native-${{ matrix.os }}
       - name: Verify profiler capture and official viewer
-        run: go test -count=1 ./pkg/app -run '^TestProfiler'
+        run: go test -count=1 ./pkg/profiler

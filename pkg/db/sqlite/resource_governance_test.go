@@ -40,7 +40,7 @@ func TestResourceMigrationInterruptedAndRestarted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !schemaObjectExists(t, db.DB().Write(), "quota_windows") || queryInt(t, db.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+		if !schemaObjectExists(t, db.DB().Write(), "quota_windows") || queryInt(t, db.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementDropConfigurationChangesMigration.Version) {
 			t.Fatal("resource migration missing or repeated")
 		}
 		if err := db.Close(); err != nil {

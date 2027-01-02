@@ -2,11 +2,12 @@ package store
 
 import (
 	"errors"
+	"testing"
+
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
-	"testing"
 )
 
 func TestRunningReferencesRemainProtectedUntilNewRulesAreApplied(t *testing.T) {
@@ -145,14 +146,14 @@ func TestSharedListAndSettingsRefreshPreserveConcurrentEdits(t *testing.T) {
 		t.Fatalf("changed source accepted old refresh: %v", err)
 	}
 	settings := NewRouteSettingsStore(editor.db)
-	config, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false}, 30)
+	config, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false, RefreshInterval: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{}, 60); !errors.Is(err, ErrConflict) {
+	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{RefreshInterval: 60}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale settings save: %v", err)
 	}
-	if err := settings.RecordRefresh(t.Context(), RouteListSettings{LastRefreshTime: 123}); err != nil {
+	if err := settings.RecordRefresh(t.Context(), contractroute.ListConfig{LastRefreshTime: 123}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := settings.ListSettings(t.Context())

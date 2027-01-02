@@ -51,15 +51,15 @@ func main() {
 		Name:   "unwrap-tls-example",
 		Origin: "example",
 		Chain: []contractnode.Protocol{
-			protocol(contractnode.Simple{
+			contractnode.NewTypedProtocol(contractnode.Simple{
 				Host: "ip.sb",
 				Port: 443,
 			}),
-			protocol(contractnode.TLS{
+			contractnode.NewTypedProtocol(contractnode.TLS{
 				InsecureSkipVerify: true,
 				ServerNames:        []string{"ip.sb"},
 			}),
-			protocol(contractnode.TLSTermination{
+			contractnode.NewTypedProtocol(contractnode.TLSTermination{
 				TLS: contractnode.ServerTLS{
 					Certificates: []contractnode.Certificate{{
 						Cert: []byte(cert),
@@ -101,12 +101,4 @@ func main() {
 	_, _ = buf.ReadFrom(resp.Body)
 	defer resp.Body.Close()
 	log.Println(buf.String())
-}
-
-func protocol[T contractnode.ProtocolPayload](value T) contractnode.Protocol {
-	protocol, err := contractnode.NewTypedProtocol(value)
-	if err != nil {
-		panic(err)
-	}
-	return protocol
 }

@@ -15,8 +15,8 @@ import (
 	"github.com/apernet/quic-go/http3"
 	"github.com/apernet/quic-go/quicvarint"
 
+	"github.com/Asutorufa/yuhaiin/pkg/net/congestion"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2/internal/congestion"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/hysteria2/internal/wire"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 )

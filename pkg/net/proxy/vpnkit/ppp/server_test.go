@@ -6,7 +6,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 )
 
 type queuedTransport struct{ packets *[][]byte }

@@ -10,6 +10,9 @@ import (
 	"os"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/nat"
@@ -34,6 +37,12 @@ type ServerConfig struct {
 	Authenticate proxyauth.Verifier `json:"-"`
 	Password     string             `json:"password,omitzero"`
 	UDPCoalesce  bool               `json:"udp_coalesce,omitzero"`
+}
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolYuubinsya, func(c contractinbound.YuubinsyaProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		return NewServer(ServerConfig{Authenticate: s.Verify("yuubinsya"), Password: c.Password, UDPCoalesce: c.UDPCoalesce}, lis, s.Handler)
+	})
 }
 
 func NewServer(config ServerConfig, ii netapi.Listener, handler netapi.Handler) (netapi.Accepter, error) {

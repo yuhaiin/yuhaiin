@@ -8,10 +8,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
+
 	"codeberg.org/miekg/dns"
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
-	routecontract "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	dnsresolver "github.com/Asutorufa/yuhaiin/pkg/net/dns/resolver"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dns/response"
@@ -38,7 +39,7 @@ func benchmarkRoutedDNS(b *testing.B, ruleCount int) netapi.Resolver {
 	}
 	b.Cleanup(func() { _ = db.Close() })
 	settings := store.NewRouteSettingsStore(db.DB())
-	if err := settings.SaveSettings(b.Context(), store.RouteSettings{DefaultMode: "direct", DirectResolver: "up", ProxyResolver: "up"}); err != nil {
+	if err := settings.SaveSettings(b.Context(), contractroute.Config{DefaultMode: "direct", DirectResolver: "up", ProxyResolver: "up"}); err != nil {
 		b.Fatal(err)
 	}
 	resolvers := NewResolver(direct.Default)
@@ -68,9 +69,9 @@ func benchmarkRoutedDNS(b *testing.B, ruleCount int) netapi.Resolver {
 	editor := store.NewRouteEditorStore(db.DB())
 	for i := range ruleCount {
 		id := fmt.Sprintf("r%d", i)
-		if _, err := editor.Save(b.Context(), routecontract.RuleDraft{
-			Rule:  routecontract.RouteRule{ID: id, Name: id, Mode: "direct", Rules: []routecontract.RuleExpr{{Type: "host", Host: &routecontract.ListRef{List: id}}}},
-			Lists: []routecontract.RouteListDetail{{ID: id, Name: id, Type: "host", Source: routecontract.ListSource{Type: "local", Local: &routecontract.LocalSource{Lists: []string{fmt.Sprintf("never%d.invalid", i)}}}}},
+		if _, err := editor.Save(b.Context(), contractroute.RuleDraft{
+			Rule:  contractroute.RouteRule{ID: id, Name: id, Mode: "direct", Rules: []contractroute.RuleExpr{{Type: "host", Host: &contractroute.ListRef{List: id}}}},
+			Lists: []contractroute.RouteListDetail{{ID: id, Name: id, Type: "host", Source: contractroute.ListSource{Type: "local", Local: &contractroute.LocalSource{Lists: []string{fmt.Sprintf("never%d.invalid", i)}}}}},
 		}); err != nil {
 			b.Fatal(err)
 		}

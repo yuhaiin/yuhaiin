@@ -18,14 +18,13 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
-	"github.com/Asutorufa/yuhaiin/pkg/contract/transport"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netstate"
 	"github.com/Asutorufa/yuhaiin/pkg/net/pipe"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/direct"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"golang.org/x/sync/singleflight"
 	"tailscale.com/ipn/ipnstate"
@@ -46,9 +45,7 @@ var stateOwners = struct {
 }{paths: make(map[string]*Tailscale)}
 
 func init() {
-	register.RegisterProtocol("tailscale", func(config contractnode.Tailscale, p netapi.Proxy) (netapi.Proxy, error) {
-		return New(Config{TCPSettings: config.TCPSettings, AuthKey: config.AuthKey, Hostname: config.Hostname, ControlURL: config.ControlURL, Debug: config.Debug}, p)
-	})
+	register.RegisterProtocol("tailscale", New)
 }
 
 type Tailscale struct {
@@ -68,16 +65,10 @@ type Tailscale struct {
 	networkSockets map[*dialer.UDPConn]struct{}
 }
 
-type Config struct {
-	TCPSettings *transport.TCPSettings `json:"tcpSettings,omitzero"`
-	AuthKey     string                 `json:"auth_key"`
-	Hostname    string                 `json:"hostname"`
-	ControlURL  string                 `json:"control_url"`
-	Debug       bool                   `json:"debug"`
-}
+type Config = contractnode.Tailscale
 
 func New(c Config, upstream netapi.Proxy) (netapi.Proxy, error) {
-	if err := wireguard.ValidateTCPSettings(c.TCPSettings); err != nil {
+	if err := lightweight.ValidateTCPSettings(c.TCPSettings); err != nil {
 		return nil, err
 	}
 	if c.AuthKey == "" {

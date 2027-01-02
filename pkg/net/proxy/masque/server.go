@@ -13,11 +13,16 @@ import (
 	"strings"
 	"sync"
 
+	ytls "github.com/Asutorufa/yuhaiin/pkg/net/proxy/tls"
+
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/masque/connectip"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
 )
@@ -51,6 +56,27 @@ type Server struct {
 }
 
 var _ netapi.Accepter = (*Server)(nil)
+
+func init() {
+	register.RegisterStandaloneServer(contractinbound.ProtocolMasque, func(c contractinbound.MasqueProtocol, s register.Server) (netapi.Accepter, error) {
+		if s.Inbound.Authentication != nil {
+			return nil, errors.New("masque: use authToken; user-scoped authentication is not supported yet")
+		}
+		network := s.Inbound.Network
+		if network.Type != contractinbound.NetworkTCPUDP || network.TCPUDP.UDP != contractinbound.UDPUdpOnly {
+			return nil, errors.New("masque requires tcp_udp network with udp_only")
+		}
+		tlsConfig, err := ytls.QUICServerConfig("masque", s.Inbound.Transports, false)
+		if err != nil {
+			return nil, err
+		}
+		return NewServer(ServerConfig{
+			Listen: network.TCPUDP.Host, Path: c.Path, AuthToken: c.AuthToken,
+			ServerAddresses: c.ServerAddresses, ClientAddresses: c.ClientAddresses,
+			MTU: c.MTU, MaxSessions: c.MaxSessions,
+		}, tlsConfig, s.Handler)
+	})
+}
 
 func (s *Server) Interface() string { return "masque" }
 
@@ -179,7 +205,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many active MASQUE tunnels", http.StatusServiceUnavailable)
 		return
 	}
-	dev, err := wireguard.CreateLightweightInboundTUN(s.serverIPs, s.mtu)
+	dev, err := lightweight.NewInboundNetTun(s.serverIPs, s.mtu, nil)
 	if err != nil {
 		http.Error(w, "failed to initialize packet stack", http.StatusInternalServerError)
 		log.Warn("masque create IP stack", "err", err)
@@ -219,7 +245,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) sendToClient(ctx context.Context, cancel context.CancelFunc, dev *wireguard.LightweightNetTun, conn *connectip.Conn) {
+func (s *Server) sendToClient(ctx context.Context, cancel context.CancelFunc, dev *lightweight.NetTun, conn *connectip.Conn) {
 	defer cancel()
 	buf := make([]byte, s.mtu)
 	for {

@@ -39,7 +39,7 @@ func TestTrafficAccessMigrationRollsBackAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !schemaObjectExists(t, upgraded.DB().Write(), "traffic_access_config") || queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+	if !schemaObjectExists(t, upgraded.DB().Write(), "traffic_access_config") || queryInt(t, upgraded.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementDropConfigurationChangesMigration.Version) {
 		t.Fatal("migration missing")
 	}
 	if err := upgraded.Close(); err != nil {
@@ -50,7 +50,7 @@ func TestTrafficAccessMigrationRollsBackAndRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	if queryInt(t, restarted.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementOAuthServerMigration.Version) {
+	if queryInt(t, restarted.DB().Write(), `SELECT count(*) FROM migrate`) != int64(managementDropConfigurationChangesMigration.Version) {
 		t.Fatal("migration repeated")
 	}
 }

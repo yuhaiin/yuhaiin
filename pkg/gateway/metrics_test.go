@@ -9,7 +9,7 @@ import (
 )
 
 func TestGatewayMetricsUseExistingCounters(t *testing.T) {
-	m, _ := newTestManager(t, contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "Metrics", Enabled: true, Default: contract.Action{Type: "block", Status: 204}}}}, nil)
+	m, _ := newTestManager(t, contract.Config{Gateways: []contract.Gateway{{ID: "g", Name: "Metrics", Enabled: true, Fallback: contract.Action{Type: "block", Status: 204}}}}, nil)
 	g := m.current.Load().gateways["g"].engine
 	g.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "http://example.com/ads/banner", nil))
 	registry := prometheus.NewRegistry()

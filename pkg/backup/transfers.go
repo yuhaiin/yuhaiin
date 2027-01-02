@@ -93,7 +93,7 @@ func (b *Backup) uploadRecoveryBackup(ctx context.Context, job backupstore.Recov
 		failureCode = "verification_failed"
 		return errors.New("uploaded encrypted archive failed readback verification")
 	}
-	job.State, job.ErrorCode, job.Verification = "verified", "", "s3_ciphertext_readback"
+	job.State, job.ErrorCode = "verified", ""
 	job.CompletedAt = time.Now().UTC()
 	return b.store.SaveRecoveryJob(ctx, job, "uploading")
 }

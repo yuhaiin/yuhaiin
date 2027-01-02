@@ -47,11 +47,11 @@ func TestSelectReleaseMatchesOSArchAndPrerelease(t *testing.T) {
 		{Tag: "v3.0.0-beta.1", Prerelease: true, Assets: []releaseAsset{{Name: "yuhaiin-linux-amd64v3", URL: "bin"}, {Name: "checksums.txt", URL: "sum"}}},
 		{Tag: "v2.1.0", Assets: []releaseAsset{{Name: "yuhaiin-linux-amd64v3", URL: "bin"}, {Name: "checksums.txt", URL: "sum"}}},
 	}
-	got, ok := selectRelease(releases, "v2.0.0", false, "linux", "amd64v3")
+	got, ok := selectReleaseChannel(releases, "v2.0.0", "", time.Time{}, contractupdate.ChannelStable, "linux", "amd64v3")
 	if !ok || got.Tag != "v2.1.0" {
 		t.Fatalf("stable selection = %#v, %v", got, ok)
 	}
-	got, ok = selectRelease(releases, "v2.0.0", true, "linux", "amd64v3")
+	got, ok = selectReleaseChannel(releases, "v2.0.0", "", time.Time{}, contractupdate.ChannelBeta, "linux", "amd64v3")
 	if !ok || got.Tag != "v3.0.0-beta.1" {
 		t.Fatalf("beta selection = %#v, %v", got, ok)
 	}

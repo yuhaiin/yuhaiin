@@ -88,7 +88,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if lists.hostTrie != index {
 		t.Fatal("action-only edit rebuilt index")
 	}
-	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false}, 0); err != nil {
+	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{HostIndexDisk: false}); err != nil {
 		t.Fatal(err)
 	}
 	if lists.hostTrie != index || lists.hostTrie.dir == "" {
@@ -105,7 +105,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if err := os.WriteFile(invalidGeo, []byte("invalid GeoIP data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	geoConfig, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: 1, HostIndexDisk: false, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: (&url.URL{Scheme: "file", Path: invalidGeo}).String()}}, 0)
+	geoConfig, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: 1, HostIndexDisk: false, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: (&url.URL{Scheme: "file", Path: invalidGeo}).String()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 	if lists.hostTrie != index || lists.LoadGeoip() != nil {
 		t.Fatal("invalid GeoIP changed the running matcher")
 	}
-	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: geoConfig.Revision, HostIndexDisk: false}, 0); err != nil {
+	if _, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: geoConfig.Revision, HostIndexDisk: false}); err != nil {
 		t.Fatal(err)
 	}
 	if err := rules.Apply(t.Context()); err != nil {

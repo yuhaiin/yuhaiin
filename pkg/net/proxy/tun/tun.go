@@ -10,13 +10,24 @@ import (
 	"strconv"
 	"strings"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+	"github.com/Asutorufa/yuhaiin/pkg/register"
+
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netlink"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/device"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
-	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
+
+func init() {
+	register.RegisterServer(contractinbound.ProtocolTun, func(c contractinbound.TunProtocol, lis netapi.Listener, s register.Server) (netapi.Accepter, error) {
+		config := device.NewTunConfig(c)
+		config.FakeIPRanges = s.FakeIPRanges
+		return NewTun(config, lis, s.Handler)
+	})
+}
 
 func NewTun(o device.TunConfig, l netapi.Listener, handler netapi.Handler) (s netapi.Accepter, err error) {
 	if o.Stack != "" && o.Stack != "lightweight" {
@@ -115,11 +126,11 @@ func (t *tunAccepter) StackDiagnostic(limit int) lightweight.StackDiagnostics {
 	return lightweight.StackDiagnostics{}
 }
 
-func (t *tunAccepter) TrafficControlQueue() (trafficcontrol.FairStats, bool) {
-	if reporter, ok := t.Accepter.(trafficcontrol.QueueReporter); ok {
+func (t *tunAccepter) TrafficControlQueue() (fq.FairStats, bool) {
+	if reporter, ok := t.Accepter.(fq.QueueReporter); ok {
 		return reporter.TrafficControlQueue()
 	}
-	return trafficcontrol.FairStats{}, false
+	return fq.FairStats{}, false
 }
 
 func toPrefix(str string, gateway bool) (netip.Prefix, error) {

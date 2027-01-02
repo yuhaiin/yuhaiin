@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	wgdevice "github.com/tailscale/wireguard-go/device"
 )
 
@@ -56,7 +57,7 @@ func TestWireGuardInboundReferencePeers(t *testing.T) {
 				prefixes = append(prefixes, netip.MustParsePrefix(address))
 			}
 			prefixes = append(prefixes, netip.MustParsePrefix("10.66.0.99/32"))
-			client, err := CreateLightweightNetTUN(prefixes, 1420)
+			client, err := lightweight.NewNetTun(prefixes, 1420)
 			if err != nil {
 				t.Fatal(err)
 			}

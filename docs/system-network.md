@@ -141,7 +141,7 @@ so rules follow interfaces that disappear, return or change index.
 
 ## System routes view
 
-`GET /api/v2/system-network/routes` (`systemNetwork.routes`, settings read)
+`POST /api/v2/rpc/systemNetwork.routes` (`systemNetwork.routes`, settings read)
 returns the routing table the OS uses right now. It is read-only. The System
 Routes tab in the System Network page shows it, groups Linux routes by table,
 can filter to Yuhaiin's routes and lists the Linux policy rules. At most 5000
@@ -270,7 +270,7 @@ destination.
 The **Outbound** tab of the System Network page shows the method, the policy
 rules (Linux), the egress chosen for Internet destinations, every interface
 with its gateway, default-route metric and scoped defaults (macOS), and any
-problem. It is read from `GET /api/v2/system-network/outbound`
+problem. It is read from `POST /api/v2/rpc/systemNetwork.outbound`
 (`settings:read`), which changes nothing.
 
 Yuhaiin adds these OS objects for outbound routing, and removes them on stop:

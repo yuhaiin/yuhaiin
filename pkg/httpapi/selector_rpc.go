@@ -9,18 +9,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
-func addSelectorRPCRoutes(handlers *handlerSet, services Services) {
-	a := rpcAPI{services: services}
-	addRPCRoute(handlers, endpointSelectorsGet, a.selectors)
-	addRPCRoute(handlers, endpointSelectorPut, a.saveSelector)
-	addRPCRoute(handlers, endpointSelectorDelete, a.deleteSelector)
-	addRPCRoute(handlers, endpointSelectorReferences, a.selectorReferences)
-	addRPCRoute(handlers, endpointSelectorStatus, a.selectorStatus)
-	addRPCRoute(handlers, endpointMonitoringGet, a.monitoringGet)
-	addRPCRoute(handlers, endpointMonitoringPut, a.monitoringPut)
-	addRPCRoute(handlers, endpointMonitoringNetwork, a.monitoringNetwork)
-}
-
 func (a rpcAPI) selectors(ctx context.Context, _ *emptyRequest) (*contractnode.SelectorList, error) {
 	if a.services.Selectors == nil {
 		return nil, unavailable("outbound selectors are unavailable")
@@ -66,50 +54,38 @@ func (a rpcAPI) selectorReferences(ctx context.Context, request *idRequest) (*st
 }
 
 func (a rpcAPI) selectorStatus(ctx context.Context, request *idRequest) (*contractnode.SelectorRuntimeStatus, error) {
-	provider, ok := a.services.Selectors.(interface {
-		Status(context.Context, string) (contractnode.SelectorRuntimeStatus, error)
-	})
-	if !ok {
+	if a.services.Selectors == nil {
 		return nil, unavailable("selector runtime is unavailable")
 	}
-	status, err := provider.Status(ctx, request.ID)
+	status, err := a.services.Selectors.Status(ctx, request.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound(err)
 	}
 	return &status, err
 }
 
-type monitoringProvider interface {
-	Monitoring(context.Context) (contractnode.MonitoringStatus, error)
-	SaveMonitoring(context.Context, contractnode.MonitoringConfig) (contractnode.MonitoringStatus, error)
-	SetMonitoringNetworkState(context.Context, contractnode.MonitoringNetworkState) (contractnode.MonitoringStatus, error)
-}
-
 func (a rpcAPI) monitoringGet(ctx context.Context, _ *emptyRequest) (*contractnode.MonitoringStatus, error) {
-	p, ok := a.services.Node.(monitoringProvider)
-	if !ok {
+	if a.services.Node == nil {
 		return nil, unavailable("node monitoring is unavailable")
 	}
-	result, err := p.Monitoring(ctx)
+	result, err := a.services.Node.Monitoring(ctx)
 	return &result, err
 }
 func (a rpcAPI) monitoringPut(ctx context.Context, c *contractnode.MonitoringConfig) (*contractnode.MonitoringStatus, error) {
-	p, ok := a.services.Node.(monitoringProvider)
-	if !ok {
+	if a.services.Node == nil {
 		return nil, unavailable("node monitoring is unavailable")
 	}
-	result, err := p.SaveMonitoring(ctx, *c)
+	result, err := a.services.Node.SaveMonitoring(ctx, *c)
 	if err != nil {
 		return nil, badRequest(err)
 	}
 	return &result, nil
 }
 func (a rpcAPI) monitoringNetwork(ctx context.Context, n *contractnode.MonitoringNetworkState) (*contractnode.MonitoringStatus, error) {
-	p, ok := a.services.Node.(monitoringProvider)
-	if !ok {
+	if a.services.Node == nil {
 		return nil, unavailable("node monitoring is unavailable")
 	}
-	result, err := p.SetMonitoringNetworkState(ctx, *n)
+	result, err := a.services.Node.SetMonitoringNetworkState(ctx, *n)
 	if err != nil {
 		return nil, badRequest(err)
 	}

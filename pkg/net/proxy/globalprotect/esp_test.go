@@ -19,7 +19,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/tailscale/wireguard-go/tun"
 )
 
@@ -102,7 +102,7 @@ func testESPGateway(t *testing.T, blocked bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stack, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix("10.204.0.1/32")}, 1300)
+	stack, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix("10.204.0.1/32")}, 1300)
 	if err != nil {
 		t.Fatal(err)
 	}

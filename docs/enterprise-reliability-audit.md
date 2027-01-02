@@ -34,44 +34,39 @@ static-only controls in the features listed below.
 | 2.3 Versioned AEAD/KDF/external key, authenticated manifest/content, streaming/private/confined parsing | `pkg/backup/archive`; real age X25519 or capped scrypt, random nonces managed by age; encrypted round-trip, passphrase/KDF, corruption/truncation/missing/extra/path/growth and private-permission tests. Windows CI checks generated keys, archives and plaintext staging beneath a permissive parent. | Keys are transient/outside archive storage. Windows creates protected ACLs before writing backup artifacts and refuses filesystems without persistent ACLs; trusted parent and local administrator assumptions remain. Final AEAD authentication is consumed; bad key/data is rejected without logging private input. No compression bomb or arbitrary archive path extraction. |
 | 2.4 Local/S3 schedule/count/age/status/retry/size/download validation/cleanup/cancellation | Existing Backup scheduler/store/S3 streaming; capture, schedule, transfer, retrieval and retention suites. Actual systemd/HTTPS/object-server drill covers upload/readback, local copy loss, authorized recovery and helper kill. | Active transfer/download/update points are pinned. SHA/size readback is distinguished from key-based archive authentication. Whole-object buffering is absent; partial upload/deletion resumes within owned namespaces. |
 | Local plaintext pre-restore copy retention | `recovery/points.go`, configured references, CLI startup and `prune-points`; consent/age/count/batch, current/latest/committed, open SQLite, alias/symlink/tamper, interrupted removal and real startup tests. | Independent default-off policy, at most 32 deletions; no background timer. Unknown/unfinalized records are preserved; clones clear consent. |
-| 2.5 Web and offline restore, manifest/version/schema/platform preview, original/clone/revocation consent, private staging, old state and actual startup/rollback | Existing import/admission owner plus durable recovery journal/startup; prepared/transaction/service tests and actual Web original/clone plus offline large restore. `TestRecoveryMaintenanceGuardValidatesNestedJournalDirectories` covers Windows path ownership and sibling rejection. | Closed writers are required before file replacement. Exact preview/backup/source/target identities bind consent; mismatches and unsupported schemas refuse. Failed startup rolls back owned originals or reports reviewed offline recovery. Native elevated-NTFS activation is separately qualified by flush-error, process-crash, encrypted-restore and real CLI/TLS startup drills. |
+| 2.5 Web and offline restore, manifest/version/schema/platform preview, original/clone/revocation consent, private staging, old state and actual startup/rollback | Existing import/admission owner plus durable recovery journal/startup; prepared/transaction/service tests and actual Web original/clone plus offline large restore. `TestRecoveryMaintenanceGuardValidatesNestedJournalDirectories` covers Windows path ownership and sibling rejection. | Closed writers are required before file replacement. Exact preview/backup/source/target identities bind consent; mismatches and unsupported schemas refuse. Failed startup rolls back owned originals or reports reviewed offline recovery. Native NTFS activation is separately qualified by process-crash, encrypted-restore and real CLI/TLS startup drills. |
 | 2.6 Verified update, target compatibility, configurable encrypted point/default on, space, source binary/schema, independent health and safe migration failure | `pkg/update/compatibility`, `maintenance`, app Backup update adapter and installed host; receipt/digest/catalog, pinned PID/HTTPS, point deletion protection and real 24→25 migration/readiness failure/SIGKILL/paired CLI recovery. | Source capture must succeed before binary swap. Space admission covers WAL-aware snapshots, copies and simultaneous plaintext/ciphertext. Old binaries cannot automatically open newer schemas; irreversible migration needs explicit paired restoration. |
 | 2.7 Actual Backup/Update UI, permissions, confirmation, history/results and recovery point state | Backup recovery/import/update panels, API scopes/raw route guards, component tests, real Chrome and actual authenticated service tests. | Key inputs clear after use; private material has no read API. Confirmation and revision are enforced by backend, not only by buttons. |
 | Performance and real failure recovery | Streaming transfer/codec/full create/restore/import/retrieval benchmarks, fresh CLI RSS fixture and actual 1/64/256 MiB systemd stop→CLI→HTTPS/commit samples. | Recorded resource figures state their boundaries. Test fixtures include real config+management databases and payload content checks; they do not establish arbitrary large production/slow-storage downtime. |
 
-The configuration-only JSON export and legacy S3 SQLite snapshot omit managed
+The configuration-only JSON export omits managed
 certificate and Gateway CA keys, ACME/provider secrets, S3 credentials and
 recognized node/inbound credentials, including usernames even when their
 password is empty. Unused historical `settings_json`, `nodes`,
-`inbounds` and `node_tags` rows are omitted from new plaintext exports/snapshots.
+`inbounds` and `node_tags` rows are omitted from new plaintext exports.
 Current settings/nodes/Sets/Selectors and the live database are preserved;
-private historical import and encrypted full recovery retain the old rows, with
-actual restore tests. Affected current nodes/listeners are disabled.
+encrypted full recovery retains the old rows, with actual restore tests. Affected current nodes/listeners are disabled.
 Automatic backup/maintenance consent is
 disabled; subscription URLs are omitted and publish targets and credentials are
 cleared. ShadowsocksR protocol and obfuscation parameters are also cleared,
 because they can contain user keys or custom HTTP headers. REALITY client short
-IDs and inbound short-ID allowlists are cleared in both plaintext formats;
+IDs and inbound short-ID allowlists are cleared;
 redacted endpoints are disabled while public keys and names remain. Actual JSON
-restore, a downloaded S3 snapshot and encrypted original recovery cover that
-distinction. HTTP Mock payloads
+restore and encrypted original recovery cover that distinction. HTTP Mock payloads
 are cleared because they can contain arbitrary sensitive bytes. Gateway header
 and query values and URL userinfo, queries and fragments
 are redacted, and affected policies, filters and Gateways disabled; selected routes reject connections until the Gateway is
 explicitly re-enabled. This guard requires a version that understands the
-`rejectWhenDisabled` property. Legacy S3 restore keeps the target's local backup settings.
-Route-list and GeoIP refresh errors are omitted from both configuration backup
-formats because they may contain full download URLs. New plaintext exports and
-S3 configuration backups refuse route, registry, GeoIP, DNS, S3 endpoint,
+`rejectWhenDisabled` property.
+Route-list and GeoIP refresh errors are omitted from configuration exports
+because they may contain full download URLs. New plaintext exports refuse route, registry, GeoIP, DNS, S3 endpoint,
 health-probe and active-speed-test URLs with user credentials, queries or
 fragments rather than silently changing the
-resource. Historical SQLite objects remain locally restorable with their source
-URLs. Opaque
+resource. Opaque
 URL paths and custom data may still contain secrets. Opaque inactive endpoint
 records are no longer placed in new plaintext backups.
-JSON export and S3 upload drop unknown fields of current-format Node, Inbound and
-Gateway documents and disable the affected entries, except recognized credential
-aliases already cleared by the sanitizer and retired settings. An unknown Gateway
+The export drops unknown fields of Node, Inbound and Gateway documents and
+disables the affected entries, except for retired settings. An unknown Gateway
 field disables every Gateway. The current storage owners and typed credentials are
 covered by the default projections; the [configuration material audit](backup-recovery.md)
 maps the excluded identities, keys, verifiers and history to their source tests.
@@ -82,7 +77,7 @@ protection; private values belong in encrypted full recovery.
 Automatic disruptive service maintenance is qualified for root-owned Linux
 systemd and lingering systemd user services. Standalone, launchd, Windows and embedded automatic
 supervision are not claimed. Offline operations retain documented platform
-limits. Windows offline restoration requires elevated local NTFS access; the
+limits. Windows offline restoration requires a local NTFS volume; the
 native qualification job includes flush errors, process crashes, encrypted
 restoration and CLI/TLS startup/rollback. Inspect that job's exact-head result
 before treating the Windows path as qualified. Optional periodic

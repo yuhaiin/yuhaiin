@@ -30,12 +30,11 @@ func TestTLSAutoCAAlgorithms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tlsConfig, err := ytls.NewTLSAutoConfig(ytls.TlsAutoServerConfig{
-				LeafAlgorithm: x509.ECDSA,
-				CACert:        caPEM,
-				CAKey:         caKey,
-				ServerNames:   []string{"test.example"},
-			})
+			tlsConfig, err := ytls.NewTLSAutoConfig(inbound.TLSAutoTransport{
+				CACertBase64: caPEM,
+				CAKeyBase64:  caKey,
+				ServerNames:  []string{"test.example"},
+			}, x509.ECDSA)
 			if err != nil {
 				t.Fatal(err)
 			}

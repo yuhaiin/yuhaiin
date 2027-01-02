@@ -20,7 +20,7 @@ func TestHistoryRetainsTwoPreviousBinaries(t *testing.T) {
 	}
 	for _, value := range []string{"version-one", "version-two", "version-three"} {
 		write(value)
-		if err := SaveHistory(dataDir, executable, value, "test-commit"); err != nil {
+		if _, err := SaveHistory(dataDir, executable, value, "test-commit"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -52,7 +52,7 @@ func TestStageHistoryRejectsTampering(t *testing.T) {
 	if err := os.WriteFile(executable, []byte("original"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveHistory(dataDir, executable, "v1.0.0", "abc"); err != nil {
+	if _, err := SaveHistory(dataDir, executable, "v1.0.0", "abc"); err != nil {
 		t.Fatal(err)
 	}
 	history, err := ListHistory(dataDir)

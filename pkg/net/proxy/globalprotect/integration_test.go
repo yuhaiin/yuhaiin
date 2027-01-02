@@ -18,7 +18,7 @@ import (
 
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/wireguard"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
 	"github.com/tailscale/wireguard-go/tun"
 )
@@ -35,7 +35,7 @@ func TestGatewayEndToEndTCPUDP(t *testing.T) {
 		udpPort  = 23457
 		mtu      = 1300
 	)
-	stack, err := wireguard.CreateLightweightNetTUN([]netip.Prefix{netip.MustParsePrefix(serverIP + "/32")}, mtu)
+	stack, err := lightweight.NewNetTun([]netip.Prefix{netip.MustParsePrefix(serverIP + "/32")}, mtu)
 	if err != nil {
 		t.Fatal(err)
 	}

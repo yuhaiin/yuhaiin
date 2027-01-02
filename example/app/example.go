@@ -26,7 +26,6 @@ func main() {
 	db := migrate.NewStateDB(paths.PathGenerator.State(dir))
 	instance, err := app.Start(&app.StartOptions{
 		ConfigPath:    dir,
-		Auth:          nil,
 		ProcessDumper: nil,
 		StateStore:    db,
 	})
@@ -35,10 +34,7 @@ func main() {
 	}
 	defer instance.Close()
 
-	direct, err := contractnode.NewTypedProtocol(contractnode.Direct{})
-	if err != nil {
-		panic(err)
-	}
+	direct := contractnode.NewTypedProtocol(contractnode.Direct{})
 
 	pp, err := instance.Node.Save(context.TODO(), contractnode.Node{
 		ID:      "example-direct",

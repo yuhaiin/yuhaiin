@@ -8,7 +8,7 @@ live in the kernel's packet filter and belong to a separate root service, not
 to the Yuhaiin core, so nothing that happens to the core turns them off.
 
 It is part of System Network management: **System Network → Protection** in
-the web interface, `GET/PUT /api/v2/system-network/protection` in the API,
+the web interface, `POST /api/v2/rpc/systemNetwork.protection.get` and `.put` in the API,
 and `yuhaiin protection` on the command line.
 
 Implemented for **macOS** (PF), **Linux** (nftables) and **Windows**
@@ -445,7 +445,7 @@ stopped. The main ruleset may include other programs' rules; the view needs
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/api/v2/system-network/protection/rules` | `settings:read` |
+| POST | `/api/v2/rpc/systemNetwork.protection.rules` | `settings:read` |
 
 ## Command line
 
@@ -526,8 +526,8 @@ group and the state); reinstalling or updating keeps it.
 
 | Method | Path | Permission | |
 | --- | --- | --- | --- |
-| GET | `/api/v2/system-network/protection` | `settings:read` | status, read from the OS |
-| PUT | `/api/v2/system-network/protection` | `settings:write` | `{"enabled": true, "startAtBoot": true}`; returns the status after applying |
+| POST | `/api/v2/rpc/systemNetwork.protection.get` | `settings:read` | status, read from the OS |
+| POST | `/api/v2/rpc/systemNetwork.protection.put` | `settings:write` | `{"enabled": true, "startAtBoot": true}`; returns the status after applying |
 
 Enabling validates and applies the current policy at once; the response says
 whether it really took effect. On unsupported platforms GET returns

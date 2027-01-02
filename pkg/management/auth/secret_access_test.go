@@ -14,6 +14,9 @@ import (
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
@@ -31,18 +34,18 @@ func (c secretTestNodeController) Save(ctx context.Context, node contractnode.No
 }
 
 func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	reader := testUser(t, s, "reader", ReadOnly)
-	full, err := s.IssueToken(t.Context(), principal(admin), admin.ID, nil, 0)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	reader := identitytest.User(t, s, "reader", identity.ReadOnly)
+	full, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := s.IssueToken(t.Context(), principal(reader), reader.ID, nil, 0)
+	read, err := s.IssueToken(t.Context(), identitytest.Principal(reader), reader.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit, err := s.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{NodesRead, NodesWrite}, 0)
+	edit, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, []permission.Permission{permission.NodesRead, permission.NodesWrite}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +122,7 @@ func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *test
 	if w.Code != 200 || !strings.Contains(w.Body.String(), input.Chain[0].Shadowsocks.Password) {
 		t.Fatal("authorized explicit secret retrieval failed", w.Code)
 	}
-	events, err := s.Events(t.Context())
+	events, err := s.Audit.Events(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +144,7 @@ func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *test
 	}
 	// A writer can submit credentials it already possesses without gaining a
 	// reusable secret-read capability. Preview and commit responses stay masked.
-	importer, err := s.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{NodesRead, NodesWrite, SecretsManage}, 0)
+	importer, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, []permission.Permission{permission.NodesRead, permission.NodesWrite, permission.SecretsManage}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +172,7 @@ func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *test
 	if w = request("node.get", importer.Secret, map[string]string{"id": commit.IDs[0]}, true); w.Code != 403 {
 		t.Fatal("importer acquired secret read access", w.Code)
 	}
-	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
+	if _, err := s.DB.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
 	changed := stored
@@ -192,16 +195,16 @@ func TestConfigurationSecretsDefaultMaskPreservationAndExplicitRetrieval(t *test
 }
 
 func TestRawDiagnosticsRequireSecretReadIndependently(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	narrow, err := s.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{Diagnostics}, 0)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	narrow, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, []permission.Permission{permission.Diagnostics}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	called := false
 	mux.HandleFunc("GET /debug/pprof/heap", func(http.ResponseWriter, *http.Request) { called = true })
-	gate := (&Server{Store: s, Permissions: map[string]Permission{"GET /debug/pprof/heap": Diagnostics}}).Wrap(mux)
+	gate := (&Server{Store: s, Permissions: map[string]permission.Permission{"GET /debug/pprof/heap": permission.Diagnostics}}).Wrap(mux)
 	r := httptest.NewRequest("GET", "/debug/pprof/heap", nil)
 	r.TLS = &tls.ConnectionState{}
 	r.Header.Set("Authorization", "Bearer "+narrow.Secret)
@@ -212,22 +215,21 @@ func TestRawDiagnosticsRequireSecretReadIndependently(t *testing.T) {
 	}
 }
 
-func TestSensitiveOperationsProtectRPCAndFriendlyAliases(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
+func TestSensitiveOperationsNeedSecretAuthority(t *testing.T) {
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
 	for _, test := range []struct {
 		pattern    string
-		permission Permission
+		permission permission.Permission
 	}{
-		{"POST /api/v2/rpc/backup.run", BackupManage}, {"POST /api/v2/backup/run", BackupManage},
-		{"POST /api/v2/rpc/backup.restore", BackupManage}, {"POST /api/v2/backup/restore", BackupManage},
-		{"POST /api/v2/rpc/backup.recovery.import.activate", BackupManage}, {"POST /api/v2/backup/recovery/imports/{id}/activate", BackupManage},
-		{"POST /api/v2/rpc/tools.logs", Diagnostics}, {"GET /api/v2/tools/logs", Diagnostics}, {"GET /api/v2/tools/logs/v2", Diagnostics},
-		{"POST /api/v2/rpc/gateway.ca.import", GatewayWrite}, {"POST /api/v2/gateway/ca/import", GatewayWrite},
-		{"POST /api/v2/rpc/gateway.ca.generate", GatewayWrite}, {"POST /api/v2/gateway/ca/generate", GatewayWrite},
+		{"POST /api/v2/rpc/backup.recovery.import.activate", permission.BackupManage},
+		{"GET /api/v2/tools/logs", permission.Diagnostics},
+		{"GET /api/v2/tools/logs/v2", permission.Diagnostics},
+		{"POST /api/v2/rpc/gateway.ca.import", permission.GatewayWrite},
+		{"POST /api/v2/rpc/gateway.ca.generate", permission.GatewayWrite},
 	} {
 		t.Run(test.pattern, func(t *testing.T) {
-			issued, err := s.IssueToken(t.Context(), principal(admin), admin.ID, []Permission{test.permission}, 0)
+			issued, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, []permission.Permission{test.permission}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -239,39 +241,39 @@ func TestSensitiveOperationsProtectRPCAndFriendlyAliases(t *testing.T) {
 			r.TLS = &tls.ConnectionState{}
 			r.Header.Set("Authorization", "Bearer "+issued.Secret)
 			w := httptest.NewRecorder()
-			(&Server{Store: s, Permissions: map[string]Permission{test.pattern: test.permission}}).Wrap(mux).ServeHTTP(w, r)
+			(&Server{Store: s, Permissions: map[string]permission.Permission{test.pattern: test.permission}}).Wrap(mux).ServeHTTP(w, r)
 			if w.Code != 403 || called {
-				t.Fatal("alias bypassed secret isolation", w.Code)
+				t.Fatal("secret isolation was bypassed", w.Code)
 			}
 		})
 	}
 }
 
 func TestSecretSideEffectsRequireDurableAuthorizationAudit(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	issued, err := s.IssueToken(t.Context(), principal(admin), admin.ID, nil, 0)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	issued, err := s.IssueToken(t.Context(), identitytest.Principal(admin), admin.ID, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_side_effect_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
+	if _, err := s.DB.Write().ExecContext(t.Context(), `CREATE TRIGGER fail_secret_side_effect_audit BEFORE INSERT ON management_security_events BEGIN SELECT RAISE(ABORT,'audit unavailable');END`); err != nil {
 		t.Fatal(err)
 	}
-	for _, pattern := range []string{"POST /api/v2/gateway/ca/generate", "POST /api/v2/rpc/gateway.ca.import", "POST /api/v2/backup/restore", "POST /api/v2/rpc/backup.recovery.import.activate", "POST /api/v2/backup/recovery/imports/{id}/activate"} {
+	for _, pattern := range []string{"POST /api/v2/rpc/gateway.ca.generate", "POST /api/v2/rpc/gateway.ca.import", "POST /api/v2/rpc/backup.recovery.import.activate"} {
 		t.Run(pattern, func(t *testing.T) {
 			mux := http.NewServeMux()
 			called := false
 			mux.HandleFunc(pattern, func(http.ResponseWriter, *http.Request) { called = true })
 			method, path, _ := strings.Cut(pattern, " ")
-			permission := GatewayWrite
+			required := permission.GatewayWrite
 			if strings.Contains(path, "backup") {
-				permission = BackupManage
+				required = permission.BackupManage
 			}
 			r := httptest.NewRequest(method, path, nil)
 			r.TLS = &tls.ConnectionState{}
 			r.Header.Set("Authorization", "Bearer "+issued.Secret)
 			w := httptest.NewRecorder()
-			(&Server{Store: s, Permissions: map[string]Permission{pattern: permission}}).Wrap(mux).ServeHTTP(w, r)
+			(&Server{Store: s, Permissions: map[string]permission.Permission{pattern: required}}).Wrap(mux).ServeHTTP(w, r)
 			if w.Code != 503 || called {
 				t.Fatal("secret side effect ran without durable authorization audit", w.Code)
 			}

@@ -28,8 +28,7 @@ func TestGeoIPCountriesFollowAppliedSnapshot(t *testing.T) {
 	router := NewRoute(nil, staticResolverBook{resolver: staticResolver{}}, lists, nil)
 	rules := NewRules(store.NewRouteRuleStore(db.DB()), settings, router)
 	t.Cleanup(func() { _ = rules.Close() })
-	controller := NewListController(lists)
-	unloaded, err := controller.GeoIPCountries(t.Context())
+	unloaded, err := lists.GeoIPCountries()
 	if err != nil || unloaded.Loaded || len(unloaded.Codes) != 0 {
 		t.Fatalf("unloaded = %+v, %v", unloaded, err)
 	}
@@ -40,7 +39,7 @@ func TestGeoIPCountriesFollowAppliedSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		config, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: revision, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: (&url.URL{Scheme: "file", Path: file}).String()}}, 0)
+		config, err := settings.SaveListConfig(t.Context(), contractroute.ListConfig{Revision: revision, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: (&url.URL{Scheme: "file", Path: file}).String()}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +47,7 @@ func TestGeoIPCountriesFollowAppliedSnapshot(t *testing.T) {
 	}
 	check := func(want []string) {
 		t.Helper()
-		got, err := controller.GeoIPCountries(t.Context())
+		got, err := lists.GeoIPCountries()
 		if err != nil || !got.Loaded || !slices.Equal(got.Codes, want) {
 			t.Fatalf("countries = %+v, %v; want %v", got, err, want)
 		}

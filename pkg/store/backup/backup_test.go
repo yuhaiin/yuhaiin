@@ -2,45 +2,43 @@ package backup
 
 import (
 	"errors"
-	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
-	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
+
+	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
+	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
 
 	"filippo.io/age"
 	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
 	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 )
 
-func TestBackupIdentifierInitializationPreservesConcurrentSettings(t *testing.T) {
+func TestLegacyScheduleIsReportedUntilSettingsAreSaved(t *testing.T) {
 	db, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	store := New(db.DB())
-	for range 20 {
-		if _, err := db.DB().Write().ExecContext(t.Context(), "DELETE FROM backup_settings"); err != nil {
-			t.Fatal(err)
-		}
-		var wg sync.WaitGroup
-		for range 8 {
-			wg.Go(func() {
-				if _, err := store.Get(t.Context()); err != nil {
-					t.Error(err)
-				}
-			})
-		}
-		if err := store.Save(t.Context(), contractbackup.Option{InstanceName: "administrator", Interval: 137}); err != nil {
-			t.Fatal(err)
-		}
-		wg.Wait()
-		got, err := store.Get(t.Context())
-		if err != nil || got.InstanceName != "administrator" || got.Interval != 137 {
-			t.Fatalf("identifier initialization overwrote settings: %+v, %v", got, err)
-		}
+	if legacy, err := store.LegacySchedule(t.Context()); err != nil || legacy {
+		t.Fatal(legacy, err)
+	}
+	if _, err := db.DB().Write().ExecContext(t.Context(), `INSERT INTO backup_settings(id,updated_at,data_json) VALUES(1,1,'{"instanceName":"old","interval":60,"lastBackupHash":"hash","s3":{"enabled":true,"bucket":"backups"}}')`); err != nil {
+		t.Fatal(err)
+	}
+	if legacy, err := store.LegacySchedule(t.Context()); err != nil || !legacy {
+		t.Fatal("a removed schedule is not reported", legacy, err)
+	}
+	option, err := store.Get(t.Context())
+	if err != nil || option.S3.Bucket != "backups" {
+		t.Fatal("old settings are not readable", option, err)
+	}
+	if err := store.Save(t.Context(), option); err != nil {
+		t.Fatal(err)
+	}
+	if legacy, err := store.LegacySchedule(t.Context()); err != nil || legacy {
+		t.Fatal("saved settings still report the removed schedule", legacy, err)
 	}
 }
 
@@ -68,7 +66,7 @@ func TestManagedBackupSettingsPreserveAndProtectSecrets(t *testing.T) {
 	}
 	defer db.Close()
 	store := New(db.DB())
-	original := contractbackup.Option{InstanceName: "instance", Interval: 1, S3: contractbackup.S3{AccessKey: "access", SecretKey: "private", EndpointURL: "https://example.test/private?key=proof"}}
+	original := contractbackup.Option{S3: contractbackup.S3{Region: "one", AccessKey: "access", SecretKey: "private", EndpointURL: "https://example.test/private?key=proof"}}
 	if err := store.Save(t.Context(), original); err != nil {
 		t.Fatal(err)
 	}
@@ -76,13 +74,13 @@ func TestManagedBackupSettingsPreserveAndProtectSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	masked.Interval = 2
+	masked.S3.Region = "two"
 	ctx := secret.WithCapabilities(t.Context(), secret.Capabilities{})
 	if err := store.Save(ctx, masked); err != nil {
 		t.Fatal("metadata save failed", err)
 	}
 	got, err := store.Get(t.Context())
-	if err != nil || got.Interval != 2 || got.S3 != original.S3 {
+	if err != nil || got.S3.Region != "two" || got.S3.SecretKey != original.S3.SecretKey || got.S3.EndpointURL != original.S3.EndpointURL {
 		t.Fatal("metadata save lost backup secrets", err)
 	}
 	masked, err = secret.Redact(got)
@@ -94,7 +92,7 @@ func TestManagedBackupSettingsPreserveAndProtectSecrets(t *testing.T) {
 		t.Fatal("secret replacement accepted without authority", err)
 	}
 	got, err = store.Get(t.Context())
-	if err != nil || got.S3 != original.S3 {
+	if err != nil || got.S3.SecretKey != original.S3.SecretKey {
 		t.Fatal("denied save changed persisted secrets", err)
 	}
 }

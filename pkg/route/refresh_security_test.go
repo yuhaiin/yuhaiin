@@ -30,7 +30,7 @@ func TestGeoIPFailureDoesNotExposeSourcePath(t *testing.T) {
 	log.SetDefault(log.NewSLogger(&logs))
 	defer log.SetDefault(oldLogger)
 	target := (&url.URL{Scheme: "file", Path: filepath.Join(t.TempDir(), "path-secret")}).String()
-	settings := &listSettingsStub{value: RouteListSettings{MaxMindDBDownloadURL: target}}
+	settings := &listSettingsStub{value: contractroute.ListConfig{MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: target}}}
 	lists := NewLists(nil, settings, t.TempDir())
 	defer func() { _ = lists.Close() }()
 	if lists.LoadGeoip() != nil {
@@ -82,7 +82,7 @@ func TestRouteRefreshAndApplyDoNotExposeSourceCredentials(t *testing.T) {
 		ID: "list", Name: "List", Type: "host",
 		Source: contractroute.ListSource{Type: "remote", Remote: &contractroute.RemoteSource{URLs: []string{target.String()}}},
 	}}
-	settings := &listSettingsStub{value: RouteListSettings{MaxMindDBDownloadURL: target.String()}}
+	settings := &listSettingsStub{value: contractroute.ListConfig{MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: target.String()}}}
 	lists := NewLists(book, settings, t.TempDir())
 	defer func() { _ = lists.Close() }()
 	refreshErr := lists.Refresh(t.Context())
@@ -99,7 +99,7 @@ func TestRouteRefreshAndApplyDoNotExposeSourceCredentials(t *testing.T) {
 	if invalidErr == nil {
 		t.Fatal("malformed source accepted")
 	}
-	outputs := []string{refreshErr.Error(), settings.value.Error, settings.value.MaxMindDBError, book.item.ErrorMsgs[0], prepared.listIssues[0].Error, invalidErr.Error(), logs.String()}
+	outputs := []string{refreshErr.Error(), settings.value.Error, settings.value.MaxMindDBGeoIP.Error, book.item.ErrorMsgs[0], prepared.listIssues[0].Error, invalidErr.Error(), logs.String()}
 	for _, output := range outputs {
 		for _, marker := range []string{"username-secret", "password-secret", "path-secret", "query-secret", "server-response-secret"} {
 			if strings.Contains(output, marker) {

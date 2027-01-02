@@ -40,7 +40,7 @@ func (b *Backend) Status(ctx context.Context) (sysnet.ProtectionStatus, error) {
 	if !serviceDown(err) {
 		return st, err
 	}
-	saved, _, stateErr := LoadState(StateFile)
+	saved, _, stateErr := protection.LoadState(StateFile)
 	if stateErr != nil || saved.Enabled {
 		// Requested but the service is gone: a real problem.
 		return st, err
@@ -62,7 +62,7 @@ func (b *Backend) groupID(ctx context.Context) int {
 
 // OfflineStatus is the status while the service is stopped because
 // protection is off.
-func OfflineStatus(saved State) sysnet.ProtectionStatus {
+func OfflineStatus(saved protection.State) sysnet.ProtectionStatus {
 	st := Describe(pf.Inspection{}, saved, nil)
 	st.Service = "stopped"
 	if st.Desired.Enabled {

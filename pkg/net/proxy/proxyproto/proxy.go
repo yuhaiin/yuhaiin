@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
+
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/register"
@@ -16,16 +18,15 @@ import (
 )
 
 func init() {
-	register.RegisterProtocol("proxy", func(_ contractnode.Proxy, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(Config{}, p)
-	})
+	register.RegisterTransport(contractinbound.TransportProxy, NewServer)
+	register.RegisterProtocol("proxy", NewClient)
 }
 
 type Client struct {
 	netapi.Proxy
 }
 
-type Config struct{}
+type Config = contractnode.Proxy
 
 func NewClient(_ Config, proxy netapi.Proxy) (netapi.Proxy, error) {
 	return &Client{Proxy: proxy}, nil
@@ -67,7 +68,7 @@ type Server struct {
 	netapi.Listener
 }
 
-type ServerConfig struct{}
+type ServerConfig = contractinbound.ProxyTransport
 
 func NewServer(_ ServerConfig, ii netapi.Listener) (netapi.Listener, error) {
 	return &Server{Listener: ii}, nil

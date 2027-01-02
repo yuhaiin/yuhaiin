@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	_ "github.com/Asutorufa/yuhaiin/pkg/net/proxy/all"
+
 	contractinbound "github.com/Asutorufa/yuhaiin/pkg/contract/inbound"
 	contractnode "github.com/Asutorufa/yuhaiin/pkg/contract/node"
 	contractresolver "github.com/Asutorufa/yuhaiin/pkg/contract/resolver"
@@ -115,9 +117,10 @@ func newMCPConfigFixture(t *testing.T) *mcpConfigFixture {
 	nodes := &storeNodes{store: store.NewNodeStore(db.DB())}
 	rules := store.NewRouteRuleStore(db.DB())
 	routes := &routeRuntime{rules: rules}
+	inbounds := inbound.NewStore(store.NewInboundStore(db.DB()), runtime)
 	services := httpapi.Services{
 		Nodes: nodes.store, Node: nodes,
-		Inbounds:  inbound.NewStore(store.NewInboundStore(db.DB()), runtime),
+		Inbounds: inbounds, InboundRuntime: inbounds,
 		Gateway:   gateways,
 		Resolvers: store.NewResolverStore(db.DB()), Resolver: storeResolvers{store.NewResolverStore(db.DB())},
 		ResolverConfig: store.NewResolverConfigStore(db.DB()),
@@ -263,7 +266,7 @@ func TestMCPConfigurationToolsAddAndTestEverything(t *testing.T) {
 	t.Run("gateway", func(t *testing.T) {
 		workspace := call(t, session, "get_gateway", map[string]any{})
 		conforms(t, session, "save_gateway", workspace)
-		workspace["gateways"] = []any{map[string]any{"id": "gw", "name": "Test gateway", "enabled": true, "debug": false, "revision": 0,
+		workspace["gateways"] = []any{map[string]any{"id": "gw", "name": "Test gateway", "enabled": true, "debug": false,
 			"policies": []any{}, "backendPools": []any{}, "filters": []any{}, "maxBodyBytes": 0,
 			"fallback": map[string]any{"type": "block", "status": 204, "preserveHost": false, "outbound": map[string]any{}, "rewrite": map[string]any{}}}}
 		saved := call(t, session, "save_gateway", workspace)

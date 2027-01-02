@@ -12,6 +12,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/lockfile"
 )
 
@@ -62,15 +63,15 @@ func authCommand(args []string) error {
 		return err
 	}
 	defer db.Close()
-	store := managementauth.NewStore(db.DB())
+	store := identity.NewStore(db.DB())
 	if action == "bootstrap" {
-		u, enrollment, err := store.CreateUser(ctx, "local", *login, managementauth.Admin, true)
+		u, enrollment, err := store.CreateUser(ctx, "local", *login, identity.Admin, true)
 		if err != nil {
 			return err
 		}
 		return json.MarshalWrite(os.Stdout, struct {
-			User       managementauth.User             `json:"user"`
-			Enrollment managementauth.IssuedCredential `json:"enrollment"`
+			User       identity.User             `json:"user"`
+			Enrollment identity.IssuedCredential `json:"enrollment"`
 		}{u, enrollment})
 	}
 	if *id == "" {

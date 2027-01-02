@@ -109,11 +109,11 @@ Run each command while the machine is otherwise idle. Do not parallelize these
 with each other, race tests or builds:
 
 ```sh
-go test ./pkg/net/accesscontrol -run '^$' -bench 'BenchmarkAccess(PolicyEvaluation|CachedDatagram|Admission|Update1024|LargePolicy1024|IdleMemory1024|UpdateUnderTraffic1024)$' -benchmem -benchtime=500ms -count=3
-go test ./pkg/net/accesscontrol -run '^$' -bench 'BenchmarkAccess(PolicyEvaluation|CachedDatagram|Admission|Update1024|LargePolicy1024)$' -benchmem -benchtime=500ms -count=3
-go test ./pkg/net/accesscontrol -run '^$' -bench '^BenchmarkAccessUpdateUnderTraffic1024$' -benchmem -benchtime=500ms -count=3
-go test ./pkg/net/accesscontrol -run '^$' -bench '^BenchmarkAccessIdleMemory1024$' -benchmem -benchtime=5x -count=3
-go test ./pkg/net/accesscontrol -run '^$' -bench '^BenchmarkAccessTCPForwarding/(Absent|Disabled|Protected)$' -benchmem -benchtime=700ms -count=3
+go test ./pkg/accesscontrol -run '^$' -bench 'BenchmarkAccess(PolicyEvaluation|CachedDatagram|Admission|Update1024|LargePolicy1024|IdleMemory1024|UpdateUnderTraffic1024)$' -benchmem -benchtime=500ms -count=3
+go test ./pkg/accesscontrol -run '^$' -bench 'BenchmarkAccess(PolicyEvaluation|CachedDatagram|Admission|Update1024|LargePolicy1024)$' -benchmem -benchtime=500ms -count=3
+go test ./pkg/accesscontrol -run '^$' -bench '^BenchmarkAccessUpdateUnderTraffic1024$' -benchmem -benchtime=500ms -count=3
+go test ./pkg/accesscontrol -run '^$' -bench '^BenchmarkAccessIdleMemory1024$' -benchmem -benchtime=5x -count=3
+go test ./pkg/accesscontrol -run '^$' -bench '^BenchmarkAccessTCPForwarding/(Absent|Disabled|Protected)$' -benchmem -benchtime=700ms -count=3
 go test ./pkg/net/nat -run '^$' -bench '^BenchmarkNATCachedSend$' -benchmem -benchtime=500ms -count=3
 go test ./pkg/net/nat -run '^$' -bench '^BenchmarkAccessNATUDPRoundTrip/(Absent|Disabled|Protected)$' -benchmem -benchtime=700ms -count=3
 ```

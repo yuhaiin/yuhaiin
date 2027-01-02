@@ -29,6 +29,7 @@ import (
 	contractrecovery "github.com/Asutorufa/yuhaiin/pkg/contract/backup/recovery"
 	contractsettings "github.com/Asutorufa/yuhaiin/pkg/contract/settings"
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
+	"github.com/Asutorufa/yuhaiin/pkg/httpapi"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	managementauth "github.com/Asutorufa/yuhaiin/pkg/management/auth"
 	managementtls "github.com/Asutorufa/yuhaiin/pkg/management/tls"
@@ -44,37 +45,6 @@ import (
 
 // Tests replace this only to terminate a subprocess at an actual startup boundary.
 var recoveryStartupCheckpoint func(string)
-
-// blockedStartupPoll is how often a refused startup checks whether the update
-// journal, adoption record or executable changed. Tests shorten it.
-var blockedStartupPoll = 5 * time.Second
-
-// startedByServiceManager reports whether a restart supervisor owns this
-// process: systemd sets INVOCATION_ID for every unit (system and user), and
-// launchd daemons and system units are children of PID 1. A direct operator
-// or test invocation must not wait; it exits nonzero with the next steps.
-// Tests replace it to exercise the supervised path in-process.
-var startedByServiceManager = func() bool {
-	return os.Getenv("INVOCATION_ID") != "" || os.Getppid() == 1
-}
-
-var errBlockedStartupChanged = errors.New("update startup state changed; exiting so the service manager re-evaluates startup")
-
-// waitBlockedStartup turns a terminal update refusal into one logged state
-// instead of a KeepAlive/Restart loop that repeats the same error. No database,
-// listener or lifecycle lock is held. A termination signal exits cleanly; a
-// changed journal, adoption or executable exits nonzero so launchd KeepAlive
-// and systemd Restart=on-failure start a fresh evaluation.
-func waitBlockedStartup(blocked *updatemaintenance.StartupBlockedError, directory, executable string) error {
-	log.Error("service startup is blocked by update maintenance; waiting for operator recovery", "detail", blocked.Error())
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-	defer stop()
-	if err := updatemaintenance.WaitStartupChange(ctx, directory, executable, blockedStartupPoll); err != nil {
-		log.Info("blocked service startup stopped by signal")
-		return nil
-	}
-	return errBlockedStartupChanged
-}
 
 func run(args []string) (resultErr error) {
 	flags := flag.NewFlagSet("yuhaiin", flag.ExitOnError)
@@ -185,14 +155,6 @@ func run(args []string) (resultErr error) {
 	updateStartup, err := updatemaintenance.PrepareStartup(context.Background(), *path, executable, recoveryStartup.BackupID(), recoveryStartup.InstanceID())
 	if err != nil {
 		_ = recoveryStartup.Abort()
-		if blocked, ok := updatemaintenance.IsStartupBlocked(err); ok && runtime.GOOS != "windows" && startedByServiceManager() {
-			// Release the lifecycle owner so update-adopt or offline recovery can
-			// run while this process keeps launchd/systemd from restart-looping.
-			if lifecycle != nil {
-				_ = lifecycle.Close()
-			}
-			return waitBlockedStartup(blocked, *path, executable)
-		}
 		return err
 	}
 	recoveryComplete := false
@@ -223,14 +185,13 @@ func run(args []string) (resultErr error) {
 
 	setting := migrate.NewStateDB(paths.PathGenerator.State(*path))
 
-	var auth *app.Auth
 	if *username != "" || *password != "" {
-		auth = app.NewAuth(*username, *password)
 		log.Warn("legacy -u/-p management credentials are no longer accepted; use the web setup/login and remove these flags")
 	}
 
 	fmt.Println(version.Art)
 
+	initialization.ResourceServers = []func(*httpapi.Operations) (managementauth.ResourceServer, error){mcpResource}
 	identities, err := managementauth.OpenRuntimeWithOptions(context.Background(), *path, *initialization)
 	if err != nil {
 		_ = lis.Close()
@@ -240,7 +201,6 @@ func run(args []string) (resultErr error) {
 	app, err := app.Start(&app.StartOptions{
 		ConfigPath:            *path,
 		DelayCertificateStart: true,
-		Auth:                  auth,
 		HTTPMiddleware:        identities.Middleware,
 		ProxyAuthentication:   identities.Proxy,
 		TrafficAccess:         identities.Access.Controller,

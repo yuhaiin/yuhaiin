@@ -217,10 +217,7 @@ func (p extraInfoTestProxy) NodeExtraInfo() contractnode.NodeExtraInfo { return 
 
 func testNode(t *testing.T, id, name string) contractnode.Node {
 	t.Helper()
-	protocol, err := contractnode.NewTypedProtocol(contractnode.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	protocol := contractnode.NewTypedProtocol(contractnode.Direct{})
 	return contractnode.Node{
 		ID:      id,
 		Name:    name,

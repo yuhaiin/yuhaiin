@@ -20,9 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/mschap"
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/ppp"
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/vlog"
 )
 
 // ErrAuth reports rejected credentials, so a caller can tell a bad password from
@@ -46,17 +45,11 @@ type TokenFunc func(Challenge) (string, error)
 // not equipped to answer, so it can be told apart from a wrong password.
 var ErrChallenge = errors.New("fortinet: the gateway requires a second factor")
 
-// Login performs the /remote/logincheck exchange and fetches the tunnel config.
-// hc must carry a cookie jar so the SVPNCOOKIE it receives is sent on the config
-// fetch. base is the server's https:// origin. token answers a second-factor
-// challenge and may be nil where none is expected. It returns the parsed config
-// and the SVPNCOOKIE value, which the caller puts on the tunnel request.
-func Login(hc *http.Client, base, username, password, realm string, token TokenFunc) (Config, string, error) {
-	return LoginContext(context.Background(), hc, base, username, password, realm, token)
-}
-
-// LoginContext performs Login while honoring ctx for the authentication,
-// second-factor, and configuration requests.
+// LoginContext performs the /remote/logincheck exchange and fetches the tunnel
+// config. hc must carry a cookie jar, so that the SVPNCOOKIE is sent with the
+// config request. base is the server's https:// origin. token answers a
+// second-factor challenge and may be nil. It returns the parsed config and the
+// SVPNCOOKIE value for the tunnel request.
 func LoginContext(ctx context.Context, hc *http.Client, base, username, password, realm string, token TokenFunc) (Config, string, error) {
 	form := BuildLoginForm(username, password, realm)
 	result, err := postLogin(ctx, hc, base, form)
@@ -164,7 +157,7 @@ func answerChallenge(ctx context.Context, hc *http.Client, base, username, realm
 
 // TunnelRequest is the raw HTTP request that turns a fresh TLS connection into
 // the framed PPP tunnel. The caller writes it, then hands the connection to
-// RunClient; no HTTP response follows on success (the server begins framing PPP
+// RunClientContext; no HTTP response follows on success (the server begins framing PPP
 // immediately), which is why this is written by hand rather than through
 // net/http.
 func TunnelRequest(host, cookie string) []byte {
@@ -181,27 +174,16 @@ type Client struct {
 	cfg  Config
 }
 
-// AssignedConfig is the tunnel configuration the login returned.
-func (c *Client) AssignedConfig() Config { return c.cfg }
-
-// RunClient drives PPP over the tunnel connection and binds it to tun. conn must
-// already have had the tunnel GET written to it. cfg is the configuration from
-// Login, used for the returned Result; the link itself confirms the address over
-// IPCP.
-func RunClient(conn net.Conn, cfg Config, tun io.ReadWriteCloser, logger *vlog.Logger) (*Client, error) {
-	return runClient(conn, cfg, tun, logger, false)
-}
-
 // RunClientContext drives PPP setup until the tunnel is up, the connection
 // closes, or ctx is cancelled. Cancellation closes conn to interrupt pending
 // reads and writes during PPP negotiation.
-func RunClientContext(ctx context.Context, conn net.Conn, cfg Config, tun io.ReadWriteCloser, logger *vlog.Logger) (*Client, error) {
+func RunClientContext(ctx context.Context, conn net.Conn, cfg Config, tun io.ReadWriteCloser) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	c, err := runClient(conn, cfg, tun, logger, false)
+	c, err := runClient(conn, cfg, tun)
 	stop()
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		if c != nil {
@@ -212,24 +194,14 @@ func RunClientContext(ctx context.Context, conn net.Conn, cfg Config, tun io.Rea
 	return c, err
 }
 
-// RunDTLSClient is RunClient over the UDP data channel: conn is the established
-// DTLS session from DialDTLS, which has already presented the cookie, and each
-// datagram carries exactly one framed record.
-func RunDTLSClient(conn net.Conn, cfg Config, tun io.ReadWriteCloser, logger *vlog.Logger) (*Client, error) {
-	return runClient(conn, cfg, tun, logger, true)
-}
-
-func runClient(conn net.Conn, cfg Config, tun io.ReadWriteCloser, logger *vlog.Logger, datagram bool) (*Client, error) {
-	if logger == nil {
-		logger = vlog.Discard()
-	}
+func runClient(conn net.Conn, cfg Config, tun io.ReadWriteCloser) (*Client, error) {
 	h := &clientHandler{ready: make(chan struct{}), closed: make(chan error, 1)}
 
 	// The link is the PPP transport, so it is built first; the session is created
 	// with it and then registered back on the link for inbound control frames.
 	// No PPP-level credentials: the SVPNCOOKIE already authenticated, so the
 	// server will not request authentication and the link goes LCP->IPCP.
-	link := &pppLink{conn: conn, tun: tun, datagram: datagram, logger: logger, done: make(chan struct{})}
+	link := &pppLink{conn: conn, tun: tun, done: make(chan struct{})}
 	sess := ppp.New("", "", link, h)
 	link.client = sess
 
@@ -239,7 +211,6 @@ func runClient(conn net.Conn, cfg Config, tun io.ReadWriteCloser, logger *vlog.L
 	select {
 	case <-h.ready:
 		go link.tunLoop()
-		logger.Printf("fortinet: tunnel up, assigned %s", cfg.AssignedIP)
 		return &Client{link: link, cfg: cfg}, nil
 	case err := <-h.closed:
 		_ = link.Close()
@@ -255,19 +226,6 @@ func runClient(conn net.Conn, cfg Config, tun io.ReadWriteCloser, logger *vlog.L
 // stays open as the fallback, and losing UDP costs a detach rather than the
 // tunnel. conn comes from DialDTLS, which has already presented the cookie.
 func (c *Client) AttachDTLS(conn net.Conn) { c.link.attachDTLS(conn) }
-
-// Probe sends an LCP Echo-Request and waits for the peer's Echo-Reply.
-//
-// It goes out over whichever carrier the link is currently using, which is the
-// point: a DTLS carrier is the egress while it lives, and it can stop
-// delivering without ever producing a read error -- an expired NAT binding is
-// the ordinary way. readAlt detaches on an error, and silence is not one, so a
-// dead UDP path sits underneath a healthy TLS connection with the tunnel
-// reporting itself up and carrying nothing.
-func (c *Client) Probe(ctx context.Context) error { return c.link.probe(ctx) }
-
-// Wait blocks until the tunnel stops.
-func (c *Client) Wait() error { return c.link.Wait() }
 
 // WaitContext waits for the tunnel to stop or for ctx to be cancelled without
 // creating a goroutine that outlives the caller's wait.

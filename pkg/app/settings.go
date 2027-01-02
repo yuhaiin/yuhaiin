@@ -13,6 +13,7 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/dialer"
 	"github.com/Asutorufa/yuhaiin/pkg/paths"
+	"github.com/Asutorufa/yuhaiin/pkg/profiler"
 	"github.com/Asutorufa/yuhaiin/pkg/store"
 	"github.com/Asutorufa/yuhaiin/pkg/sysproxy"
 	"github.com/Asutorufa/yuhaiin/pkg/utils/semaphore"
@@ -76,7 +77,7 @@ func (c *SettingsController) Apply(settings contractsettings.Settings) {
 	dialer.ConfiguredInterface = func() string { return configuredInterface }
 
 	configuration.IPv6.Store(settings.IPv6)
-	setPprofEnabled(settings.Pprof)
+	profiler.SetEnabled(settings.Pprof)
 	if settings.Advanced.UDPBufferSize > 2048 && settings.Advanced.UDPBufferSize < 65535 {
 		configuration.UDPBufferSize.Store(int(settings.Advanced.UDPBufferSize))
 	}

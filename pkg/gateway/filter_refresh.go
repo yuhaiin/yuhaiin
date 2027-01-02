@@ -7,31 +7,26 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	contract "github.com/Asutorufa/yuhaiin/pkg/contract/gateway"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/store"
 )
 
 func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config, error) {
 	config := m.Config()
-	index := -1
-	for n := range config.FilterLists {
-		if config.FilterLists[n].ID == id {
-			index = n
-			break
-		}
-	}
-	if index < 0 {
+	gatewayID, list := findFilter(config, id)
+	if list == nil {
 		return config, errors.New("filter list not found")
 	}
-	list := &config.FilterLists[index]
 	u, err := url.Parse(list.URL)
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Hostname() == "" {
 		return config, errors.New("filter source must be an HTTP or HTTPS URL")
 	}
 	s := m.current.Load()
-	g := s.gateways[list.GatewayID]
+	g := s.gateways[gatewayID]
 	if g == nil {
 		return config, errors.New("filter gateway not found")
 	}
@@ -86,5 +81,26 @@ func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config
 	if len(parsed.reports) == 0 || parsed.reports[0].Accepted == 0 {
 		return config, errors.New("filter source contains no supported rules")
 	}
-	return m.Save(ctx, config)
+	// The download took a while, so the list goes into the configuration of now.
+	return m.save(ctx, func(current contract.Config) (contract.Config, error) {
+		_, target := findFilter(current, id)
+		if target == nil {
+			return current, store.ErrNotFound
+		}
+		if target.URL != list.URL {
+			return current, store.ErrConflict
+		}
+		target.Text, target.UpdatedAt = list.Text, list.UpdatedAt
+		return current, nil
+	})
+}
+
+// findFilter returns the gateway of a filter list and the list inside config.
+func findFilter(config contract.Config, id string) (string, *contract.FilterList) {
+	for _, g := range config.Gateways {
+		if n := slices.IndexFunc(g.Filters, func(f contract.FilterList) bool { return f.ID == id }); n >= 0 {
+			return g.ID, &g.Filters[n]
+		}
+	}
+	return "", nil
 }

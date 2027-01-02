@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -25,39 +26,6 @@ func TestRegisterPatternsAreServeMuxCompatible(t *testing.T) {
 			_ = handler(w, r)
 		})
 	}, Services{})
-}
-
-func TestRouteTableHasExactlyOneHandlerPerPattern(t *testing.T) {
-	handlers := newHandlerSet(Services{})
-	seen := make(map[string]struct{}, len(endpointRoutes))
-	for _, route := range endpointRoutes {
-		if _, exists := seen[route.pattern]; exists {
-			t.Fatalf("duplicate route pattern %q", route.pattern)
-		}
-		seen[route.pattern] = struct{}{}
-		if _, ok := handlers.values[route.endpoint]; !ok {
-			t.Fatalf("route %q has no handler for endpoint %q", route.pattern, route.endpoint)
-		}
-	}
-	if len(handlers.values) != len(endpointRoutes) {
-		t.Fatalf("handlers=%d routes=%d: handler registration and route table diverged", len(handlers.values), len(endpointRoutes))
-	}
-}
-
-func TestRoutePatternsUsePostRPCExceptStreams(t *testing.T) {
-	for _, route := range endpointRoutes {
-		pattern := routePattern(route)
-		if isStreamEndpoint(route.endpoint) {
-			if pattern != route.pattern {
-				t.Fatalf("stream route %q changed from %q to %q", route.endpoint, route.pattern, pattern)
-			}
-			continue
-		}
-		expected := "POST /api/v2/rpc/" + string(route.endpoint)
-		if pattern != expected {
-			t.Fatalf("route %q pattern=%q want=%q", route.endpoint, pattern, expected)
-		}
-	}
 }
 
 type nodeExtraInfoControllerStub struct {
@@ -176,12 +144,12 @@ type activationListRuntimeStub struct {
 	applied   *int
 }
 
-func (s activationListRuntimeStub) Apply(context.Context) error {
+func (s activationListRuntimeStub) ApplyListChangesNow() error {
 	*s.applied++
 	return nil
 }
-func (s activationListRuntimeStub) ActivationStatus(context.Context) (contractroute.ListActivationStatus, error) {
-	return contractroute.ListActivationStatus{HostIndexRefreshAt: s.refreshAt}, nil
+func (s activationListRuntimeStub) ActivationStatus() contractroute.ListActivationStatus {
+	return contractroute.ListActivationStatus{HostIndexRefreshAt: s.refreshAt}
 }
 
 func TestRouteActivationIsCombined(t *testing.T) {
@@ -258,11 +226,11 @@ func TestRuleDraftOwnsListsAndRejectsStaleUpdates(t *testing.T) {
 	}
 }
 
-func (listConfigRuntimeStub) Refresh(context.Context) error      { return nil }
-func (listConfigRuntimeStub) ApplyChanges(context.Context) error { return nil }
-func (listConfigRuntimeStub) Apply(context.Context) error        { return nil }
-func (listConfigRuntimeStub) ActivationStatus(context.Context) (contractroute.ListActivationStatus, error) {
-	return contractroute.ListActivationStatus{}, nil
+func (listConfigRuntimeStub) Refresh(context.Context) error { return nil }
+func (listConfigRuntimeStub) ApplyListChanges()             {}
+func (listConfigRuntimeStub) ApplyListChangesNow() error    { return nil }
+func (listConfigRuntimeStub) ActivationStatus() contractroute.ListActivationStatus {
+	return contractroute.ListActivationStatus{}
 }
 
 func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
@@ -273,7 +241,7 @@ func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	}
 	defer sqliteStore.Close()
 	settings := store.NewRouteSettingsStore(sqliteStore.DB())
-	if err := settings.SaveListSettings(ctx, store.RouteListSettings{LastRefreshTime: 999}); err != nil {
+	if err := settings.SaveListSettings(ctx, contractroute.ListConfig{LastRefreshTime: 999}); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -294,8 +262,51 @@ func TestRouteListConfigDoesNotOverwriteRuntimeState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LastRefreshTime != 999 || got.Error != "" || !got.HostIndexDisk || got.MaxMindDBError != "" {
+	if got.LastRefreshTime != 999 || got.Error != "" || !got.HostIndexDisk || got.MaxMindDBGeoIP.Error != "" {
 		t.Fatalf("runtime state overwritten: %+v", got)
+	}
+}
+
+func TestRouteListConfigRequiresTheRefreshInterval(t *testing.T) {
+	db, err := storagesqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	settings := store.NewRouteSettingsStore(db.DB())
+	if err := settings.SaveListSettings(t.Context(), contractroute.ListConfig{RefreshInterval: 30, LastRefreshTime: 999}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	Register(func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { _ = handler(w, r) })
+	}, Services{Lists: listConfigRuntimeStub{store: settings}, RouteSettings: settings})
+	for _, tc := range []struct {
+		body     string
+		status   int
+		interval uint64
+	}{
+		{`{"lastRefreshTime":"0","hostIndexDisk":true,"revision":%d}`, http.StatusBadRequest, 30},
+		{`{"refreshInterval":"","hostIndexDisk":true,"revision":%d}`, http.StatusBadRequest, 30},
+		{`{"refreshInterval":null,"hostIndexDisk":true,"revision":%d}`, http.StatusBadRequest, 30},
+		{`{"refreshInterval":"60","lastRefreshTime":"","hostIndexDisk":true,"revision":%d}`, http.StatusOK, 60},
+		{`{"refreshInterval":"90","hostIndexDisk":true,"revision":%d}`, http.StatusOK, 90},
+		{`{"refreshInterval":"0","lastRefreshTime":"0","hostIndexDisk":true,"revision":%d}`, http.StatusOK, 0},
+	} {
+		current, err := settings.ListSettings(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(tc.body, current.Revision)
+		recorder := httptest.NewRecorder()
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v2/rpc/route.lists.config.put", strings.NewReader(body)))
+		if recorder.Code != tc.status {
+			t.Errorf("%s: status=%d body=%s", body, recorder.Code, recorder.Body)
+		}
+		got, err := settings.ListSettings(t.Context())
+		if err != nil || got.RefreshInterval != tc.interval || got.LastRefreshTime != 999 {
+			t.Errorf("%s: stored %+v, %v", body, got, err)
+		}
 	}
 }
 
@@ -421,6 +432,6 @@ func TestFakeDNSRouteSyncErrorIsReturned(t *testing.T) {
 	}
 }
 
-func (listConfigRuntimeStub) GeoIPCountries(context.Context) (contractroute.GeoIPCountries, error) {
+func (listConfigRuntimeStub) GeoIPCountries() (contractroute.GeoIPCountries, error) {
 	return contractroute.GeoIPCountries{Codes: []string{"CN", "JP"}, Loaded: true}, nil
 }

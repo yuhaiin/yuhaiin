@@ -6,10 +6,10 @@ import (
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
+	"time"
+
 	contractroute "github.com/Asutorufa/yuhaiin/pkg/contract/route"
 	"github.com/Asutorufa/yuhaiin/pkg/security/secret"
-	"strconv"
-	"time"
 )
 
 // UpdateRefreshErrors merges downloaded status without overwriting user edits.
@@ -52,7 +52,7 @@ func (s *RouteListStore) UpdateRefreshErrors(ctx context.Context, downloaded con
 	return tx.Commit()
 }
 
-func (s *RouteSettingsStore) RecordRefresh(ctx context.Context, refreshed RouteListSettings) error {
+func (s *RouteSettingsStore) RecordRefresh(ctx context.Context, refreshed contractroute.ListConfig) error {
 	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -64,8 +64,8 @@ func (s *RouteSettingsStore) RecordRefresh(ctx context.Context, refreshed RouteL
 	}
 	current.LastRefreshTime = refreshed.LastRefreshTime
 	current.Error = refreshed.Error
-	if current.MaxMindDBDownloadURL == refreshed.MaxMindDBDownloadURL {
-		current.MaxMindDBError = refreshed.MaxMindDBError
+	if current.MaxMindDBGeoIP.DownloadURL == refreshed.MaxMindDBGeoIP.DownloadURL {
+		current.MaxMindDBGeoIP.Error = refreshed.MaxMindDBGeoIP.Error
 	}
 	if err := saveRouteListSettings(ctx, tx, current, time.Now().Unix()); err != nil {
 		return err
@@ -73,18 +73,17 @@ func (s *RouteSettingsStore) RecordRefresh(ctx context.Context, refreshed RouteL
 	return tx.Commit()
 }
 
-func (s *RouteSettingsStore) SaveListConfig(ctx context.Context, config contractroute.ListConfig, interval uint64) (RouteListSettings, error) {
+func (s *RouteSettingsStore) SaveListConfig(ctx context.Context, config contractroute.ListConfig) (contractroute.ListConfig, error) {
 	tx, err := s.db.Write().BeginTx(ctx, nil)
 	if err != nil {
-		return RouteListSettings{}, err
+		return contractroute.ListConfig{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	current, err := readRouteListSettings(ctx, tx)
 	if err != nil {
 		return current, err
 	}
-	previous := contractroute.ListConfig{Revision: current.Revision, RefreshInterval: strconv.FormatUint(current.RefreshInterval, 10), LastRefreshTime: strconv.FormatUint(current.LastRefreshTime, 10), Error: current.Error, HostIndexDisk: current.HostIndexDisk, MaxMindDBGeoIP: contractroute.MaxMindDBGeoIP{DownloadURL: current.MaxMindDBDownloadURL, Error: current.MaxMindDBError}}
-	config, err = secret.Merge(ctx, config, previous)
+	config, err = secret.Merge(ctx, config, current)
 	if err != nil {
 		return current, err
 	}
@@ -92,11 +91,10 @@ func (s *RouteSettingsStore) SaveListConfig(ctx context.Context, config contract
 		return current, ErrConflict
 	}
 	current.Revision++
-	current.RefreshInterval = interval
+	current.RefreshInterval = config.RefreshInterval
 	current.HostIndexDisk = config.HostIndexDisk
-	if current.MaxMindDBDownloadURL != config.MaxMindDBGeoIP.DownloadURL {
-		current.MaxMindDBDownloadURL = config.MaxMindDBGeoIP.DownloadURL
-		current.MaxMindDBError = ""
+	if url := config.MaxMindDBGeoIP.DownloadURL; url != current.MaxMindDBGeoIP.DownloadURL {
+		current.MaxMindDBGeoIP = contractroute.MaxMindDBGeoIP{DownloadURL: url}
 	}
 	if err := saveRouteListSettings(ctx, tx, current, time.Now().Unix()); err != nil {
 		return current, err

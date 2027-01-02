@@ -1,6 +1,10 @@
 package eap
 
-import "crypto/rand"
+import (
+	"crypto/rand"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/mschap"
+)
 
 // ClientChallenge holds the parsed fields of an MSCHAPv2 Challenge request that
 // a client needs in order to build its response.
@@ -31,8 +35,8 @@ func (c ClientChallenge) BuildResponse(username, password string) (respData []by
 	var peerChallenge [16]byte
 	_, _ = rand.Read(peerChallenge[:])
 
-	ntHash := ntPasswordHash(password)
-	ntResp := generateNTResponse(c.AuthChallenge, peerChallenge, username, ntHash)
+	ntHash := mschap.NTPasswordHash(password)
+	ntResp := mschap.GenerateNTResponseFromHash(c.AuthChallenge, peerChallenge, username, ntHash)
 
 	resp := make([]byte, 5)
 	resp[0] = byte(opResponse)
@@ -47,7 +51,7 @@ func (c ClientChallenge) BuildResponse(username, password string) (respData []by
 	resp[2] = byte(msLen >> 8)
 	resp[3] = byte(msLen)
 
-	return resp, deriveMSK(ntHash, ntResp)
+	return resp, mschap.EAPMSK(ntHash, ntResp)
 }
 
 // SuccessResponseData returns the type-data for a client's acknowledgement of an

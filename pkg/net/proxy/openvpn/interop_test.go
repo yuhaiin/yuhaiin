@@ -14,6 +14,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/openvpn/internal/native"
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/vpnkit/reconnect"
 )
 
 func interopConfig(t testing.TB) Config {
@@ -172,10 +173,10 @@ func TestOfficialOpenVPNReconnect(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
 	echoTCP(t, proxy, "10.88.0.1")
-	r := proxy.(*reconnectingClient)
-	r.mu.RLock()
-	first := r.current
-	r.mu.RUnlock()
+	first, err := proxy.(*reconnect.Proxy[*Client]).Session(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = first.session.Close()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()

@@ -32,6 +32,9 @@ func (m *Manager) HTTP01Available(id string) bool {
 		return false
 	}
 	g := entry.engine.config
-	_, port, err := net.SplitHostPort(g.Listen)
-	return err == nil && port == "80" && g.Enabled && g.ACMEHTTP01 && entry.tls == nil && s.listeners[g.Listen] == entry
+	if g.Listener == nil || !g.Enabled || !g.Listener.ACMEHTTP01 || entry.tls != nil || s.listeners[g.Listener.Listen] != entry {
+		return false
+	}
+	_, port, err := net.SplitHostPort(g.Listener.Listen)
+	return err == nil && port == "80"
 }

@@ -10,32 +10,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Asutorufa/yuhaiin/pkg/accesscontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/contract/resource"
-	"github.com/Asutorufa/yuhaiin/pkg/net/accesscontrol"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identitytest"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
+	"github.com/Asutorufa/yuhaiin/pkg/management/traffic"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/proxyauth"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 )
 
 func TestQuotaTerminationInterruptsExistingTCPWithoutRevokingCredential(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	alice, bob := testUser(t, s, "alice", NoManagement), testUser(t, s, "bob", NoManagement)
-	p, err := NewProxyCredentials(t.Context(), s)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	alice, bob := identitytest.User(t, s, "alice", identity.NoManagement), identitytest.User(t, s, "bob", identity.NoManagement)
+	p, err := traffic.NewProxyCredentials(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
 	access := accesscontrol.New()
 	defer access.Close()
-	r, err := NewResourcePolicies(t.Context(), s, p, access)
+	r, err := traffic.NewResourcePolicies(t.Context(), s, p, access)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	issue := func(user User) IssuedProxyCredential {
+	issue := func(user identity.User) traffic.IssuedProxyCredential {
 		t.Helper()
-		credential, err := p.Issue(t.Context(), principal(user), ProxyCredentialRequest{Name: "phone"})
+		credential, err := p.Issue(t.Context(), identitytest.Principal(user), traffic.ProxyCredentialRequest{Name: "phone"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +47,7 @@ func TestQuotaTerminationInterruptsExistingTCPWithoutRevokingCredential(t *testi
 	}
 	ac, bc := issue(alice), issue(bob)
 	config := resource.Config{Enabled: true, DefaultUser: resource.Policy{Quotas: []resource.Quota{{ID: "daily", Period: "daily", Combined: "100", Action: "terminate"}}}}
-	if _, err := r.Save(t.Context(), principal(admin), config); err != nil {
+	if _, err := r.Save(t.Context(), identitytest.Principal(admin), config); err != nil {
 		t.Fatal(err)
 	}
 	verify := p.Verifier("entry", "http", []string{alice.ID, bob.ID})
@@ -106,11 +110,20 @@ func TestQuotaTerminationInterruptsExistingTCPWithoutRevokingCredential(t *testi
 }
 
 func TestResourceReportOwnershipAndAlertCursorPrecision(t *testing.T) {
-	s := testStore(t)
-	alice, bob := testUser(t, s, "alice", NoManagement), testUser(t, s, "bob", NoManagement)
-	r, _ := resourceService(t, s)
+	s := identitytest.Store(t)
+	alice, bob := identitytest.User(t, s, "alice", identity.NoManagement), identitytest.User(t, s, "bob", identity.NoManagement)
+	proxy, err := traffic.NewProxyCredentials(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+	r, err := traffic.NewResourcePolicies(t.Context(), s, proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
 	for i, id := range []int64{9007199254740993, 9007199254740994} {
-		if _, err := s.db.Write().ExecContext(t.Context(), `INSERT INTO quota_alerts(id,owner_user_id,scope,scope_id,quota_id,period,starts_at,occurred_at,threshold) VALUES(?,?,'user',?,?,'daily',0,1,80)`, id, alice.ID, alice.ID, []string{"one", "two"}[i]); err != nil {
+		if _, err := s.DB.Write().ExecContext(t.Context(), `INSERT INTO quota_alerts(id,owner_user_id,scope,scope_id,quota_id,period,starts_at,occurred_at,threshold) VALUES(?,?,'user',?,?,'daily',0,1,80)`, id, alice.ID, alice.ID, []string{"one", "two"}[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -130,31 +143,31 @@ func TestResourceReportOwnershipAndAlertCursorPrecision(t *testing.T) {
 	mux := http.NewServeMux()
 	server.Register(mux)
 	request := httptest.NewRequest("GET", "/api/v2/auth/usage/resources?owner="+bob.ID, nil)
-	request = request.WithContext(WithPrincipal(request.Context(), principal(alice)))
+	request = request.WithContext(identity.WithPrincipal(request.Context(), identitytest.Principal(alice)))
 	response := httptest.NewRecorder()
 	mux.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden || strings.Contains(response.Body.String(), bob.ID) {
 		t.Fatalf("foreign resource report: %d", response.Code)
 	}
-	if server.Permissions["GET /api/v2/auth/usage/resources"] != UsageOwn || server.Permissions["PUT /api/v2/auth/resources"] != ResourceWrite {
+	if server.Permissions["GET /api/v2/auth/usage/resources"] != permission.UsageOwn || server.Permissions["PUT /api/v2/auth/resources"] != permission.ResourceWrite {
 		t.Fatal("resource routes lack server permission gates")
 	}
 }
 
 func TestResourceObserverFailureKeepsUnchangedUsersAuthenticated(t *testing.T) {
-	s := testStore(t)
-	admin := testUser(t, s, "admin", Admin)
-	alice, bob := testUser(t, s, "alice", NoManagement), testUser(t, s, "bob", NoManagement)
-	p, err := NewProxyCredentials(t.Context(), s)
+	s := identitytest.Store(t)
+	admin := identitytest.User(t, s, "admin", identity.Admin)
+	alice, bob := identitytest.User(t, s, "alice", identity.NoManagement), identitytest.User(t, s, "bob", identity.NoManagement)
+	p, err := traffic.NewProxyCredentials(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	ac, err := p.Issue(t.Context(), principal(alice), ProxyCredentialRequest{Name: "phone"})
+	ac, err := p.Issue(t.Context(), identitytest.Principal(alice), traffic.ProxyCredentialRequest{Name: "phone"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bc, err := p.Issue(t.Context(), principal(bob), ProxyCredentialRequest{Name: "phone"})
+	bc, err := p.Issue(t.Context(), identitytest.Principal(bob), traffic.ProxyCredentialRequest{Name: "phone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +190,7 @@ func TestResourceObserverFailureKeepsUnchangedUsersAuthenticated(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveGroup(t.Context(), principal(admin), "", GroupRequest{Name: "new limits", Members: []string{alice.ID}}); err != nil {
+	if _, err := s.SaveGroup(t.Context(), identitytest.Principal(admin), "", identity.GroupRequest{Name: "new limits", Members: []string{alice.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Reload(); err == nil {

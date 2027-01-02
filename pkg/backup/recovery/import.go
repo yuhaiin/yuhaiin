@@ -2,7 +2,6 @@ package recovery
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"path/filepath"
@@ -13,8 +12,8 @@ import (
 )
 
 // PreparedImport owns authenticated, projected plaintext staging. The caller
-// must Close it on failure, or retain Stage with Plan in its expiring import
-// record. Plan is opaque to the scheduler; only recovery interprets transactions.
+// must Close it on failure, or keep Stage and Plan, the digest of the stored
+// restore plan, in its expiring import record.
 type PreparedImport struct {
 	Preview  contractrecovery.RestorePreview
 	ID       string
@@ -55,13 +54,9 @@ func PrepareImport(ctx context.Context, directory, id string, input io.Reader, k
 	if err := tx.validate(); err != nil {
 		return nil, err
 	}
-	sealed, err := sealImport(ctx, directory, tx, preview)
+	plan, err := sealImport(ctx, directory, tx)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := json.Marshal(sealed)
-	if err != nil || len(plan) > maxPreparedImportBytes {
-		return nil, errors.New("prepared recovery plan exceeds its limit")
-	}
-	return &PreparedImport{Preview: preview, ID: tx.ID, Stage: tx.Stage, Plan: string(plan), prepared: prepared}, nil
+	return &PreparedImport{Preview: preview, ID: tx.ID, Stage: tx.Stage, Plan: plan, prepared: prepared}, nil
 }

@@ -39,65 +39,19 @@ type Client struct {
 
 // Config is one primary address with optional alternates, the shape of the
 // "fixed" and "simple" protocols.
-type Config struct {
-	Host             string          `json:"host"`
-	Port             int32           `json:"port"`
-	AlternateHost    []ConfigAddress `json:"alternate_host,omitzero"`
-	NetworkInterface string          `json:"network_interface,omitzero"`
-}
+type Config = contractnode.Fixed
 
 // MultiAddressConfig is a flat address list, the shape of the "fixedv2" protocol.
 // NewClient converts Config to it.
-type MultiAddressConfig struct {
-	Addresses        []ConfigAddress `json:"addresses,omitzero"`
-	UDPHappyEyeballs bool            `json:"udp_happy_eyeballs,omitzero"`
-}
+type MultiAddressConfig = contractnode.FixedV2
 
-type ConfigAddress struct {
-	Host             string `json:"host"`
-	Port             int32  `json:"port,omitzero"`
-	NetworkInterface string `json:"network_interface,omitzero"`
-}
+type ConfigAddress = contractnode.FixedAddress
 
 // The registered names are stored in user configurations and must not change.
 func init() {
-	register.RegisterProtocol("fixed", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(configFromContract(config), p)
-	})
-	register.RegisterProtocol("fixedv2", func(config contractnode.FixedV2, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewMultiAddressClient(multiAddressConfigFromContract(config), p)
-	})
-	register.RegisterProtocol("simple", func(config contractnode.Fixed, p netapi.Proxy) (netapi.Proxy, error) {
-		return NewClient(configFromContract(config), p)
-	})
-}
-
-func configFromContract(config contractnode.Fixed) Config {
-	return Config{
-		Host:             config.Host,
-		Port:             config.Port,
-		AlternateHost:    addressesFromContract(config.AlternateHost),
-		NetworkInterface: config.NetworkInterface,
-	}
-}
-
-func multiAddressConfigFromContract(config contractnode.FixedV2) MultiAddressConfig {
-	return MultiAddressConfig{
-		Addresses:        addressesFromContract(config.Addresses),
-		UDPHappyEyeballs: config.UDPHappyEyeballs,
-	}
-}
-
-func addressesFromContract(in []contractnode.FixedAddress) []ConfigAddress {
-	out := make([]ConfigAddress, 0, len(in))
-	for _, addr := range in {
-		out = append(out, ConfigAddress{
-			Host:             addr.Host,
-			Port:             addr.Port,
-			NetworkInterface: addr.NetworkInterface,
-		})
-	}
-	return out
+	register.RegisterProtocol("fixed", NewClient)
+	register.RegisterProtocol("fixedv2", NewMultiAddressClient)
+	register.RegisterProtocol("simple", NewClient)
 }
 
 func NewClient(c Config, p netapi.Proxy) (netapi.Proxy, error) {

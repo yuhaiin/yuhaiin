@@ -11,6 +11,7 @@ import (
 
 	"github.com/Asutorufa/yuhaiin/pkg/configuration"
 	"github.com/Asutorufa/yuhaiin/pkg/metrics"
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
 	"github.com/Asutorufa/yuhaiin/pkg/net/trafficcontrol"
 	"github.com/Asutorufa/yuhaiin/pkg/pool"
@@ -74,7 +75,7 @@ func (t *Table) SetTrafficControl(control trafficcontrol.PolicyResolver, budget 
 }
 
 // ResourceStats exposes live NAT sessions and charged queue bytes.
-func (t *Table) ResourceStats() trafficcontrol.Counters { return t.budget.Snapshot() }
+func (t *Table) ResourceStats() admission.Counters { return t.budget.Snapshot() }
 
 func NewTable(sniffer netapi.PacketSniffer, dialer netapi.Proxy) *Table {
 	return NewTableWithControl(sniffer, dialer, trafficcontrol.NewDatagramBudget(nil), nil)
@@ -262,7 +263,9 @@ func (u *Table) newSource(pkt *netapi.Packet) (*SourceControl, error) {
 		resources.Release()
 		return nil, ErrNATSessionLimit
 	}
-	lease = trafficcontrol.BindSessionResources(lease, resources)
+	if resources != nil {
+		lease = admission.Attach(lease, resources)
+	}
 	source, err := newSourceChanWithAccess(u.sniffer, u.dialer, lease, u.budget, u.trafficControl, u.access, netapi.TrafficSubject{Identity: pkt.Identity, InboundID: pkt.InboundID(), External: true})
 	if err != nil {
 		return nil, err

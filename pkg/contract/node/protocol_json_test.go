@@ -60,10 +60,7 @@ func TestVPNProtocolJSONRoundTrip(t *testing.T) {
 		{amneziawg, Protocol{Type: "amneziawg", AmneziaWG: &amneziawg}},
 	} {
 		t.Run(tt.want.Type, func(t *testing.T) {
-			protocol, err := NewTypedProtocol(tt.payload)
-			if err != nil {
-				t.Fatal(err)
-			}
+			protocol := NewTypedProtocol(tt.payload)
 			if err := protocol.Validate(); err != nil {
 				t.Fatal(err)
 			}

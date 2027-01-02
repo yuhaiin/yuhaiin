@@ -1,9 +1,14 @@
 package trafficcontrol
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/admission"
+	"github.com/Asutorufa/yuhaiin/pkg/net/fq"
+)
 
 func TestStreamScopeRetirementPreservesLiveQuota(t *testing.T) {
-	parent := NewGovernor(Limits{MaxSessions: 8}, nil)
+	parent := admission.NewGovernor(admission.Limits{MaxSessions: 8}, nil)
 	h := newController(parent)
 
 	firstLease, ok := h.AdmitStream("inbound-a")
@@ -61,11 +66,11 @@ func TestControllerCloseRejectsNewAdmissionsAndDrainsLiveLeases(t *testing.T) {
 func TestQueueDiagnosticsStayBounded(t *testing.T) {
 	var s Status
 	for range 64 {
-		if !s.AddQueue("trusted-inbound", FairStats{Bytes: 100}) {
+		if !s.AddQueue("trusted-inbound", fq.FairStats{Bytes: 100}) {
 			t.Fatal("diagnostics truncated early")
 		}
 	}
-	if s.AddQueue("overflow", FairStats{}) || !s.Truncated || len(s.Queues) != 64 {
+	if s.AddQueue("overflow", fq.FairStats{}) || !s.Truncated || len(s.Queues) != 64 {
 		t.Fatal("unbounded queue diagnostics", s)
 	}
 }

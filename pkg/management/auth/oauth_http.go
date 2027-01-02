@@ -7,6 +7,11 @@ import (
 	"net/url"
 	"strings"
 	"uuid"
+
+	"github.com/Asutorufa/yuhaiin/pkg/management"
+	"github.com/Asutorufa/yuhaiin/pkg/management/identity"
+	"github.com/Asutorufa/yuhaiin/pkg/management/oidclogin"
+	permission "github.com/Asutorufa/yuhaiin/pkg/management/permission"
 )
 
 // This page sends only a one-use completion proof to the initiating trusted UI.
@@ -14,9 +19,9 @@ import (
 // provider access token appears in a URL, page, storage or window message.
 var oauthCallbackPage = template.Must(template.New("oauth").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><title>OAuth</title><p>Return to the application to finish signing in. You may close this window.</p><script nonce="{{.Nonce}}">if(window.opener){window.opener.postMessage({type:"yuhaiin-oauth",state:{{.State}},completion:{{.Completion}},failed:{{.Failed}}},{{.Origin}});window.close();}</script></html>`))
 
-func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permission, http.HandlerFunc)) {
+func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, permission.Permission, http.HandlerFunc)) {
 	if s.OAuth == nil {
-		s.OAuth = newOAuthService()
+		s.OAuth = oidclogin.New(s.Store)
 	}
 	if s.public == nil {
 		s.public = make(map[string]bool)
@@ -25,7 +30,7 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 		s.public[pattern] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-			if s.Passwords != nil && !s.Passwords.allow(peer.Addr().Unmap().String()) {
+			if s.Passwords != nil && !s.Passwords.Limiter.Allow(peer.Addr().Unmap().String()) {
 				authError(w, http.StatusTooManyRequests)
 				return
 			}
@@ -33,10 +38,10 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 		})
 	}
 	public("GET /api/v2/auth/oauth/providers", func(w http.ResponseWriter, r *http.Request) {
-		providers, err := s.Store.OAuthProviders(r.Context())
+		providers, err := s.OAuth.Providers(r.Context())
 		out := []string{}
 		for _, p := range providers {
-			if p.enabled() {
+			if p.Active() {
 				out = append(out, p.Provider)
 			}
 		}
@@ -47,7 +52,7 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 			}
 			details := []publicProvider{}
 			for _, p := range providers {
-				if p.enabled() {
+				if p.Active() {
 					details = append(details, publicProvider{p.Provider, p.Name})
 				}
 			}
@@ -56,60 +61,60 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 		}
 		respond(w, out, err)
 	})
-	register("GET /api/v2/auth/oauth/settings", SecurityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/oauth/settings", permission.SecurityRead, func(w http.ResponseWriter, r *http.Request) {
 		if _, err := sessionPrincipal(r); err != nil {
 			respond(w, nil, err)
 			return
 		}
-		out, err := s.Store.OAuthProviders(r.Context())
+		out, err := s.OAuth.Providers(r.Context())
 		respond(w, out, err)
 	})
-	register("PUT /api/v2/auth/oauth/settings/{provider}", SecurityWrite, func(w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/auth/oauth/settings/{provider}", permission.SecurityWrite, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		var p OAuthProvider
+		var p oidclogin.Provider
 		if !decode(r, w, &p) {
 			return
 		}
 		p.Provider = r.PathValue("provider")
-		if !validOAuthProviderConfiguration(p) {
-			respond(w, nil, ErrInvalid)
+		if !oidclogin.ValidConfiguration(p) {
+			respond(w, nil, management.ErrInvalid)
 			return
 		}
-		if p.isOIDC() && p.enabled() {
-			if _, err := s.OAuth.discoverOIDC(r.Context(), p); err != nil {
+		if p.IsOIDC() && p.Active() {
+			if _, err := s.OAuth.DiscoverOIDC(r.Context(), p); err != nil {
 				respond(w, nil, err)
 				return
 			}
 		}
-		err = s.Store.SaveOAuthProvider(r.Context(), actor.UserID, p)
+		err = s.OAuth.SaveProvider(r.Context(), actor.UserID, p)
 		if err == nil {
-			s.OAuth.invalidate(p.Provider)
+			s.OAuth.Invalidate(p.Provider)
 		}
 		respond(w, struct{}{}, err)
 	})
-	register("DELETE /api/v2/auth/oauth/settings/{provider}", SecurityWrite, func(w http.ResponseWriter, r *http.Request) {
+	register("DELETE /api/v2/auth/oauth/settings/{provider}", permission.SecurityWrite, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		err = s.Store.DeleteOAuthProvider(r.Context(), actor.UserID, r.PathValue("provider"))
+		err = s.OAuth.DeleteProvider(r.Context(), actor.UserID, r.PathValue("provider"))
 		if err == nil {
-			s.OAuth.invalidate(r.PathValue("provider"))
+			s.OAuth.Invalidate(r.PathValue("provider"))
 		}
 		respond(w, struct{}{}, err)
 	})
-	register("POST /api/v2/auth/oidc/settings", SecurityWrite, func(w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/auth/oidc/settings", permission.SecurityWrite, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		var p OAuthProvider
+		var p oidclogin.Provider
 		if !decode(r, w, &p) {
 			return
 		}
@@ -121,46 +126,46 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 			}
 		}
 		p.RedirectURL = strings.ReplaceAll(p.RedirectURL, "{provider}", p.Provider)
-		if !p.isOIDC() || !validProvider(p.Provider) {
-			respond(w, nil, ErrInvalid)
+		if !p.IsOIDC() || !oidclogin.ValidProvider(p.Provider) {
+			respond(w, nil, management.ErrInvalid)
 			return
 		}
 		p.Revision = 0
-		if !validOAuthProviderConfiguration(p) {
-			respond(w, nil, ErrInvalid)
+		if !oidclogin.ValidConfiguration(p) {
+			respond(w, nil, management.ErrInvalid)
 			return
 		}
-		if p.enabled() {
-			if _, err := s.OAuth.discoverOIDC(r.Context(), p); err != nil {
+		if p.Active() {
+			if _, err := s.OAuth.DiscoverOIDC(r.Context(), p); err != nil {
 				respond(w, nil, err)
 				return
 			}
 		}
-		err = s.Store.SaveOAuthProvider(r.Context(), actor.UserID, p)
-		s.OAuth.invalidate(p.Provider)
+		err = s.OAuth.SaveProvider(r.Context(), actor.UserID, p)
+		s.OAuth.Invalidate(p.Provider)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		saved, err := s.Store.oauthProvider(r.Context(), p.Provider)
-		respond(w, publicOAuthProvider(saved), err)
+		saved, err := s.OAuth.Provider(r.Context(), p.Provider)
+		respond(w, oidclogin.PublicProvider(saved), err)
 	})
-	register("GET /api/v2/auth/oauth/settings/{provider}/status", SecurityRead, func(w http.ResponseWriter, r *http.Request) {
-		p, err := s.Store.oauthProvider(r.Context(), r.PathValue("provider"))
+	register("GET /api/v2/auth/oauth/settings/{provider}/status", permission.SecurityRead, func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.OAuth.Provider(r.Context(), r.PathValue("provider"))
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		ready := p.enabled()
-		if ready && p.isOIDC() {
-			_, err = s.OAuth.discoverOIDC(r.Context(), p)
+		ready := p.Active()
+		if ready && p.IsOIDC() {
+			_, err = s.OAuth.DiscoverOIDC(r.Context(), p)
 			ready = err == nil
 		}
 		respond(w, struct {
 			Enabled  bool   `json:"enabled"`
 			Ready    bool   `json:"ready"`
 			Revision uint64 `json:"revision"`
-		}{p.enabled(), ready, p.Revision}, nil)
+		}{p.Active(), ready, p.Revision}, nil)
 	})
 	start := func(link bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +174,7 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 				authError(w, http.StatusForbidden)
 				return
 			}
-			var actor Principal
+			var actor identity.Principal
 			if link {
 				actor, err = sessionPrincipal(r)
 				if err != nil {
@@ -177,29 +182,29 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 					return
 				}
 			}
-			p, err := s.Store.oauthProvider(r.Context(), r.PathValue("provider"))
+			p, err := s.OAuth.Provider(r.Context(), r.PathValue("provider"))
 			if err != nil {
 				authError(w, http.StatusBadRequest)
 				return
 			}
-			out, err := s.OAuth.startContext(r.Context(), p, origin, actor)
+			out, err := s.OAuth.Start(r.Context(), p, origin, actor)
 			respond(w, out, err)
 		}
 	}
 	public("POST /api/v2/auth/oauth/{provider}/start", start(false))
-	register("POST /api/v2/auth/oauth/{provider}/link", IdentityRead, start(true))
+	register("POST /api/v2/auth/oauth/{provider}/link", permission.IdentityRead, start(true))
 	public("GET /api/v2/auth/oauth/{provider}/callback", func(w http.ResponseWriter, r *http.Request) {
 		state := r.URL.Query().Get("state")
-		f, err := s.OAuth.claim(r.PathValue("provider"), state)
+		f, err := s.OAuth.Claim(r.PathValue("provider"), state)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
 		completion := ""
 		if r.URL.Query().Get("error") == "" {
-			completion, err = s.OAuth.callback(r.Context(), state, f, r.URL.Query().Get("code"))
+			completion, err = s.OAuth.Callback(r.Context(), state, f, r.URL.Query().Get("code"))
 		}
-		nonce := oauthRandom()
+		nonce := oidclogin.Random()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -222,12 +227,12 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 		if !decode(r, w, &request) {
 			return
 		}
-		f, err := s.OAuth.finish(r.PathValue("provider"), request.State, request.Secret, request.Completion, origin)
+		f, err := s.OAuth.Finish(r.PathValue("provider"), request.State, request.Secret, request.Completion, origin)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		var actor Principal
+		var actor identity.Principal
 		if f.Owner != "" {
 			secret, kind := credentials(r)
 			actor, err = s.Store.Authenticate(r.Context(), secret, kind)
@@ -236,27 +241,27 @@ func (s *Server) registerOAuth(mux *http.ServeMux, register func(string, Permiss
 				return
 			}
 		}
-		out, err := s.Store.completeOAuth(sessionContext(r, f.Provider.Provider), f, f.Identity, actor)
+		out, err := s.OAuth.Complete(sessionContext(r, f.Provider.Provider), f, f.Identity, actor)
 		if err == nil && out != nil {
 			setSessionCookie(w, r, *out)
 		}
 		respond(w, out, err)
 	})
-	register("GET /api/v2/auth/oauth/links", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/auth/oauth/links", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		out, err := s.Store.OAuthLinks(r.Context(), actor.UserID)
+		out, err := s.OAuth.Links(r.Context(), actor.UserID)
 		respond(w, out, err)
 	})
-	register("DELETE /api/v2/auth/oauth/links/{provider}", IdentityRead, func(w http.ResponseWriter, r *http.Request) {
+	register("DELETE /api/v2/auth/oauth/links/{provider}", permission.IdentityRead, func(w http.ResponseWriter, r *http.Request) {
 		actor, err := sessionPrincipal(r)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		respond(w, struct{}{}, s.Store.UnlinkOAuth(r.Context(), actor, r.PathValue("provider")))
+		respond(w, struct{}{}, s.OAuth.Unlink(r.Context(), actor, r.PathValue("provider")))
 	})
 }

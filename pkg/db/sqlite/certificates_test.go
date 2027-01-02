@@ -44,7 +44,7 @@ func TestManagedCertificatesUpgradeExisting23(t *testing.T) {
 	if err := upgraded.DB().Read().QueryRowContext(t.Context(), `SELECT private_key_pem FROM gateway_ca WHERE id=1`).Scan(&oldKey); err != nil || oldKey != "existing MITM key" {
 		t.Fatal("site certificate migration modified MITM CA", err)
 	}
-	if version := queryString(t, upgraded.DB().Write(), `SELECT value FROM metadata WHERE key='schema_version'`); version != "28" {
+	if version := queryString(t, upgraded.DB().Write(), `SELECT value FROM metadata WHERE key='schema_version'`); version != "30" {
 		t.Fatal(version)
 	}
 }

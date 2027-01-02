@@ -6,13 +6,11 @@
       "id": "spotify",
       "name": "Spotify request filtering",
       "enabled": true,
-      "revision": 0,
       "policies": [
         {
           "id": "spotify-denylist",
           "name": "Spotify ads and tracking",
           "enabled": true,
-          "revision": 0,
           "priority": 10,
           "match": {
             "any": [

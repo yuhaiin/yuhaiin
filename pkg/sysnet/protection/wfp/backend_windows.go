@@ -16,7 +16,6 @@ import (
 	"github.com/Asutorufa/yuhaiin/pkg/contract/sysnet"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/iface"
 	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection"
-	"github.com/Asutorufa/yuhaiin/pkg/sysnet/protection/helper"
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
@@ -51,11 +50,10 @@ func secureDir(dir string) error {
 	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
-func saveState(s helper.State) error {
-	if err := secureDir(StateDir()); err != nil {
-		return err
-	}
-	return helper.SaveState(stateFile(), s)
+// store is created per use: tests point ProgramData elsewhere.
+func store() protection.Store {
+	return protection.Store{Path: stateFile(), Prepare: func() error { return secureDir(StateDir()) },
+		RecoveryHint: "Try: yuhaiin protection disable --recovery (as administrator)"}
 }
 
 // Elevated reports whether the process runs with administrator rights.
@@ -166,11 +164,8 @@ func (b *Backend) Enable(ctx context.Context, p protection.Policy) error {
 	if _, err := b.open(); err != nil {
 		return err
 	}
-	state, _, _ := helper.LoadState(stateFile())
-	state.Enabled, state.StartAtBoot, state.ChangedBy, state.UpdatedAt = true, p.StartAtBoot, "api", time.Now().Unix()
-	state.Policy = p.Persistent().Normalize()
-	if err := saveState(state); err != nil {
-		return protection.Problem(sysnet.ProblemState, "Cannot save the protection state: "+err.Error(), "Nothing was changed")
+	if err := store().Enable(p); err != nil {
+		return err
 	}
 	b.lastErr = b.apply(p)
 	return b.lastErr
@@ -179,18 +174,10 @@ func (b *Backend) Enable(ctx context.Context, p protection.Policy) error {
 func (b *Backend) Update(ctx context.Context, p protection.Policy) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, _, err := helper.LoadState(stateFile())
-	if err != nil || !state.Enabled {
+	p, enabled, err := store().Update(p)
+	if err != nil || !enabled {
 		return err
 	}
-	persistent := p.Persistent().Normalize()
-	if persistent.Fingerprint() != state.Policy.Fingerprint() {
-		state.Policy, state.UpdatedAt = persistent, time.Now().Unix()
-		if err := saveState(state); err != nil {
-			return protection.Problem(sysnet.ProblemState, "Cannot save the protection state: "+err.Error(), "")
-		}
-	}
-	p.StartAtBoot = state.StartAtBoot
 	b.lastErr = b.apply(p)
 	return b.lastErr
 }
@@ -203,11 +190,8 @@ func (b *Backend) Disable(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	state, _, _ := helper.LoadState(stateFile())
-	state.Enabled, state.ChangedBy, state.UpdatedAt = false, "api", time.Now().Unix()
-	if err := saveState(state); err != nil {
-		return protection.Problem(sysnet.ProblemState, "Cannot save the disabled state, so protection was left on: "+err.Error(),
-			"Try: yuhaiin protection disable --recovery (as administrator)")
+	if err := store().Disable(); err != nil {
+		return err
 	}
 	b.applied, b.tunnels, b.own = "", nil, false
 	return e.Remove()
@@ -257,7 +241,7 @@ func blocks(in Inspection) (v4, v6 bool) {
 func (b *Backend) Status(ctx context.Context) (sysnet.ProtectionStatus, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, _, stateErr := helper.LoadState(stateFile())
+	state, _, stateErr := store().Load()
 	in := b.inspect()
 	st := Describe(in, state, stateErr)
 	st.UpdatedAt = b.updatedAt
@@ -283,7 +267,7 @@ func (b *Backend) Status(ctx context.Context) (sysnet.ProtectionStatus, error) {
 		}
 	}
 	if b.lastErr != nil && state.Enabled {
-		p := problemOf(b.lastErr)
+		p := protection.ProblemOf(b.lastErr, sysnet.ProblemPolicySync)
 		st.Problems = append(st.Problems, p)
 		st.Error = p.Message
 		if st.State == sysnet.ProtectionProtected {
@@ -294,16 +278,9 @@ func (b *Backend) Status(ctx context.Context) (sysnet.ProtectionStatus, error) {
 	return st, nil
 }
 
-func problemOf(err error) sysnet.ProtectionProblem {
-	if p, ok := errors.AsType[*protection.ProblemError](err); ok {
-		return p.Problem
-	}
-	return sysnet.ProtectionProblem{Code: sysnet.ProblemPolicySync, Message: err.Error()}
-}
-
 // Describe turns WFP's state and the saved state into a status. WFP keeps
 // no per-filter packet counters, so Blocked is null.
-func Describe(in Inspection, state helper.State, stateErr error) sysnet.ProtectionStatus {
+func Describe(in Inspection, state protection.State, stateErr error) sysnet.ProtectionStatus {
 	st := protection.UnsupportedStatus()
 	st.Supported, st.Backend, st.BackendName, st.Mode = true, "wfp", "Windows Filtering Platform", sysnet.ProtectionModeStandard
 	st.Desired = sysnet.ProtectionSettings{Enabled: state.Enabled, StartAtBoot: state.StartAtBoot}
@@ -316,7 +293,7 @@ func Describe(in Inspection, state helper.State, stateErr error) sysnet.Protecti
 		st.Filter.Persistent = &in.Persist
 	}
 	if in.Err != nil {
-		st.Problems = append(st.Problems, problemOf(in.Err))
+		st.Problems = append(st.Problems, protection.ProblemOf(in.Err, sysnet.ProblemPolicySync))
 	}
 	if loaded {
 		st.PrivateNetworks = protection.PrefixStrings(state.Policy.PrivateNetworks, 1000)
@@ -393,53 +370,25 @@ func (b *Backend) Rules(ctx context.Context) sysnet.ProtectionRules {
 // Recover removes Network Protection without the Yuhaiin core: it saves the
 // disabled state first, then deletes Yuhaiin's filters, sublayer and
 // provider, and checks both again.
-func Recover(ctx context.Context) helper.RecoveryReport {
-	var report helper.RecoveryReport
-	step := func(name string, err error, detail string) bool {
-		s := helper.RecoveryStep{Name: name, OK: err == nil, Detail: detail}
-		if err != nil {
-			s.Detail = err.Error()
-		}
-		report.Steps = append(report.Steps, s)
-		return err == nil
-	}
+func Recover(ctx context.Context) protection.RecoveryReport {
+	var report protection.RecoveryReport
 	if !Elevated() {
-		step("administrator rights", errors.New("emergency recovery needs administrator rights; run it from an elevated terminal"), "")
+		report.Add("administrator rights", errors.New("emergency recovery needs administrator rights; run it from an elevated terminal"), "")
 		return report
 	}
-	step("administrator rights", nil, "elevated")
+	report.Add("administrator rights", nil, "elevated")
 	e, err := Open()
 	if err != nil {
-		step("open the Windows Filtering Platform", err, "")
+		report.Add("open the Windows Filtering Platform", err, "")
 		return report
 	}
 	defer e.Close()
-	state, exists, loadErr := helper.LoadState(stateFile())
-	rules, _ := e.Ours()
-	if !exists && len(rules) == 0 {
-		step("Yuhaiin protection present", nil, "no saved state and no Yuhaiin filters; nothing to remove")
-		report.Success = true
-		return report
-	}
-	step("Yuhaiin protection present", nil, fmt.Sprintf("saved state: %v, filters: %d", exists, len(rules)))
-	if loadErr != nil {
-		_ = os.Rename(stateFile(), stateFile()+".damaged")
-		state = helper.State{}
-	}
-	ok := true
-	state.Enabled, state.ChangedBy, state.UpdatedAt = false, "recovery", time.Now().Unix()
-	ok = step("save disabled state", saveState(state), "protection will not be restored when Yuhaiin starts") && ok
-	ok = step("remove protection filters", e.Remove(), "only the Yuhaiin provider's filters, sublayer and provider were deleted") && ok
-	left, err := e.Ours()
-	if err == nil && len(left) != 0 {
-		err = fmt.Errorf("%d Yuhaiin filters are still loaded", len(left))
-	}
-	ok = step("verify protection filters removed", err, "") && ok
-	saved, _, err := helper.LoadState(stateFile())
-	if err == nil && saved.Enabled {
-		err = errors.New("the saved state still requests protection")
-	}
-	ok = step("verify disabled at next startup", err, "") && ok
-	report.Success = ok
-	return report
+	return protection.Recovery{
+		Store: store(),
+		Loaded: func() (int, error) {
+			rules, err := e.Ours()
+			return len(rules), err
+		},
+		Remove: e.Remove, Removed: "only the Yuhaiin provider's filters, sublayer and provider were deleted",
+	}.Run(ctx, report)
 }

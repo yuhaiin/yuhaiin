@@ -1,10 +1,11 @@
 package lightweight
 
 import (
-	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Asutorufa/yuhaiin/pkg/net/proxy/tun/lightweight/congestion"
 )
 
 type rateRecorder struct {
