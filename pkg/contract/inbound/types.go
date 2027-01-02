@@ -51,7 +51,7 @@ const (
 // of configurations saved before explicit modes were introduced.
 type Authentication struct {
 	Mode  string   `json:"mode,omitzero"`
-	Users []string `json:"users"`
+	Users []string `json:"users" export:"omit"`
 }
 
 func (a *Authentication) EffectiveMode() string {
@@ -380,14 +380,14 @@ type MasqueProtocol struct {
 func (MasqueProtocol) ProtocolType() string { return ProtocolMasque }
 
 type HTTPProtocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 	Password string `json:"password" secret:"true"`
 }
 
 func (HTTPProtocol) ProtocolType() string { return ProtocolHTTP }
 
 type Socks5Protocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 	Password string `json:"password" secret:"true"`
 	UDP      bool   `json:"udp"`
 }
@@ -402,14 +402,14 @@ type YuubinsyaProtocol struct {
 func (YuubinsyaProtocol) ProtocolType() string { return ProtocolYuubinsya }
 
 type MixedProtocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 	Password string `json:"password" secret:"true"`
 }
 
 func (MixedProtocol) ProtocolType() string { return ProtocolMixed }
 
 type Socks4AProtocol struct {
-	Username string `json:"username"`
+	Username string `json:"username" export:"omit"`
 }
 
 func (Socks4AProtocol) ProtocolType() string { return ProtocolSocks4A }
@@ -500,7 +500,7 @@ type SSHProtocol struct {
 	NamespaceMode string `json:"namespaceMode,omitzero"`
 	CgroupRoot    string `json:"cgroupRoot,omitzero"`
 	HostKey       string `json:"hostKey" secret:"true"`
-	Username      string `json:"username"`
+	Username      string `json:"username" export:"omit"`
 	AuthorizedKey string `json:"authorizedKey"`
 	UID           uint32 `json:"uid"`
 	GID           uint32 `json:"gid"`

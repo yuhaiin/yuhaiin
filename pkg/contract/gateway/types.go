@@ -98,7 +98,7 @@ type Upstream struct {
 	MaxConcurrent     int          `json:"maxConcurrent"`
 	RequestsPerSecond float64      `json:"requestsPerSecond"`
 	Burst             int          `json:"burst"`
-	HealthPath        string       `json:"healthPath,omitempty"`
+	HealthPath        string       `json:"healthPath,omitempty" export:"url"`
 	HealthIntervalMS  int          `json:"healthIntervalMs"`
 	FailureThreshold  int          `json:"failureThreshold"`
 	RecoveryMS        int          `json:"recoveryMs"`

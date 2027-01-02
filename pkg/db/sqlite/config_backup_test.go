@@ -340,7 +340,7 @@ func TestConfigurationExportRedactsEmbeddedNodeCredentials(t *testing.T) {
 		{"shadowsocksr obfuscation parameter", `{"type":"shadowsocksr","shadowsocksr":{"obfs":"http_simple","obfsparam":"vpn.example#Authorization: identity-marker"}}`},
 		{"openvpn", `{"type":"openvpn","openvpn":{"gateway":"vpn.example","password":"identity-marker","client_key_pem":"identity-marker","tls_auth_key":"identity-marker","tls_crypt_key":"identity-marker","auth":"SHA256"}}`},
 		{"nebula", `{"type":"nebula","nebula":{"config_yaml":"private_key: identity-marker"}}`},
-		{"tls", `{"type":"tls_termination","tls_termination":{"tls":{"certificates":[{"cert":"cHVibGlj","key":"identity-marker"}]}}}`},
+		{"tls", `{"type":"tls_termination","tls_termination":{"tls":{"certificates":[{"cert":"cHVibGlj","key":"aWRlbnRpdHktbWFya2Vy"}]}}}`},
 		{"network split", `{"type":"network_split","network_split":{"tcp":{"type":"tailscale","tailscale":{"auth_key":"identity-marker"}}}}`},
 		{"escaped key", `{"type":"wireguard","wireguard":{"secr\u0065tKey":"identity-marker"}}`},
 		{"legacy field casing", `{"type":"ssh","ssh":{"Private_Key":"identity-marker","Private_Key_Passphrase":"identity-marker","host_key":"public"}}`},
@@ -362,7 +362,7 @@ func TestConfigurationExportRedactsEmbeddedNodeCredentials(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(data, []byte("identity-marker")) {
+			if bytes.Contains(data, []byte("identity-marker")) || bytes.Contains(data, []byte("aWRlbnRpdHktbWFya2Vy")) {
 				t.Fatal("credential remained in configuration export")
 			}
 			if tc.name == "openvpn" && !bytes.Contains(data, []byte("SHA256")) {
@@ -390,7 +390,7 @@ func TestConfigurationExportRedactsInboundIdentityAndDisablesListener(t *testing
 		t.Fatal(err)
 	}
 	defer source.Close()
-	doc := `{"id":"listener","name":"Listener","enabled":true,"network":{"type":"tcp_udp","tcp_udp":{"host":"127.0.0.1:1080","udp":"enabled"}},"transports":[{"type":"reality","reality":{"privateKey":"inbound-private-marker","mldsa65Seed":"inbound-seed-marker"}},{"type":"tls_auto","tls_auto":{"caKeyBase64":"inbound-ca-marker"}}],"protocol":{"type":"wireguard","wireguard":{"privateKey":"inbound-wire-marker","peers":[{"preSharedKey":"inbound-psk-marker"}]}},"authentication":{"users":["user-id-marker"]}}`
+	doc := `{"id":"listener","name":"Listener","enabled":true,"network":{"type":"tcp_udp","tcp_udp":{"host":"127.0.0.1:1080","udp":"enabled"}},"transports":[{"type":"reality","reality":{"privateKey":"inbound-private-marker","mldsa65Seed":"inbound-seed-marker"}},{"type":"tls_auto","tls_auto":{"caKeyBase64":"aW5ib3VuZC1jYS1tYXJrZXI="}}],"protocol":{"type":"wireguard","wireguard":{"privateKey":"inbound-wire-marker","peers":[{"preSharedKey":"inbound-psk-marker"}]}},"authentication":{"users":["user-id-marker"]}}`
 	if _, err := source.DB().Write().ExecContext(t.Context(), `INSERT INTO inbounds_v2(id,name,enabled,network_type,protocol_type,transport_types_json,updated_at,data_json) VALUES('listener','Listener',1,'tcp_udp','wireguard','[]',0,?)`, doc); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestConfigurationExportRedactsInboundIdentityAndDisablesListener(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"inbound-private-marker", "inbound-seed-marker", "inbound-ca-marker", "inbound-wire-marker", "inbound-psk-marker", "user-id-marker"} {
+	for _, marker := range []string{"inbound-private-marker", "inbound-seed-marker", "aW5ib3VuZC1jYS1tYXJrZXI=", "inbound-wire-marker", "inbound-psk-marker", "user-id-marker"} {
 		if bytes.Contains(data, []byte(marker)) {
 			t.Errorf("configuration export contains %s", marker)
 		}

@@ -12,9 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	contractbackup "github.com/Asutorufa/yuhaiin/pkg/contract/backup"
-	"github.com/Asutorufa/yuhaiin/pkg/db/sqlite/configbackup"
 )
 
 const MaxConfigBackupBytes = 32 << 20
@@ -66,49 +63,6 @@ var deviceBackupTables = []string{
 
 // backupTables returns every table a backup may contain, in restore order.
 func backupTables() []string { return slices.Concat(configBackupTables, deviceBackupTables) }
-
-func sanitizeEndpointDocument(table, raw string) (string, bool, error) {
-	switch table {
-	case "nodes_v2":
-		return configbackup.Node(raw)
-	case "inbounds_v2":
-		return configbackup.Inbound(raw)
-	default:
-		return configbackup.Endpoint(raw)
-	}
-}
-
-func backupTextValue(value any) (string, bool) {
-	switch text := value.(type) {
-	case string:
-		return text, true
-	case []byte:
-		return string(text), true
-	default:
-		return "", false
-	}
-}
-
-// ConfigurationBackupSettings removes transport credentials and destructive
-// automation consent while preserving the remaining configuration fields.
-func ConfigurationBackupSettings(data string) (string, error) {
-	var options contractbackup.Option
-	if err := json.Unmarshal([]byte(data), &options); err != nil {
-		return "", errors.New("invalid configuration backup settings")
-	}
-	options.S3.AccessKey, options.S3.SecretKey, options.S3.Enabled = "", "", false
-	if options.Recovery != nil {
-		options.Recovery.Enabled, options.Recovery.AllowMaintenance = false, false
-		if options.Recovery.LocalPoints != nil {
-			options.Recovery.LocalPoints.Enabled = false
-		}
-	}
-	encoded, err := json.Marshal(options)
-	if err != nil {
-		return "", errors.New("cannot encode configuration backup settings")
-	}
-	return string(encoded), nil
-}
 
 func configBackupFilter(table string) string {
 	if table == "metadata" {
@@ -234,121 +188,16 @@ func readConfigTable(ctx context.Context, tx *sql.Tx, table string, mode exportM
 		if err := rows.Scan(pointers...); err != nil {
 			return out, err
 		}
-		if table == "route_list_refresh" {
-			index := slices.Index(columns, "last_error")
-			if index < 0 {
-				return out, errors.New("invalid route refresh schema")
-			}
-			values[index] = ""
-		}
-		if table == "settings_kv" {
-			section, key, data := slices.Index(columns, "section"), slices.Index(columns, "key"), slices.Index(columns, "value_json")
-			if section < 0 || key < 0 || data < 0 {
-				return out, errors.New("invalid settings schema")
-			}
-			sectionName, sectionOK := backupTextValue(values[section])
-			keyName, keyOK := backupTextValue(values[key])
-			if !sectionOK || !keyOK {
-				return out, errors.New("invalid settings key")
-			}
-			if sectionName == "route_extra" && (keyName == "refresh_config" || keyName == "maxminddb_geoip") {
-				raw, ok := backupTextValue(values[data])
-				if !ok {
-					return out, errors.New("invalid route refresh settings")
-				}
-				values[data], _, err = configbackup.RouteRefreshErrors(raw, "error")
-				if err != nil {
-					return out, err
-				}
-			}
-		}
-		if table == "route_lists_v2" {
-			index := slices.Index(columns, "data_json")
-			if index < 0 {
-				return out, errors.New("invalid route list schema")
-			}
-			raw, ok := backupTextValue(values[index])
-			if !ok {
-				return out, errors.New("invalid route list configuration")
-			}
-			values[index], _, err = configbackup.RouteRefreshErrors(raw, "errorMsgs")
-			if err != nil {
-				return out, err
-			}
-		}
-		if !device && slices.Contains([]string{"nodes", "nodes_v2", "inbounds", "inbounds_v2"}, table) {
-			dataIndex := slices.Index(columns, "data_json")
-			if dataIndex < 0 {
-				return out, errors.New("invalid endpoint configuration schema")
-			}
-			if table == "nodes" {
-				searchIndex := slices.Index(columns, "search_text")
-				if searchIndex < 0 {
-					return out, errors.New("invalid legacy node configuration schema")
-				}
-				values[searchIndex] = ""
-			}
-			raw, ok := values[dataIndex].(string)
-			if data, isBytes := values[dataIndex].([]byte); isBytes {
-				raw, ok = string(data), true
-			}
-			if !ok {
-				return out, errors.New("invalid endpoint configuration in export")
-			}
-			redacted, changed, err := sanitizeEndpointDocument(table, raw)
-			if err != nil {
-				return out, err
-			}
-			if changed {
-				values[dataIndex] = redacted
-				fields := []string{"enabled"}
-				if table == "nodes" {
-					fields = []string{"selected_tcp", "selected_udp"}
-				}
-				for _, field := range fields {
-					index := slices.Index(columns, field)
-					if index < 0 {
-						return out, errors.New("invalid endpoint configuration schema")
-					}
-					values[index] = int64(0)
-				}
-			}
-		}
-		if !device && (table == "share_feeds" || table == "gateway_configuration") {
-			index := slices.Index(columns, "data_json")
-			if index < 0 {
-				return out, errors.New("invalid configuration document schema")
-			}
-			raw, ok := values[index].(string)
-			if data, isBytes := values[index].([]byte); isBytes {
-				raw, ok = string(data), true
-			}
-			if !ok {
-				return out, errors.New("invalid configuration document in export")
-			}
-			if table == "share_feeds" {
-				values[index], _, err = configbackup.ShareFeed(raw)
-			} else {
-				var guarded bool
-				values[index], _, guarded, err = configbackup.Gateway(raw)
-				out.requiresGatewayGuard = out.requiresGatewayGuard || guarded
-			}
-			if err != nil {
-				return out, err
-			}
+		source := configRow{columns, values}
+		if err := source.dropTransient(table); err != nil {
+			return out, err
 		}
 		if !device {
-			if err := configbackup.ValidateSourceURLRow(table, columns, values); err != nil {
+			guarded, err := source.strip(table)
+			if err != nil {
 				return out, err
 			}
-		}
-		if table == "managed_certificates" {
-			// Renewal leases belong to the exporting process.
-			for column, reset := range map[string]any{"lease_owner": "", "lease_until": int64(0)} {
-				if index := slices.Index(columns, column); index >= 0 {
-					values[index] = reset
-				}
-			}
+			out.requiresGatewayGuard = out.requiresGatewayGuard || guarded
 		}
 		row := make([]jsontext.Value, len(columns))
 		for i, value := range values {
@@ -362,16 +211,6 @@ func readConfigTable(ctx context.Context, tx *sql.Tx, table string, mode exportM
 					continue
 				}
 				value = string(b)
-			}
-			if !device && table == "backup_settings" && columns[i] == "data_json" {
-				raw, ok := value.(string)
-				if !ok {
-					return out, errors.New("invalid configuration backup settings")
-				}
-				value, err = ConfigurationBackupSettings(raw)
-				if err != nil {
-					return out, err
-				}
 			}
 			encoded, err := json.Marshal(value)
 			if err != nil {
@@ -664,7 +503,7 @@ func upgradeLegacyPublishes(backup *ConfigBackup) error {
 		if err := errors.Join(nameErr, updatedErr, dataErr); err != nil || !nameOK || !updatedOK || !dataOK {
 			return errors.New("invalid row in publishes")
 		}
-		id, document, err := configbackup.LegacyPublishShareFeed(nameText, dataText, updated)
+		id, document, err := legacyPublishShareFeed(nameText, dataText, updated)
 		if err != nil {
 			return fmt.Errorf("invalid publish %q in backup: %w", nameText, err)
 		}

@@ -112,7 +112,7 @@ type STUNLatency struct {
 }
 
 type Protocol struct {
-	CredentialRef string `json:"credentialRef,omitempty"`
+	CredentialRef string `json:"credentialRef,omitempty" export:"omit"`
 	Type          string `json:"type"`
 
 	Shadowsocks  *Shadowsocks  `json:"shadowsocks,omitzero"`
@@ -172,7 +172,7 @@ type L2TP struct {
 	TCPSettings   *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	AuthType      string                 `json:"auth_type,omitzero"`
 	Gateway       string                 `json:"gateway"`
-	Username      string                 `json:"username,omitzero"`
+	Username      string                 `json:"username,omitzero" export:"omit"`
 	Password      string                 `json:"password,omitzero" secret:"true"`
 	SharedSecret  string                 `json:"shared_secret,omitzero" secret:"true"`
 	Hostname      string                 `json:"hostname,omitzero"`
@@ -226,7 +226,7 @@ type OpenVPN struct {
 	ClientCertPEM      string                 `json:"client_cert_pem,omitzero"`
 	ClientKeyPEM       string                 `json:"client_key_pem,omitzero" secret:"true"`
 	ServerName         string                 `json:"server_name,omitzero"`
-	Username           string                 `json:"username,omitzero"`
+	Username           string                 `json:"username,omitzero" export:"omit"`
 	Password           string                 `json:"password,omitzero" secret:"true"`
 	TLSAuthKey         string                 `json:"tls_auth_key,omitzero" secret:"true"`
 	TLSCryptKey        string                 `json:"tls_crypt_key,omitzero" secret:"true"`
@@ -253,7 +253,7 @@ type OpenVPNInfo struct {
 type GlobalProtect struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	Computer           string                 `json:"computer,omitzero"`
 	CACertPEM          string                 `json:"ca_cert_pem,omitzero"`
@@ -267,7 +267,7 @@ type GlobalProtect struct {
 type SoftEther struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	Hub                string                 `json:"hub,omitzero"`
 	AuthType           string                 `json:"auth_type,omitzero"`
@@ -333,7 +333,7 @@ type Shadowsocksr struct {
 	Method     string `json:"method"`
 	Password   string `json:"password" secret:"true"`
 	Obfs       string `json:"obfs"`
-	ObfsParam  string `json:"obfsparam"`
+	ObfsParam  string `json:"obfsparam" export:"omit"`
 	Protocol   string `json:"protocol"`
 	ProtoParam string `json:"protoparam" secret:"true"`
 }
@@ -411,7 +411,7 @@ type FixedAddress struct {
 }
 
 type Socks5 struct {
-	User         string `json:"user"`
+	User         string `json:"user" export:"omit"`
 	Password     string `json:"password" secret:"true"`
 	Hostname     string `json:"hostname"`
 	OverridePort int32  `json:"override_port,omitzero"`
@@ -420,7 +420,7 @@ type Socks5 struct {
 // SSH is an SSH direct-tcpip outbound. The preceding simple/fixed protocol
 // specifies the SSH server; host_key pins its public key or SHA256 fingerprint.
 type SSH struct {
-	User                 string `json:"user"`
+	User                 string `json:"user" export:"omit"`
 	Password             string `json:"password,omitzero" secret:"true"`
 	PrivateKey           string `json:"private_key,omitzero" secret:"true"`
 	PrivateKeyPassphrase string `json:"private_key_passphrase,omitzero" secret:"true"`
@@ -429,7 +429,7 @@ type SSH struct {
 }
 
 type HTTP struct {
-	User     string `json:"user"`
+	User     string `json:"user" export:"omit"`
 	Password string `json:"password" secret:"true"`
 }
 
@@ -486,7 +486,7 @@ type IKEv2 struct {
 	PSK         string                 `json:"psk,omitzero" secret:"true"`
 	LocalID     string                 `json:"local_id"`
 	ServerID    string                 `json:"server_id,omitzero"`
-	Username    string                 `json:"username,omitzero"`
+	Username    string                 `json:"username,omitzero" export:"omit"`
 	Password    string                 `json:"password,omitzero" secret:"true"`
 	TCP         bool                   `json:"tcp,omitzero"`
 	MTU         int32                  `json:"mtu,omitzero"`
@@ -495,7 +495,7 @@ type IKEv2 struct {
 type AnyConnect struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	InsecureSkipVerify bool                   `json:"insecure_skip_verify,omitzero"`
 	DisableDTLS        bool                   `json:"disable_dtls,omitzero"`
@@ -505,7 +505,7 @@ type AnyConnect struct {
 type SSTP struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	InsecureSkipVerify bool                   `json:"insecure_skip_verify,omitzero"`
 	MTU                int32                  `json:"mtu,omitzero"`
@@ -514,7 +514,7 @@ type SSTP struct {
 type Fortinet struct {
 	TCPSettings        *transport.TCPSettings `json:"tcpSettings,omitzero"`
 	Gateway            string                 `json:"gateway"`
-	Username           string                 `json:"username"`
+	Username           string                 `json:"username" export:"omit"`
 	Password           string                 `json:"password" secret:"true"`
 	Realm              string                 `json:"realm,omitzero"`
 	Token              string                 `json:"token,omitzero" secret:"true"`
