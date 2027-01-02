@@ -89,7 +89,6 @@ func NewSQLiteConnStore(path string, dialer netapi.Proxy) *Connections {
 	normalizePersistedFakeIPDestinations(db)
 	clearPreviousSessions(db)
 
-	infoStore := newSQLiteInfoStore(db)
 	history := newSQLiteHistory(db)
 	connections := &Connections{
 		Proxy:        dialer,
@@ -100,26 +99,15 @@ func NewSQLiteConnStore(path string, dialer netapi.Proxy) *Connections {
 		notify:       newNotify(),
 		faildHistory: newSQLiteFailedHistory(db),
 		counters:     newCounters(),
-		infoStore:    infoStore,
+		infoStore:    &memoryInfoStore{},
 		history:      history,
 	}
-	connections.persistence = newConnectionPersistence(db, infoStore, history)
+	connections.persistence = newConnectionPersistence(db, history)
 	connections.stats = newSessionStatistics(connections.Cache, time.Now())
 	return connections
 }
 
 func (c *Connections) allInfos() []contractconnection.Connection {
-	if store, ok := c.infoStore.(*sqliteInfoStore); ok {
-		ids := []uint64{}
-		for x := range c.connStore.RangeValues {
-			ids = append(ids, x.ID())
-		}
-		if c.persistence != nil {
-			return c.persistence.loadMany(ids, store.loadMany)
-		}
-		return store.loadMany(ids)
-	}
-
 	infos := []contractconnection.Connection{}
 	for x := range c.connStore.RangeValues {
 		info, ok := c.infoStore.Load(x.ID())
@@ -175,12 +163,7 @@ func (c *Connections) MatchTraceForConnection(id uint64, index int) (contractcon
 	if !ok || index < 0 || index >= len(templates) {
 		return contractconnection.MatchTraceResponse{}, false
 	}
-	var info contractconnection.Connection
-	if c.persistence != nil {
-		info, ok = c.persistence.loadOne(id)
-	} else {
-		info, ok = c.infoStore.Load(id)
-	}
+	info, ok := c.infoStore.Load(id)
 	if !ok || index >= len(info.MatchHistory) {
 		return contractconnection.MatchTraceResponse{}, false
 	}
@@ -266,11 +249,7 @@ func (c *Connections) Remove(id uint64) {
 		metrics.Counter.RemoveConnection(1)
 	}
 
-	if c.persistence != nil {
-		c.persistence.Delete(id)
-	} else {
-		c.infoStore.Delete(id)
-	}
+	c.infoStore.Delete(id)
 	if counter := c.counters.Remove(id); counter != nil {
 		if !counter.opened.IsZero() {
 			now := time.Now()
@@ -286,7 +265,9 @@ func (c *Connections) storeConnection(o connection, info contractconnection.Conn
 	metrics.Counter.AddConnection(info.Addr)
 
 	id, _ := strconv.ParseUint(info.ID, 10, 64)
-	c.connStore.Store(id, o)
+	// Publish the connection last: from then on it can be closed, which removes
+	// what is stored about it.
+	c.infoStore.Store(id, info)
 	if len(info.MatchHistory) > 0 {
 		templates := make([]*contractconnection.MatchTraceTemplate, len(info.MatchHistory))
 		for i, entry := range info.MatchHistory {
@@ -294,11 +275,11 @@ func (c *Connections) storeConnection(o connection, info contractconnection.Conn
 		}
 		c.traceStore.Store(id, templates)
 	}
+	c.connStore.Store(id, o)
 	c.openedConnections.Add(1)
 	if c.persistence != nil {
-		c.persistence.Store(id, info)
+		c.persistence.Store(info)
 	} else {
-		c.infoStore.Store(id, info)
 		c.history.Push(info)
 	}
 	c.notify.pubNewConn(info)

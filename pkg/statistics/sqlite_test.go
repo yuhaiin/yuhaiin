@@ -396,17 +396,7 @@ func TestSQLiteConnectionSessionsAreRuntimeOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	infoStore := newSQLiteInfoStore(store.DB())
-	infoStore.Store(1, contractconnection.Connection{
-		ID:   "1",
-		Addr: "example.com:443",
-		Network: contractconnection.NetworkType{
-			ConnType: "tcp",
-		},
-	})
-	infoStore.Delete(1)
-	assertConnectionSessionCount(t, ctx, store.DB().Read(), 0)
-
+	// Earlier versions wrote open connections here.
 	if _, err := store.DB().Write().ExecContext(ctx, `
 		INSERT INTO connection_sessions(id, opened_at, last_seen_at, state, protocol, summary_json)
 		VALUES (2, 1, 1, 'closed', 'tcp', '{}'), (3, 1, 1, 'open', 'tcp', '{}')

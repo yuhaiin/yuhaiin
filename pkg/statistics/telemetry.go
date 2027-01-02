@@ -494,15 +494,15 @@ func (r *telemetryRecorder) compactOldTelemetry(now time.Time) {
 		}
 	}
 	rows, err := tx.QueryContext(context.Background(), `
-		SELECT dimension, value
-		FROM telemetry_dimension_values
+		DELETE FROM telemetry_dimension_values
 		WHERE NOT EXISTS (SELECT 1 FROM traffic_dimension_hourly WHERE value_id = telemetry_dimension_values.id)
 		  AND NOT EXISTS (SELECT 1 FROM traffic_dimension_daily WHERE value_id = telemetry_dimension_values.id)
 		  AND NOT EXISTS (SELECT 1 FROM failure_dimension_hourly WHERE value_id = telemetry_dimension_values.id)
 		  AND NOT EXISTS (SELECT 1 FROM failure_dimension_daily WHERE value_id = telemetry_dimension_values.id)
+		RETURNING dimension, value
 	`)
 	if err != nil {
-		log.Warn("load unused telemetry dimensions failed", "err", err)
+		log.Warn("delete unused telemetry dimensions failed", "err", err)
 		return
 	}
 	var unusedDimensions []telemetryDimension
@@ -521,16 +521,6 @@ func (r *telemetryRecorder) compactOldTelemetry(now time.Time) {
 		return
 	}
 	_ = rows.Close()
-	if _, err := tx.ExecContext(context.Background(), `
-		DELETE FROM telemetry_dimension_values
-		WHERE NOT EXISTS (SELECT 1 FROM traffic_dimension_hourly WHERE value_id = telemetry_dimension_values.id)
-		  AND NOT EXISTS (SELECT 1 FROM traffic_dimension_daily WHERE value_id = telemetry_dimension_values.id)
-		  AND NOT EXISTS (SELECT 1 FROM failure_dimension_hourly WHERE value_id = telemetry_dimension_values.id)
-		  AND NOT EXISTS (SELECT 1 FROM failure_dimension_daily WHERE value_id = telemetry_dimension_values.id)
-	`); err != nil {
-		log.Warn("delete unused telemetry dimensions failed", "err", err)
-		return
-	}
 	if err := tx.Commit(); err != nil {
 		log.Warn("commit telemetry maintenance failed", "err", err)
 		return

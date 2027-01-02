@@ -166,6 +166,9 @@ type ListRequest struct {
 	FakeIPOnly bool   `json:"fakeipOnly,omitempty"`
 	From       int64  `json:"from,omitempty"`
 	To         int64  `json:"to,omitempty"`
+	// SkipTotal leaves Total at zero. Counting reads every matching row, so a
+	// client that follows NextCursor should ask for it once.
+	SkipTotal bool `json:"skipTotal,omitempty"`
 }
 
 type ListResponse struct {

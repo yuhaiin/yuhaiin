@@ -17,6 +17,7 @@ import (
 	storagesqlite "github.com/Asutorufa/yuhaiin/pkg/db/sqlite"
 	"github.com/Asutorufa/yuhaiin/pkg/log"
 	"github.com/Asutorufa/yuhaiin/pkg/net/netapi"
+	"github.com/Asutorufa/yuhaiin/pkg/utils/syncmap"
 )
 
 type TrafficBucket struct {
@@ -24,26 +25,6 @@ type TrafficBucket struct {
 	UploadBytes   uint64
 	DownloadBytes uint64
 }
-
-const storeSessionSQL = `
-		INSERT INTO connection_sessions(
-			id, opened_at, last_seen_at, state, protocol, process_name, inbound,
-			inbound_name, outbound, network, destination, host, summary_json
-		)
-		VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			last_seen_at = excluded.last_seen_at,
-			state = 'open',
-			protocol = excluded.protocol,
-			process_name = excluded.process_name,
-			inbound = excluded.inbound,
-			inbound_name = excluded.inbound_name,
-			outbound = excluded.outbound,
-			network = excluded.network,
-			destination = excluded.destination,
-			host = excluded.host,
-			summary_json = excluded.summary_json
-	`
 
 const storeHistorySQL = `
 		INSERT INTO connection_history(protocol, addr, process_name, hit_count, last_seen_at, last_connection_json)
@@ -53,8 +34,6 @@ const storeHistorySQL = `
 			last_seen_at = excluded.last_seen_at,
 			last_connection_json = excluded.last_connection_json
 	`
-
-const deleteSessionSQL = `DELETE FROM connection_sessions WHERE id = ?`
 
 const pruneConnectionHistorySQL = `
 	DELETE FROM connection_history
@@ -81,14 +60,22 @@ func pruneHistoryRows(ctx context.Context, tx *sql.Tx, query string, limit uint)
 	return err
 }
 
-type sqliteInfoStore struct {
-	db         *sqldb.DB
-	storeStmt  *sql.Stmt
-	deleteStmt *sql.Stmt
+// memoryInfoStore holds the metadata of the open connections. It is gone with
+// the process, like the connections, so nothing of it is written to disk.
+type memoryInfoStore struct {
+	infos syncmap.SyncMap[uint64, contractconnection.Connection]
 }
 
-// clearPreviousSessions removes metadata for connections owned by an earlier
-// process. Connection history is persisted separately in connection_history.
+func (s *memoryInfoStore) Load(id uint64) (contractconnection.Connection, bool) {
+	return s.infos.Load(id)
+}
+func (s *memoryInfoStore) Store(id uint64, info contractconnection.Connection) {
+	s.infos.Store(id, info)
+}
+func (s *memoryInfoStore) Delete(id uint64) { s.infos.Delete(id) }
+func (s *memoryInfoStore) Close() error     { return nil }
+
+// clearPreviousSessions removes the sessions that earlier versions stored.
 func clearPreviousSessions(db *sqldb.DB) {
 	if db == nil {
 		return
@@ -97,73 +84,6 @@ func clearPreviousSessions(db *sqldb.DB) {
 	if _, err := db.Write().ExecContext(context.Background(), `DELETE FROM connection_sessions`); err != nil {
 		log.Warn("clear previous connection sessions failed", "err", err)
 	}
-}
-
-func newSQLiteInfoStore(db *sqldb.DB) *sqliteInfoStore {
-	return &sqliteInfoStore{db: db, storeStmt: prepareStatisticStatement(db, storeSessionSQL), deleteStmt: prepareStatisticStatement(db, deleteSessionSQL)}
-}
-
-func (s *sqliteInfoStore) Load(id uint64) (contractconnection.Connection, bool) {
-	if s.db == nil {
-		return contractconnection.Connection{}, false
-	}
-
-	ctx := context.Background()
-	var data string
-	err := s.db.Read().QueryRowContext(ctx, `
-		SELECT summary_json
-		FROM connection_sessions
-		WHERE id = ?
-	`, id).Scan(&data)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			log.Warn("load sqlite connection session failed", "id", id, "err", err)
-		}
-		return contractconnection.Connection{}, false
-	}
-
-	var info contractconnection.Connection
-	if err := decodeStatisticJSON(data, &info); err != nil {
-		log.Warn("decode sqlite connection session failed", "id", id, "err", err)
-		return contractconnection.Connection{}, false
-	}
-	return info, true
-}
-
-func (s *sqliteInfoStore) Store(id uint64, info contractconnection.Connection) {
-	if s.db == nil {
-		return
-	}
-
-	ctx := context.Background()
-	data, err := encodeStatisticJSON(&info)
-	if err != nil {
-		log.Warn("encode sqlite connection session failed", "id", id, "err", err)
-		return
-	}
-
-	if err := s.storeEncoded(ctx, nil, id, info, data, time.Now().Unix()); err != nil {
-		log.Warn("store sqlite connection session failed", "id", id, "err", err)
-	}
-}
-
-func (s *sqliteInfoStore) storeEncoded(ctx context.Context, tx *sql.Tx, id uint64, info contractconnection.Connection, data string, now int64) error {
-	return execStatisticStatement(ctx, tx, s.storeStmt, s.db, storeSessionSQL, id, now, now, info.Network.ConnType, info.Process, info.Inbound,
-		info.InboundName, info.Outbound, info.Network.ConnType, info.Destination, info.Addr, data)
-}
-
-func (s *sqliteInfoStore) Delete(id uint64) {
-	if s.db == nil {
-		return
-	}
-
-	if err := execStatisticStatement(context.Background(), nil, s.deleteStmt, s.db, deleteSessionSQL, id); err != nil {
-		log.Warn("delete sqlite connection session failed", "id", id, "err", err)
-	}
-}
-
-func (s *sqliteInfoStore) Close() error {
-	return errors.Join(closeStatisticStatement(s.storeStmt), closeStatisticStatement(s.deleteStmt))
 }
 
 type SQLiteHistory struct {
@@ -210,7 +130,7 @@ func (h *SQLiteHistory) Push(c contractconnection.Connection) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := h.pushEncoded(ctx, tx, c, data, time.Now().Unix()); err != nil {
+	if err := h.pushCountEncoded(ctx, tx, c, data, time.Now().Unix(), 1); err != nil {
 		log.Warn("store sqlite history failed", "err", err)
 		return
 	}
@@ -221,10 +141,6 @@ func (h *SQLiteHistory) Push(c contractconnection.Connection) {
 	if err := tx.Commit(); err != nil {
 		log.Warn("commit sqlite history failed", "err", err)
 	}
-}
-
-func (h *SQLiteHistory) pushEncoded(ctx context.Context, tx *sql.Tx, c contractconnection.Connection, data string, now int64) error {
-	return h.pushCountEncoded(ctx, tx, c, data, now, 1)
 }
 
 func (h *SQLiteHistory) pushCountEncoded(ctx context.Context, tx *sql.Tx, c contractconnection.Connection, data string, now int64, count uint64) error {
@@ -311,6 +227,7 @@ type SQLiteFailedHistory struct {
 	stop      chan struct{}
 	done      chan struct{}
 	flushMu   sync.Mutex
+	pruner    historyPruner // guarded by flushMu
 	closeOnce sync.Once
 }
 
@@ -425,11 +342,7 @@ func (h *SQLiteFailedHistory) flush() error {
 			return err
 		}
 	}
-	if err := pruneHistoryRows(context.Background(), tx, pruneFailedConnectionHistorySQL, configuration.HistorySize); err != nil {
-		h.requeue(pending)
-		return err
-	}
-	if err := tx.Commit(); err != nil {
+	if err := h.pruner.commit(context.Background(), tx, pruneFailedConnectionHistorySQL, len(pending)); err != nil {
 		h.requeue(pending)
 		return err
 	}
@@ -632,7 +545,7 @@ func (c *Connections) telemetryDimension(ctx context.Context, dimension string, 
 				SELECT v.value, d.download_bytes, d.upload_bytes, 0 AS failed_count
 				FROM traffic_dimension_daily d
 				JOIN telemetry_dimension_values v ON v.id = d.value_id
-				WHERE v.dimension = ? AND d.bucket_start_utc < ? AND d.bucket_start_utc + 86400 > ?
+				WHERE v.dimension = ? AND d.bucket_start_utc < ? AND d.bucket_start_utc > ? - 86400
 
 				UNION ALL
 
@@ -646,7 +559,7 @@ func (c *Connections) telemetryDimension(ctx context.Context, dimension string, 
 				SELECT v.value, 0 AS download_bytes, 0 AS upload_bytes, d.failed_count
 				FROM failure_dimension_daily d
 				JOIN telemetry_dimension_values v ON v.id = d.value_id
-				WHERE v.dimension = ? AND d.bucket_start_utc < ? AND d.bucket_start_utc + 86400 > ?
+				WHERE v.dimension = ? AND d.bucket_start_utc < ? AND d.bucket_start_utc > ? - 86400
 			)
 			GROUP BY value
 		)

@@ -40,9 +40,9 @@ func TestMatchTraceLazyLifecycleAndSnapshotIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The SQLite copy deliberately lacks the runtime-only shared template.
-	fromStore, ok := c.infoStore.Load(42)
-	if !ok || fromStore.MatchHistory[0].TraceTemplate != nil || fromStore.MatchHistory[0].Trace != nil {
-		t.Fatalf("expanded trace leaked into SQLite: %+v", fromStore.MatchHistory)
+	stored := c.history.Get().Items
+	if len(stored) != 1 || stored[0].Connection.MatchHistory[0].TraceTemplate != nil || stored[0].Connection.MatchHistory[0].Trace != nil {
+		t.Fatalf("expanded trace leaked into SQLite: %+v", stored)
 	}
 	assertHit("persisted")
 

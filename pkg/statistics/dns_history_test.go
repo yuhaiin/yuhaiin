@@ -282,6 +282,23 @@ func TestDNSHistorySorting(t *testing.T) {
 	}
 }
 
+func TestDNSHistoryListCanSkipTotal(t *testing.T) {
+	h, _ := openDNSHistory(t, DNSHistoryOptions{})
+	now := time.Now()
+	h.flush([]*netapi.DNSTraceData{sampleTrace(1, now), sampleTrace(2, now), sampleTrace(3, now)})
+	first, err := h.List(t.Context(), contract.ListRequest{Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := h.List(t.Context(), contract.ListRequest{Limit: 2, Cursor: first.NextCursor, SkipTotal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Total != 3 || next.Total != 0 || len(next.Items) != 1 {
+		t.Fatalf("first total = %d; next total = %d, %d items", first.Total, next.Total, len(next.Items))
+	}
+}
+
 func TestDNSHistoryQueriesUseIndexes(t *testing.T) {
 	_, store := openDNSHistory(t, DNSHistoryOptions{})
 	for _, c := range []struct {
@@ -291,7 +308,8 @@ func TestDNSHistoryQueriesUseIndexes(t *testing.T) {
 		{contract.ListRequest{}, "dns_query_history_created"},
 		{contract.ListRequest{Domain: "example.com"}, "dns_query_history_domain"},
 		{contract.ListRequest{Outcome: "timeout"}, "dns_query_history_outcome"},
-		{contract.ListRequest{SourceType: netapi.DNSSourceLocal}, "dns_query_history_source"},
+		{contract.ListRequest{SourceType: netapi.DNSSourceLocal}, "dns_query_history_created"},
+		{contract.ListRequest{QueryType: "AAAA", InboundID: "a"}, "dns_query_history_created"},
 	} {
 		w, err := buildDNSHistoryFilter(c.req)
 		if err != nil {

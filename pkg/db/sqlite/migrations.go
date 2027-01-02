@@ -667,4 +667,14 @@ var migrations = []Migration{
 	{Version: 30, Name: "inbound_traffic_control", Statements: []string{
 		`CREATE TABLE IF NOT EXISTS inbound_traffic_control (id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL)`,
 	}},
+	// Every index costs a write per row.
+	{Version: 31, Name: "drop_redundant_indexes", Statements: []string{
+		// Prefixes of a primary key or a unique constraint.
+		`DROP INDEX IF EXISTS fakeip_entries_ip_idx`,
+		`DROP INDEX IF EXISTS settings_kv_section_idx`,
+		// Few distinct values: reading the newest rows and filtering them is as good.
+		`DROP INDEX IF EXISTS dns_query_history_qtype`,
+		`DROP INDEX IF EXISTS dns_query_history_inbound`,
+		`DROP INDEX IF EXISTS dns_query_history_source`,
+	}},
 }

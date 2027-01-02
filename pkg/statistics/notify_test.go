@@ -25,7 +25,7 @@ func TestNotifyCloseWithBlockedSend(t *testing.T) {
 		}
 		return nil
 	}}
-	c := &Connections{notify: n, infoStore: &sqliteInfoStore{}}
+	c := &Connections{notify: n, infoStore: &memoryInfoStore{}}
 	notifyDone := make(chan struct{})
 	go func() { _ = c.Notify(s); close(notifyDone) }()
 	select {
@@ -73,7 +73,7 @@ func TestNotifyRemovalDuringInitialSnapshotIsDelivered(t *testing.T) {
 	n := newNotify()
 	defer n.Close()
 	c := &Connections{notify: n, counters: newCounters(), history: newSQLiteHistory(nil)}
-	c.infoStore = snapshotInfoStore{InfoCache: &sqliteInfoStore{}, onLoad: func() { n.pubNewConn(performanceInfo(1)) }}
+	c.infoStore = snapshotInfoStore{InfoCache: &memoryInfoStore{}, onLoad: func() { n.pubNewConn(performanceInfo(1)) }}
 	c.storeConnection(performanceConnection(1), performanceInfo(1))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
