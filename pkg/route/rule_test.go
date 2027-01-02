@@ -381,15 +381,15 @@ func TestLANLinkFallbackPreservesRoutePolicies(t *testing.T) {
 	router.SetLANLinkFallback(func(context.Context, netip.Addr) (contractroute.Target, bool) {
 		return contractroute.Target{Type: "node", ID: "link"}, true
 	})
-	matchers.runtimeConfig = &RouteConfig{Config: contractroute.Config{DefaultMode: "direct"}}
+	matchers.runtimeConfig = &RouteConfig{DefaultMode: "direct"}
 	if mode := matchers.Match(ctx, addr); mode.Mode() != ModeProxy || mode.Target().ID != "link" {
 		t.Fatalf("LAN Link fallback: %+v", mode)
 	}
-	matchers.runtimeConfig = &RouteConfig{Config: contractroute.Config{DefaultMode: "block"}}
+	matchers.runtimeConfig = &RouteConfig{DefaultMode: "block"}
 	if mode := matchers.Match(ctx, addr); mode.Mode() != ModeBlock {
 		t.Fatalf("LAN Link bypassed default block: %+v", mode)
 	}
-	matchers.runtimeConfig = &RouteConfig{Config: contractroute.Config{DefaultMode: "proxy"}}
+	matchers.runtimeConfig = &RouteConfig{DefaultMode: "proxy"}
 	matchers.matchers = matchers.appendRule(nil, contractroute.RouteRule{
 		ID: "explicit-direct", Name: "Explicit direct", Mode: "direct",
 		Rules: []contractroute.RuleExpr{{Type: "destination", Destination: &contractroute.DestinationExpr{CIDRs: []string{"192.168.50.0/24"}}}},

@@ -189,7 +189,7 @@ func TestSnapshotApplyRetriesConcurrentEditsAndRetainsStateOnFailure(t *testing.
 
 func TestUnmatchedTrafficUsesConfiguredDefaultAction(t *testing.T) {
 	matchers := newTestMatchers(t)
-	config := &RouteConfig{Config: contractroute.Config{DefaultMode: "block", DefaultTarget: contractroute.Target{Type: "default"}, DirectResolver: "old"}}
+	config := &RouteConfig{DefaultMode: "block", DefaultTarget: contractroute.Target{Type: "default"}, DirectResolver: "old"}
 	snapshot := store.RouteSnapshot{Revision: 1}
 	activate := func(_ context.Context, _ uint64, install func()) error { install(); return nil }
 	if err := matchers.UpdateSnapshot(t.Context(), snapshot, activate, config, func() {}); err != nil {
@@ -200,7 +200,7 @@ func TestUnmatchedTrafficUsesConfiguredDefaultAction(t *testing.T) {
 	if mode.Mode() != ModeBlock || mode.config != config {
 		t.Fatalf("default result: %+v", mode)
 	}
-	newConfig := &RouteConfig{Config: contractroute.Config{DefaultMode: "direct", DefaultTarget: contractroute.Target{Type: "default"}}}
+	newConfig := &RouteConfig{DefaultMode: "direct", DefaultTarget: contractroute.Target{Type: "default"}}
 	if err := matchers.UpdateSnapshot(t.Context(), snapshot, activate, newConfig, func() {}); err != nil {
 		t.Fatal(err)
 	}
