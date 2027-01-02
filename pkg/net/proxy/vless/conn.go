@@ -30,18 +30,20 @@ func (vc *Conn) ReadFrom(b []byte) (int, net.Addr, error) {
 		return n, vc.dst, err
 	}
 
-	var total uint16
-	if err := binary.Read(vc.Conn, binary.BigEndian, &total); err != nil {
+	// Read through vc: the response header precedes the first packet.
+	var head [2]byte
+	if _, err := io.ReadFull(vc, head[:]); err != nil {
 		return 0, nil, fmt.Errorf("read length failed: %w", err)
 	}
 
-	length := min(len(b), int(total))
+	total := int(binary.BigEndian.Uint16(head[:]))
+	length := min(len(b), total)
 
-	if n, err := io.ReadFull(vc.Conn, b[:total]); err != nil {
+	if n, err := io.ReadFull(vc, b[:length]); err != nil {
 		return n, vc.dst, fmt.Errorf("read packet error: %w", err)
 	}
 
-	vc.remain = int(total) - length
+	vc.remain = total - length
 	return length, vc.dst, nil
 }
 

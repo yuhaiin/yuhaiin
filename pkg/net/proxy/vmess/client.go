@@ -69,7 +69,7 @@ type Conn struct {
 
 	net.Conn
 	dataReader io.ReadCloser
-	dataWriter writer
+	dataWriter io.WriteCloser
 
 	user *User
 
@@ -294,7 +294,7 @@ func (c *Conn) Write(b []byte) (n int, err error) {
 }
 
 func (c *Conn) initWriter() {
-	c.dataWriter = &connWriter{Conn: c.Conn}
+	c.dataWriter = &connWriter{Writer: c.Conn}
 	if c.opt&OptChunkStream == OptChunkStream {
 		switch c.security {
 		case SecurityNone:

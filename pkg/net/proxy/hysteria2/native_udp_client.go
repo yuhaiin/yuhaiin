@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -13,7 +15,9 @@ import (
 )
 
 type hyUDPConn interface {
-	Receive() ([]byte, string, error)
+	// Receive returns the next datagram, net.ErrClosed once done is closed, or
+	// os.ErrDeadlineExceeded once expired is. It is safe for concurrent use.
+	Receive(done, expired <-chan struct{}) ([]byte, string, error)
 	Send([]byte, string) error
 	Close() error
 }
@@ -29,6 +33,7 @@ type nativeUDPSession struct {
 	manager      *nativeUDPManager
 	id           uint32
 	receive      chan wire.UDPMessage
+	fragmentMu   sync.Mutex
 	fragment     wire.Defragger
 	sendMu       sync.Mutex
 	nextPacketID uint16
@@ -91,14 +96,24 @@ func (m *nativeUDPManager) newSession() (hyUDPConn, error) {
 	}
 }
 
-func (s *nativeUDPSession) Receive() ([]byte, string, error) {
+func (s *nativeUDPSession) Receive(done, expired <-chan struct{}) ([]byte, string, error) {
 	for {
-		msg, ok := <-s.receive
-		if !ok {
-			return nil, "", io.EOF
+		var msg wire.UDPMessage
+		var ok bool
+		select {
+		case <-done:
+			return nil, "", net.ErrClosed
+		case <-expired:
+			return nil, "", os.ErrDeadlineExceeded
+		case msg, ok = <-s.receive:
+			if !ok {
+				return nil, "", net.ErrClosed
+			}
 		}
-		complete, done, err := s.fragment.Feed(msg, time.Now())
-		if err != nil || !done {
+		s.fragmentMu.Lock()
+		complete, ready, err := s.fragment.Feed(msg, time.Now())
+		s.fragmentMu.Unlock()
+		if err != nil || !ready {
 			continue
 		}
 		return complete.Data, complete.Address, nil
