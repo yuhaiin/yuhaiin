@@ -267,7 +267,7 @@ The Web flow accepts the same application version/platform only. Reviewed versio
 changes remain an explicit offline operation.
 
 Preview records the size and SHA-256 of the **projected** plaintext files,
-including rewritten SQLite and clone identities, in `plan.json` beside them; the
+including rewritten SQLite and clone identities, in `.recovery-plan.json` with them; the
 import record keeps the digest of that plan. No decryption key is stored. The
 independent service helper takes the existing
 maintenance lease, stops the service, excludes active SQLite/lifecycle owners,

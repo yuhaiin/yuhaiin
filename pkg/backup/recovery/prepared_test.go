@@ -207,7 +207,7 @@ func TestPreparedImportRejectsChangedStagingWithoutTouchingDeployment(t *testing
 					t.Fatal(err)
 				}
 			case "plan_destination":
-				plan := filepath.Join(directory, filepath.Dir(baseline.Stage), "plan.json")
+				plan := filepath.Join(directory, baseline.Stage, importPlanName)
 				data, err := os.ReadFile(plan)
 				if err != nil {
 					t.Fatal(err)

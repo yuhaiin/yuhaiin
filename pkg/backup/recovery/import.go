@@ -54,7 +54,7 @@ func PrepareImport(ctx context.Context, directory, id string, input io.Reader, k
 	if err := tx.validate(); err != nil {
 		return nil, err
 	}
-	plan, err := sealImport(ctx, directory, id, tx)
+	plan, err := sealImport(ctx, directory, tx)
 	if err != nil {
 		return nil, err
 	}

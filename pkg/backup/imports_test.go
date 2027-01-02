@@ -142,6 +142,58 @@ func TestRecoveryImportPreviewIsPrivateBoundedAndDoesNotActivate(t *testing.T) {
 	}
 }
 
+func TestRecoveryImportFailedPreviewKeepsThePreviousOne(t *testing.T) {
+	b, data, key, db := recoveryImportFixture(t)
+	ctx := identity.WithPrincipal(t.Context(), identity.Principal{UserID: "owner"})
+	item, err := b.UploadRecoveryImport(ctx, io.NopCloser(bytes.NewReader(data)), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := func() error {
+		_, err := b.PreviewRecoveryImport(ctx, contractrecovery.ImportPreviewRequest{ID: item.ID, Mode: "clone", Identity: key.String()})
+		return err
+	}
+	usable := func() string {
+		t.Helper()
+		row, err := b.store.RecoveryImport(ctx, item.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Preview.Runtime.ManagementAuth = true
+		if err := recovery.ValidateImportActivation(ctx, b.dir, row, contractrecovery.ImportActivateRequest{ID: row.ID, PreviewID: row.PreviewID, Confirmed: true}); err != nil {
+			t.Fatal("the recorded preview cannot be restored", err)
+		}
+		stages, err := filepath.Glob(filepath.Join(b.dir, ".recovery-imports", item.ID, ".recovery-stage-*"))
+		if err != nil || len(stages) != 1 || stages[0] != filepath.Join(b.dir, row.Stage) {
+			t.Fatal("other staged files remain", stages, err)
+		}
+		return row.PreviewID
+	}
+	if err := preview(); err != nil {
+		t.Fatal(err)
+	}
+	first := usable()
+	// The second preview fails after it prepared and sealed its files.
+	if _, err := db.DB().Write().ExecContext(ctx, `CREATE TRIGGER refuse BEFORE UPDATE ON backup_recovery_imports BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := preview(); err == nil {
+		t.Fatal("the preview was recorded")
+	}
+	if usable() != first {
+		t.Fatal("a failed preview replaced the previous one")
+	}
+	if _, err := db.DB().Write().ExecContext(ctx, `DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
+	}
+	if err := preview(); err != nil {
+		t.Fatal(err)
+	}
+	if usable() == first {
+		t.Fatal("the new preview was not recorded")
+	}
+}
+
 func TestRecoveryImportRejectsSizeTamperingAndExpiresOwnedStaging(t *testing.T) {
 	b, data, key, _ := recoveryImportFixture(t)
 	for _, size := range []int64{0, -2, s3.MaxObjectBytes + 1, int64(len(data)) + 1} {

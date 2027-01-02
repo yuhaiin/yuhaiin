@@ -267,9 +267,6 @@ func cleanupRecoveryImport(directory, id, stage string) error {
 			return errors.New("invalid private recovery staging location")
 		}
 		path = stage
-		if err := root.Remove(filepath.Join(parent, "plan.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
 	}
 	if err := root.RemoveAll(path); err != nil {
 		return err

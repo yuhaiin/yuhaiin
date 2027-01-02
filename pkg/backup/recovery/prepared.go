@@ -29,22 +29,21 @@ type sealedImportFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-// preparedImportPlan is stored beside the staged files. The import record holds
-// its digest, which binds it to the preview that the user confirms.
+// importPlanName is reserved: no archive can contain a file with this prefix.
+const importPlanName = ".recovery-plan.json"
+
+// preparedImportPlan is stored with the staged files it describes, so that
+// another preview cannot replace it. The import record holds its digest, which
+// binds it to the preview that the user confirms.
 type preparedImportPlan struct {
 	Version     int                 `json:"version"`
 	Transaction recoveryTransaction `json:"transaction"`
 	Files       []sealedImportFile  `json:"files"`
 }
 
-func importPlanPath(id string) (string, error) {
-	archive, err := backupfs.ImportPath(id)
-	return filepath.Join(filepath.Dir(archive), "plan.json"), err
-}
-
 // sealImport records the staged contents, including the rewritten databases and
 // clone identities that the digests of the archive do not describe.
-func sealImport(ctx context.Context, directory, id string, tx *recoveryTransaction) (digest string, err error) {
+func sealImport(ctx context.Context, directory string, tx *recoveryTransaction) (digest string, err error) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return "", err
@@ -75,20 +74,20 @@ func sealImport(ctx context.Context, directory, id string, tx *recoveryTransacti
 	if err != nil || len(data) > maxPreparedImportBytes {
 		return "", errors.New("prepared recovery plan exceeds its limit")
 	}
-	name, err := importPlanPath(id)
-	if err != nil {
-		return "", err
-	}
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), atomicfile.WriteFile(filepath.Join(directory, name), data, 0o600)
+	return hex.EncodeToString(sum[:]), atomicfile.WriteFile(filepath.Join(directory, tx.Stage, importPlanName), data, 0o600)
 }
 
 func readImportPlan(directory string, item backupstore.RecoveryImportRecord) (*preparedImportPlan, error) {
 	changed := errors.New("prepared recovery plan is missing or changed; preview the archive again")
-	name, err := importPlanPath(item.ID)
+	archive, err := backupfs.ImportPath(item.ID)
 	if err != nil {
 		return nil, err
 	}
+	if filepath.Dir(item.Stage) != filepath.Dir(archive) {
+		return nil, changed
+	}
+	name := filepath.Join(item.Stage, importPlanName)
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return nil, err
@@ -111,7 +110,7 @@ func readImportPlan(directory string, item backupstore.RecoveryImportRecord) (*p
 		return nil, changed
 	}
 	tx := &plan.Transaction
-	if tx.ID != item.PreviewID || tx.Stage != item.Stage || filepath.Dir(tx.Stage) != filepath.Dir(name) {
+	if tx.ID != item.PreviewID || tx.Stage != item.Stage {
 		return nil, changed
 	}
 	return &plan, tx.validate()
