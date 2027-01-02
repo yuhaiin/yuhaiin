@@ -158,12 +158,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	meta, _ := r.Context().Value(metadataKey{}).(Metadata)
 	base := r.Context()
 	if meta.Context != nil {
-		base = WithMetadata(netapi.ForkContext(meta.Context), meta)
-		base = cancelWithRequest(base, r.Context())
+		base = cancelWithRequest(WithMetadata(meta.Context, meta), r.Context())
 	}
 	ctx := netapi.ForkContext(base)
 	// Keep only request-private state under netapi's context key.
-	r = r.Clone(ctx)
+	// Nothing below changes the headers, and ReverseProxy copies them.
+	requestURL := *r.URL
+	r = r.WithContext(ctx)
+	r.URL = &requestURL
 	if r.URL.Scheme == "" {
 		r.URL.Scheme = meta.Scheme
 		if r.URL.Scheme == "" {
@@ -356,7 +358,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				label = s.Identity
 			}
 			e.lastOutbound.Store(new(label))
-			tr, release, err := e.pool.borrow(s, out.URL.Scheme+"://"+out.URL.Host, upstreamConfig)
+			tr, release, err := e.pool.borrow(s, upstreamConfig)
 			if err != nil {
 				return nil, err
 			}

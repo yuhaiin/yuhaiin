@@ -51,7 +51,7 @@ func (m *Manager) RefreshFilter(ctx context.Context, id string) (contract.Config
 	if err != nil {
 		return config, err
 	}
-	tr, release, err := g.engine.pool.borrow(selected, u.Scheme+"://"+u.Host, contract.Upstream{})
+	tr, release, err := g.engine.pool.borrow(selected, contract.Upstream{})
 	if err != nil {
 		return config, err
 	}

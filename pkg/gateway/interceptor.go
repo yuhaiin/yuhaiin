@@ -158,7 +158,7 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 		if !m.admitProcess(ctx, destination, selected, g.engine.policy.needsProcess) {
 			return false
 		}
-		certificate, err := m.Authority.Certificate(host)
+		certificate, serverConfig, err := m.Authority.serverFor(host)
 		if err != nil {
 			g.engine.Counters.TLSFailures.Add(1)
 			log.Debug("gateway TLS interception failed", "gateway", selected.gatewayID, "reason", "certificate_unavailable")
@@ -166,13 +166,13 @@ func (m *Manager) intercept(ctx *netapi.Context, meta *netapi.StreamMeta, gatewa
 			return true
 		}
 		ctx.SetTLSServerName(host).SetProtocol("tls")
-		nextProtos := []string{"h2", "http/1.1"}
 		if !httpALPN {
-			nextProtos = nil // The ECH rejection-only handshake must not require HTTP ALPN.
+			// The ECH rejection-only handshake must not require HTTP ALPN.
+			serverConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*certificate}}
 		}
-		tlsConn := tls.Server(meta.Src, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*certificate}, NextProtos: nextProtos})
+		tlsConn := tls.Server(meta.Src, serverConfig)
 		_ = tlsConn.SetDeadline(time.Now().Add(10 * time.Second))
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
+		if err := tlsConn.HandshakeContext(context.WithValue(ctx, certificateKey{}, certificate)); err != nil {
 			g.engine.Counters.TLSFailures.Add(1)
 			log.Debug("gateway TLS interception failed", "gateway", selected.gatewayID, "reason", "handshake_failed")
 			_ = tlsConn.Close()
@@ -309,8 +309,12 @@ func probeHTTPHeader(reader *bufio.Reader) ([]byte, error) {
 	return data, errors.New("HTTP header exceeds probe limit")
 }
 
+// singleListener accepts one intercepted connection, and blocks until it ends.
 type singleListener struct {
 	conn     net.Conn
+	ctx      context.Context // of its requests
+	session  interceptSession
+	hijacked atomic.Bool
 	done     chan struct{}
 	once     sync.Once
 	accepted bool
@@ -343,42 +347,63 @@ func (m *Manager) serveIntercepted(ctx context.Context, engine *Engine, conn net
 		_ = conn.Close()
 		return
 	}
-	m.sessions[conn] = session
+	// Preserve the concrete *tls.Conn: net/http uses it for ALPN and r.TLS.
+	listener := &singleListener{conn: conn, session: session, done: make(chan struct{})}
+	listener.ctx = context.WithValue(WithMetadata(ctx, meta), interceptedKey{}, listener)
+	m.sessions[conn] = listener
 	m.sessionsMu.Unlock()
 	defer func() { _ = conn.Close(); m.sessionsMu.Lock(); delete(m.sessions, conn); m.sessionsMu.Unlock() }()
-	// Preserve the concrete *tls.Conn: net/http uses it for ALPN and r.TLS.
-	listener := &singleListener{conn: conn, done: make(chan struct{})}
+	stop := context.AfterFunc(ctx, func() { _ = listener.Close(); _ = conn.Close() })
+	defer stop()
+	_ = m.interceptServer.Serve(listener)
+}
+
+type interceptedKey struct{}
+
+// newInterceptServer returns the HTTP server of all intercepted connections.
+// Each is served through a listener of its own, which ends with it.
+func (m *Manager) newInterceptServer() *http.Server {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetHTTP2(true)
-	var hijacked atomic.Bool
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20, Protocols: protocols, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if hijacked.Load() {
-				_ = listener.Close()
+	return &http.Server{
+		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20, Protocols: protocols,
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			listener := r.Context().Value(interceptedKey{}).(*singleListener)
+			defer func() {
+				if listener.hijacked.Load() {
+					_ = listener.Close()
+				}
+			}()
+			snapshot := m.current.Load()
+			if !sessionAllowed(snapshot, listener.session) {
+				http.Error(w, "gateway disabled", http.StatusServiceUnavailable)
+				return
 			}
-		}()
-		snapshot := m.current.Load()
-		current := snapshot.gateways[engine.config.ID]
-		if !sessionAllowed(snapshot, session) {
-			http.Error(w, "gateway disabled", http.StatusServiceUnavailable)
-			return
-		}
-		current.engine.ServeHTTP(w, r)
-	}),
-		ConnContext: func(_ context.Context, _ net.Conn) context.Context { return WithMetadata(ctx, meta) },
+			snapshot.gateways[listener.session.gatewayID].engine.ServeHTTP(w, r)
+		}),
+		BaseContext: func(l net.Listener) context.Context { return l.(*singleListener).ctx },
+		// Drop what the server adds to the context of the listener.
+		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
+			return ctx.Value(interceptedKey{}).(*singleListener).ctx
+		},
+		// Wrapping *tls.Conn to observe Close would hide it from net/http. Use
+		// ConnState instead to release the listener after the real connection closes.
+		ConnState: func(conn net.Conn, state http.ConnState) {
+			if state != http.StateClosed && state != http.StateHijacked {
+				return
+			}
+			m.sessionsMu.Lock()
+			listener := m.sessions[conn]
+			m.sessionsMu.Unlock()
+			switch {
+			case listener == nil:
+			case state == http.StateClosed:
+				_ = listener.Close()
+			default:
+				listener.hijacked.Store(true)
+			}
+		},
 	}
-	// Wrapping *tls.Conn to observe Close would hide it from net/http. Use
-	// ConnState instead to release the listener after the real connection closes.
-	server.ConnState = func(_ net.Conn, state http.ConnState) {
-		if state == http.StateClosed {
-			_ = listener.Close()
-		}
-		if state == http.StateHijacked {
-			hijacked.Store(true)
-		}
-	}
-	stop := context.AfterFunc(ctx, func() { _ = server.Close(); _ = conn.Close() })
-	defer stop()
-	_ = server.Serve(listener)
 }

@@ -161,8 +161,8 @@ func sessionAllowed(s *snapshot, session interceptSession) bool {
 func (m *Manager) closeSessions(s *snapshot) {
 	m.sessionsMu.Lock()
 	defer m.sessionsMu.Unlock()
-	for conn, session := range m.sessions {
-		if !sessionAllowed(s, session) {
+	for conn, listener := range m.sessions {
+		if !sessionAllowed(s, listener.session) {
 			_ = conn.Close()
 		}
 	}
